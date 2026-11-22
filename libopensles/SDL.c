@@ -175,8 +175,15 @@ static void SDLCALL SDL_callback(void *context, Uint8 *stream, int len)
 SLresult SDL_open(CAudioPlayer *audioPlayer)
 {
     if (!SDL_WasInit(SDL_INIT_AUDIO) && SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
-        SL_LOGE("Unable to initialize SDL audio: %s", SDL_GetError());
-        return SL_RESULT_RESOURCE_ERROR;
+        // Android always has an output: audioserver does not start without a reachable default output device
+        // (AudioPolicyManager::initialize), and AOSP's stub audio HAL discards the audio at the playback rate.
+        // Without a sound server, SDL's dummy driver does the same, so the player still realizes and runs.
+        SL_LOGW("No audio output (%s), the audio is discarded", SDL_GetError());
+        SDL_SetHint(SDL_HINT_AUDIODRIVER, "dummy");
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
+            SL_LOGE("Unable to initialize SDL audio: %s", SDL_GetError());
+            return SL_RESULT_RESOURCE_ERROR;
+        }
     }
 
     SDL_AudioSpec fmt;
