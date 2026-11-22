@@ -20,6 +20,7 @@ opensles_helper = static_library(
 
 libopensles_files = files([
 	'OpenSLES_IID.c',
+	'Android_IID.c',
 	'classes.c',
 	'devices.c',
 	'trace.c',
