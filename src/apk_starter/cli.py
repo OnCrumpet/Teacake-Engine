@@ -634,7 +634,9 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     if args.size:
         size = parse_size(args.size)
     else:
-        size = remembered_size(paths, info.package) or DEFAULT_SIZE
+        size = remembered_size(paths, info.package)
+    default_size = size is None
+    size = size or DEFAULT_SIZE
     started = datetime.now().astimezone()
     mine = load_settings(paths.settings()).app(info.package)
     if level is None:                               # «Debug» / «Debug full» ticked for this app in the window: every start
@@ -652,6 +654,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     cmd = build_command(paths, apk_path, size=size, sdk=sdk_for(info, args.sdk if args.sdk is not None else mine.sdk), atl_args=atl_args,
                         app_id=app_id, splits=parts)
     child_env = build_env(paths, info.package, env)
+    if default_size:                                # an app for portrait only gets a window shaped like a phone
+        child_env["ATL_DEFAULT_WINDOW_SIZE"] = "1"
     if Path("/.flatpak-info").is_file():
         androidroot.prepare(paths, info.package, sdk_for(info, args.sdk if args.sdk is not None else mine.sdk))
     if info.gecko_gpu:                              # Firefox & Co.: pages only without Gecko's GPU process
