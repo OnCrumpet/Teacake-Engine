@@ -1536,6 +1536,13 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(content_manager, console_script);
 	webkit_user_script_unref(console_script);
+	/* With WebKitGTK's document.startViewTransition(), React Router pages (Karasu) lose every second navigation: the
+	 * transition finishes and the page stays the old one. Pages have to work without view transitions, which are
+	 * only there for the looks. WebKitGTK has a setting for those between documents only. */
+	WebKitUserScript *view_transition_script = webkit_user_script_new("delete Document.prototype.startViewTransition;",
+	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+	webkit_user_content_manager_add_script(content_manager, view_transition_script);
+	webkit_user_script_unref(view_transition_script);
 	/* see native_firePointerCancel(): fire the pointercancel that Android's WebView fires on ACTION_CANCEL. Mouse input
 	 * keeps its pointerType "mouse", as on Android with a mouse: the MotionEvents are mouse events too. */
 	WebKitUserScript *pointer_script = webkit_user_script_new(
