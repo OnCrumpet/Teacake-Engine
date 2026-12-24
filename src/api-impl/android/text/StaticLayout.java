@@ -8,7 +8,7 @@ public class StaticLayout extends Layout {
 	                    float spacingmult, float spacingadd,
 	                    boolean includepad,
 	                    TextUtils.TruncateAt ellipsize, int ellipsizedWidth, int maxLines) {
-		super(source, paint, outerwidth, align, spacingmult, spacingadd);
+		super(source, bufstart, bufend, paint, outerwidth, align, spacingmult, spacingadd);
 		mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : outerwidth;
 	}
 
@@ -18,14 +18,14 @@ public class StaticLayout extends Layout {
 	}
 
 	public StaticLayout(CharSequence source, int start, int end, TextPaint paint, int outerwidth, Alignment align, float spacingmult, float spacingadd, boolean includepad, TextUtils.TruncateAt ellipsize, int ellipsizedWidth) {
-		super(source, paint, outerwidth, align, spacingmult, spacingadd);
+		super(source, start, end, paint, outerwidth, align, spacingmult, spacingadd);
 		if (ellipsize != null)
 			native_set_ellipsize(layout, ellipsize == null ? 0 : ellipsize.ordinal() + 1, ellipsizedWidth);
 		mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : outerwidth;
 	}
 
 	public StaticLayout(CharSequence source, int start, int end, TextPaint paint, int outerwidth, Alignment align, float spacingmult, float spacingadd, boolean includepad) {
-		super(source, paint, outerwidth, align, spacingmult, spacingadd);
+		super(source, start, end, paint, outerwidth, align, spacingmult, spacingadd);
 		mEllipsizedWidth = outerwidth;
 	}
 

@@ -49,7 +49,8 @@ public class Layout {
 	    (segmentBounds, area) -> area.contains(segmentBounds);
 
 	long layout; // native PangoLayout; in paragraph mode the one of the first paragraph
-	private CharSequence text;
+	private CharSequence source; // what getText() gives, as in AOSP the object the app handed in
+	private String text; // [start, end) of source when the layout was built
 	private TextPaint paint;
 	private float spacing_mult;
 	private float spacing_add;
@@ -58,11 +59,16 @@ public class Layout {
 	private int width;
 
 	protected Layout(CharSequence text, TextPaint paint, int width, Layout.Alignment align, float spacingMult, float spacingAdd) {
+		this(text, 0, text != null ? text.length() : 0, paint, width, align, spacingMult, spacingAdd);
+	}
+
+	/* the layout of the text [start, end); all offsets are offsets in text */
+	Layout(CharSequence text, int start, int end, TextPaint paint, int width, Layout.Alignment align, float spacingMult, float spacingAdd) {
 		this.paint = paint;
 		this.spacing_mult = spacingMult;
 		this.spacing_add = spacingAdd;
 		this.align = align;
-		build(text, 0, text != null ? text.length() : 0, width);
+		build(text, start, end, width);
 	}
 
 	/* the text [start, end) of source at width (-1: no wrapping), for getDesiredWidth() */
@@ -77,11 +83,13 @@ public class Layout {
 	/* the Pango layout(s) of the text [start, end) of source; the spans keep their offsets in source, as AOSP hands
 	 * source and its offsets to the spans */
 	private void build(CharSequence source, int start, int end, int width) {
+		this.source = source != null ? source : "";
 		this.text = source != null ? source.subSequence(start, end).toString() : "";
 		this.width = width;
 		replacementText = source instanceof Spanned ? (Spanned)source : null;
 		findReplacementRuns(start, end);
 		textStart = start;
+		layoutStart = start;
 		paras = null;
 		if (replacementText != null && hasParagraphSpans(replacementText, start, end)) {
 			buildParagraphs(start, end);
@@ -102,7 +110,8 @@ public class Layout {
 	private ReplacementSpan[] runSpans;
 	private int[] runStarts;
 	private int[] runEnds;
-	private int textStart; // the offset in replacementText of the Pango text
+	private int textStart; // the offset in source of the Pango text
+	private int layoutStart; // the same, also when each paragraph has a Pango text
 
 	private void findReplacementRuns(int start, int end) {
 		ArrayList<ReplacementSpan> spans = new ArrayList<>();
@@ -423,7 +432,7 @@ public class Layout {
 		if (line == getLineCount() - 1)
 			return end;
 		for (; end > start; end--) {
-			char ch = replacementText.charAt(end - 1);
+			char ch = text.charAt(end - 1 - layoutStart);
 			if (ch == '\n')
 				return end - 1;
 			if (ch != ' ' && ch != '\t' && ch != 0x1680 && (ch < 0x2000 || ch > 0x200A || ch == 0x2007) && ch != 0x205F && ch != 0x3000)
@@ -649,7 +658,7 @@ public class Layout {
 		return native_get_ellipsis_count(layout, line);
 	}
 
-	public CharSequence getText() { return text; }
+	public CharSequence getText() { return source; }
 
 	public int getWidth() {
 		return paras == null ? native_get_width(layout) : width;
@@ -790,7 +799,7 @@ public class Layout {
 			Para p = paraOfOffset(offset);
 			return p.x + native_get_secondary_horizontal(p.layout, offset - p.start);
 		}
-		return native_get_secondary_horizontal(layout, offset);
+		return native_get_secondary_horizontal(layout, offset - textStart);
 	}
 
 	/* AOSP Layout.getLineBounds(): the bounds of the line (the whole width of the layout) and its baseline */
@@ -821,7 +830,7 @@ public class Layout {
 			Para p = paraOfLine(line);
 			return p.start + native_get_offset_for_horizontal(p.layout, line - p.firstLine, x - p.x);
 		}
-		return native_get_offset_for_horizontal(layout, line, x);
+		return textStart + native_get_offset_for_horizontal(layout, line, x);
 	}
 
 	public float getPrimaryHorizontal(int offset) {
@@ -831,7 +840,7 @@ public class Layout {
 			Para p = paraOfOffset(offset);
 			return p.x + native_get_primary_horizontal(p.layout, offset - p.start);
 		}
-		return native_get_primary_horizontal(layout, offset);
+		return native_get_primary_horizontal(layout, offset - textStart);
 	}
 
 	public int getLineForOffset(int offset) {
@@ -839,7 +848,7 @@ public class Layout {
 			Para p = paraOfOffset(offset);
 			return p.firstLine + native_get_line_for_offset(p.layout, Math.min(offset, p.end) - p.start);
 		}
-		return native_get_line_for_offset(layout, offset);
+		return native_get_line_for_offset(layout, Math.max(0, offset - textStart));
 	}
 
 	/* AOSP: line may be getLineCount(), then it is the bottom of the last line (getLineBounds() asks for line + 1) */
@@ -920,7 +929,7 @@ public class Layout {
 			Para p = paraOfLine(line);
 			return lineStart(p, line - p.firstLine);
 		}
-		return native_get_line_start(layout, line);
+		return textStart + native_get_line_start(layout, line);
 	}
 
 	public int getLineEnd(int line) {
@@ -930,11 +939,11 @@ public class Layout {
 			Para p = paraOfLine(line);
 			return lineEnd(p, line - p.firstLine);
 		}
-		return native_get_line_end(layout, line);
+		return textStart + native_get_line_end(layout, line);
 	}
 
 	public boolean isSpanned() {
-		return text instanceof Spanned;
+		return source instanceof Spanned;
 	}
 
 	public void increaseWidthTo(int width) {
@@ -1322,19 +1331,21 @@ public class Layout {
 	}
 
 	public int getLineVisibleEnd(int line) {
-		return getLineEnd(line);
+		return visibleEnd(line, getLineStart(line), getLineEnd(line));
 	}
 
-	public boolean getLineContainsTab(int line) { return text.toString().split("\n")[line].contains("\t"); }
+	public boolean getLineContainsTab(int line) {
+		int tab = text.indexOf('\t', getLineStart(line) - layoutStart);
+		return tab >= 0 && tab < getLineEnd(line) - layoutStart;
+	}
 
 	public int getEllipsizedWidth() {
 		return getWidth();
 	}
 
 	public int getEllipsisStart(int line) {
-		if (line < 0 || line >= getLineCount())
-			return 0;
-		return 0;
+		int count = getEllipsisCount(line);
+		return count > 0 ? Math.max(0, getLineEnd(line) - getLineStart(line) - count) : 0; // TruncateAt.END
 	}
 
 	protected static native long native_constructor(String text, long paint, int width);
