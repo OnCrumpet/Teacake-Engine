@@ -10,6 +10,7 @@ import android.view.FocusFinder;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import com.android.internal.R;
 
@@ -77,14 +78,45 @@ public class ScrollView extends FrameLayout {
 		super.scrollTo(x, y);
 	}
 
+	/* whether the GtkScrolledWindow gets the touches of the current gesture (decided at its ACTION_DOWN) */
+	private boolean touchOnGtkPath = true;
+	private boolean dragging;
+	private float lastY;
+
+	/* GTK scrolls and hands the touches on to the children when it delivers them; when another view lies over the
+	 * ScrollView in GTK's pick (a full-size overlay that does not consume the touch, as in Telegram), GTK never does,
+	 * so the touch is AOSP's: a drag beyond the touch slop is the ScrollView's, everything else the children's */
 	@Override
 	public boolean onInterceptTouchEvent(MotionEvent event) {
-		return native_gtkEventPropagation();
+		if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+			touchOnGtkPath = native_gtkEventReaches();
+			lastY = event.getY();
+			dragging = false;
+		}
+		if (touchOnGtkPath)
+			return native_gtkEventPropagation();
+		if (event.getActionMasked() == MotionEvent.ACTION_MOVE && getScrollRange() > 0 &&
+		    Math.abs(event.getY() - lastY) > ViewConfiguration.get(getContext()).getScaledTouchSlop()) {
+			lastY = event.getY();
+			dragging = true;
+		}
+		return dragging;
 	}
 
 	@Override
 	public boolean onTouchEvent(MotionEvent event) {
-		return native_gtkEventPropagation();
+		if (touchOnGtkPath)
+			return native_gtkEventPropagation();
+		if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+			if (!dragging && Math.abs(event.getY() - lastY) > ViewConfiguration.get(getContext()).getScaledTouchSlop())
+				dragging = true;
+			if (dragging) {
+				int dy = Math.round(lastY - event.getY());
+				smoothScrollBy(0, dy);
+				lastY -= dy;
+			}
+		}
+		return getChildCount() > 0;
 	}
 
 	/* the children's positions in Java do not follow the GTK scrolling: as with the touches

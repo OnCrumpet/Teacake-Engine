@@ -51,8 +51,20 @@ public class EditText extends TextView {
 	protected native void native_setHint(long widget, CharSequence s);
 	protected native CharSequence native_getHint(long widget); // gtk_entry_set_placeholder_text
 
+	/* whether the GtkText gets the touches of the current gesture; if a view that lets them through lies over it, it
+	 * does not (see Button.onTouchEvent()): then View.onTouchEvent() focuses and clicks */
+	private boolean touchOnGtkPath = true;
+
 	@Override
 	public boolean onTouchEvent(MotionEvent event) {
+		if (event.getActionMasked() == MotionEvent.ACTION_DOWN)
+			touchOnGtkPath = native_gtkEventReaches();
+		if (!touchOnGtkPath) {
+			if (event.getActionMasked() == MotionEvent.ACTION_UP)
+				requestFocus();
+			super.onTouchEvent(event);
+			return true;
+		}
 		return native_gtkEventPropagation();
 	}
 
