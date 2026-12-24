@@ -198,8 +198,8 @@ static void on_activate(GtkText *gtk_text, gpointer user_data)
 	if (!this)
 		return;
 	GdkDevice *keyboard = gdk_seat_get_keyboard(gdk_display_get_default_seat(gtk_widget_get_display(GTK_WIDGET(gtk_text))));
-	/* the release of Enter still comes to the wrapper's key controller: it has been sent already */
-	g_object_set_data(G_OBJECT(gtk_text), "atl-enter-sent", GINT_TO_POINTER(1));
+	/* the release of Enter still comes to a wrapper's key controller: it has been sent already */
+	atl_enter_was_sent();
 	J__EditText__sendEnterKey(env, this, keyboard ? atl_android_meta_state(gdk_device_get_modifier_state(keyboard)) : 0);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);

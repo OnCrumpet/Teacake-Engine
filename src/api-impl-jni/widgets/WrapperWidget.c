@@ -1029,12 +1029,30 @@ int atl_android_meta_state(GdkModifierType state)
 #define ACTION_DOWN 0
 #define ACTION_UP   1
 
+/* an EditText's GtkText sent Enter down and up already (android_widget_EditText.c): the release of the key is not
+ * dispatched again, also not to the view that got the focus meanwhile (it would move the focus on) */
+static gboolean enter_sent = FALSE;
+static guint32 enter_release_time;
+
+static gboolean is_enter(guint keyval)
+{
+	return keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter || keyval == GDK_KEY_ISO_Enter;
+}
+
+void atl_enter_was_sent(void)
+{
+	enter_sent = TRUE;
+	enter_release_time = 0;
+}
+
 static gboolean on_key_pressed(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, WrapperWidget *wrapper)
 {
 	JNIEnv *env = get_jni_env();
 
 	if (g_object_get_data(G_OBJECT(wrapper), "key-focus-only") && !gtk_widget_has_focus(GTK_WIDGET(wrapper)))
 		return FALSE;
+	if (is_enter(keyval))
+		enter_sent = FALSE;
 	jobject key_event = J_new__KeyEvent(env, (jlong)0, (jlong)0, ACTION_DOWN, atl_android_key_code(controller, keyval, keycode), 0, atl_android_meta_state(state));
 	_SET_INT_FIELD(key_event, "unicodeValue", atl_android_unicode_char(keyval));
 	gboolean ret = J__View__dispatchKeyEvent(env, wrapper->jobj, key_event);
@@ -1051,11 +1069,12 @@ static gboolean on_key_released(GtkEventControllerKey *controller, guint keyval,
 
 	if (g_object_get_data(G_OBJECT(wrapper), "key-focus-only") && !gtk_widget_has_focus(GTK_WIDGET(wrapper)))
 		return FALSE;
-	/* an EditText's GtkText sent Enter down and up already (android_widget_EditText.c) */
-	if (wrapper->child && g_object_get_data(G_OBJECT(wrapper->child), "atl-enter-sent") &&
-	    (keyval == GDK_KEY_Return || keyval == GDK_KEY_KP_Enter || keyval == GDK_KEY_ISO_Enter)) {
-		g_object_set_data(G_OBJECT(wrapper->child), "atl-enter-sent", NULL);
-		return FALSE;
+	if (is_enter(keyval) && enter_sent) {
+		guint32 time = gtk_event_controller_get_current_event_time(GTK_EVENT_CONTROLLER(controller));
+		if (!enter_release_time)
+			enter_release_time = MAX(time, 1);
+		if (enter_release_time == MAX(time, 1))
+			return FALSE;
 	}
 	jobject key_event = J_new__KeyEvent(env, (jlong)0, (jlong)0, ACTION_UP, atl_android_key_code(controller, keyval, keycode), 0, atl_android_meta_state(state));
 	_SET_INT_FIELD(key_event, "unicodeValue", atl_android_unicode_char(keyval));
