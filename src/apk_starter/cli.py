@@ -439,8 +439,11 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
         for f in (paths.apk(pkg), paths.meta(pkg), paths.icon(pkg), paths.started(pkg), paths.launch_dir() / f"{pkg}.apk"):
             f.unlink(missing_ok=True)
         shutil.rmtree(paths.splits_dir(pkg), ignore_errors=True)
+        code = [paths.apk(pkg), paths.launch_dir() / f"{pkg}.apk", paths.splits_dir(pkg)]
         if purge:
             _delete_data(paths, pkg)
+            code.append(paths.data(pkg))
+        dexopt.remove_code(paths, *code)   # often larger than the app
     return warnings
 
 

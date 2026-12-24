@@ -338,6 +338,16 @@ def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
         raise DexoptError(str(e)) from None
 
 
+def remove_code(paths: Paths, *locations: Path) -> None:
+    """Delete the compiled code of removed APKs, and of every file below a removed folder."""
+    names = tuple(str(p)[1:].replace("/", "@") + "@" for p in locations)
+    for folder in (dalvik_cache(paths), _state_dir(paths)):
+        with contextlib.suppress(FileNotFoundError):
+            for f in list(folder.iterdir()):
+                if f.name.startswith(names) and not f.is_dir():
+                    f.unlink(missing_ok=True)
+
+
 def stale_installed(paths: Paths) -> list[str]:
     """Installed apps whose compiled code is missing or not FULL for this Flatpak build."""
     out = []

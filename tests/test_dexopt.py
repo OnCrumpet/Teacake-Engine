@@ -318,3 +318,19 @@ def test_native_libraries_of_the_abi_atl_picks_with_the_bridge(art, tmp_path, mo
     lib = art.paths.data(PKG) / f"{PKG}.apk_" / "lib"
     assert [p.read_bytes() for p in lib.glob("*/libfoo.so")] == [expected]
     assert not [*lib.rglob("lib0.so")]                                             # nothing of the other ABI
+
+
+def test_remove_code_leaves_other_apps(art, tmp_path):
+    p = art.paths
+    mine, other = p.apps_dir() / "a.b.apk", p.apps_dir() / "a.b.c.apk"
+    part, dex = p.splits_dir("a.b") / "config.de.apk", p.data("a.b") / "code_cache" / "x.dex"
+    files = {}
+    for apk in (mine, other, part, dex):
+        files[apk] = [dexopt.cache_file(p, str(apk)), dexopt._vdex(dexopt.cache_file(p, str(apk))),
+                      dexopt._state_file(p, str(apk))]
+        for f in files[apk]:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(b"x")
+    dexopt.remove_code(p, mine, p.splits_dir("a.b"), p.data("a.b"))
+    assert not any(f.exists() for apk in (mine, part, dex) for f in files[apk])
+    assert all(f.exists() for f in files[other])
