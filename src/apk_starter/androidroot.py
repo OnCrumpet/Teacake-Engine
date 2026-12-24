@@ -54,6 +54,7 @@ FONTS = {
     "NotoSansTelugu-Regular.ttf": ("sans:regular:lang=te", "und-Telu"),
     "NotoSansKhmer-Regular.ttf": ("sans:regular:lang=km", "und-Khmr"),
     "NotoSansCJK-Regular.ttc": ("sans:regular:lang=zh-cn", "zh-Hans"),
+    "NotoSansSC-Regular.otf": ("sans:regular:lang=zh-cn", "zh-Hans"),
     "NotoSansTC-Regular.otf": ("sans:regular:lang=zh-tw", "zh-Hant"),
     "NotoSansJP-Regular.otf": ("sans:regular:lang=ja", "ja"),
     "NotoSansKR-Regular.otf": ("sans:regular:lang=ko", "ko"),
@@ -110,7 +111,8 @@ def _fonts(paths: Paths, system: Path) -> None:
     found = {}
     for name, process in asked.items():
         file, _, index = process.communicate()[0].partition("\n")
-        if file:
+        # A collection of fonts only if it is one: games ask for the font of a language by its number in there
+        if file and (not name.endswith(".ttc") or file.endswith((".ttc", ".otc"))):
             (folder / name).symlink_to(file)
             found[name] = file, int(index or 0) & 0xffff      # above it: a variable font's named instance
     roboto = paths.prefix / "share/atl/fonts/Roboto-Regular.ttf"
