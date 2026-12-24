@@ -545,6 +545,10 @@ execve_as_traditional_shell_script(const char *file,
     argv[0] = argv0;
 }
 
+/* libdl_bio: execve() that also starts programs for Android, which apps have in their native library directory (their
+ * interpreter /system/bin/linker64 does not exist here), and finds the ones of /system/bin on the desktop */
+extern int bionic_execve(const char *file, char *const argv[], char *const envp[]);
+
 /**
  * Like execve(2), except that in case of ENOEXEC, FILE is assumed to
  * be a shell script and the system default shell is invoked to run it.
@@ -556,12 +560,13 @@ execve_with_shell_fallback(const char *file,
 {
 #if START_CHILD_USE_CLONE || START_CHILD_USE_VFORK
     /* shared address space; be very careful. */
-    execve(file, (char **) argv, (char **) envp);
+    bionic_execve(file, (char **) argv, (char **) envp);
     if (errno == ENOEXEC)
         execve_as_traditional_shell_script(file, argv, envp);
 #else
     /* unshared address space; we can mutate environ. */
     environ = (char **) envp;
+    bionic_execve(file, (char **) argv, environ);
     execvp(file, (char **) argv);
 #endif
 }
@@ -579,6 +584,8 @@ JDK_execvpe(const char *file,
             const char *const envp[])
 {
     if (envp == NULL || (char **) envp == environ) {
+        if (strchr(file, '/') != NULL)
+            bionic_execve(file, (char **) argv, environ);
         execvp(file, (char **) argv);
         return;
     }
