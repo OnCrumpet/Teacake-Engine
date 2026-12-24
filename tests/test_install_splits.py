@@ -29,7 +29,7 @@ def test_install_base_and_parts_then_start_with_them(box):
     apps = box.data / "apps"
     assert (apps / f"{PKG}.apk").is_file()
     assert sorted(p.name for p in (apps / f"{PKG}.splits").iterdir()) == ["split_config.mdpi.apk", "split_config.x86_64.apk"]
-    assert (box.data / "data" / PKG / f"{PKG}.apk_" / "lib" / "libx.so").read_bytes() == b"x86"
+    assert (box.data / "data" / PKG / f"{PKG}.apk_" / "lib/x86_64/libx.so").read_bytes() == b"x86"
     assert main([PKG], env=box.env) == 0
     rec = json.loads(box.record.read_text())
     a = rec["argv"]

@@ -185,10 +185,13 @@ def test_native_libraries_are_extracted_where_atl_looks(art, tmp_path):
     apk = make_apk(tmp_path / "demo.apk", manifest=axml_manifest(),
                    files={"lib/x86_64/libfoo.so": b"foo", "lib/arm64-v8a/libfoo.so": b"arm",
                           "lib/x86_64/../../evil.so": b"x", "assets/a": b"a"})
-    lib = art.paths.data(PKG) / f"{PKG}.apk_" / "lib"
+    lib = art.paths.data(PKG) / f"{PKG}.apk_" / "lib/x86_64"
+    lib.parent.mkdir(parents=True)
+    (lib.parent / "libfoo.so").write_bytes(b"where they were before")
     dexopt.extract_natives(art.paths, PKG, apk)
     assert sorted(p.name for p in lib.iterdir()) == ["libfoo.so"]
     assert (lib / "libfoo.so").read_bytes() == b"foo"
+    assert sorted(p.name for p in lib.parent.iterdir()) == ["x86_64"]
     assert not (art.paths.data(PKG) / "evil.so").exists() and not (art.paths.data_home / "evil.so").exists()
     # newer than the APK: ATL keeps it, and so do we
     os.utime(lib / "libfoo.so", ns=(0, os.stat(apk).st_mtime_ns + 10**9))
@@ -313,5 +316,5 @@ def test_native_libraries_of_the_abi_atl_picks_with_the_bridge(art, tmp_path, mo
     apk = make_apk(tmp_path / "demo.apk", manifest=axml_manifest(), files=files)
     dexopt.extract_natives(art.paths, PKG, apk)
     lib = art.paths.data(PKG) / f"{PKG}.apk_" / "lib"
-    assert (lib / "libfoo.so").read_bytes() == expected
-    assert not (lib / "lib0.so").exists()                                          # nothing of the other ABI
+    assert [p.read_bytes() for p in lib.glob("*/libfoo.so")] == [expected]
+    assert not [*lib.rglob("lib0.so")]                                             # nothing of the other ABI

@@ -274,6 +274,9 @@ modules:
     build-commands:
       - mkdir -p /app/lib/digitalis /app/share/licenses/digitalis
       - cp -a system /app/lib/digitalis/
+      # Berberis looks for /system/... in its own system tree: lead it to what androidroot.py makes in the sandbox
+      - ln -s /system/fonts /app/lib/digitalis/system/fonts
+      - ln -s /system/usr /app/lib/digitalis/system/usr
       # the guest linker's namespaces name the real place of the tree (Berberis points it at this file)
       - sed -i 's|/system|/app/lib/digitalis/system|g' /app/lib/digitalis/system/etc/ld.config.arm64.txt
       - rm -rf /app/lib/digitalis/system/etc/init /app/lib/digitalis/system/etc/binfmt_misc /app/lib/digitalis/system/bin/berberis_program_runner*

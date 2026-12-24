@@ -311,7 +311,7 @@ def test_install_prepares_runtime_app_and_natives_before_the_menu_entry(box, cap
     assert [c["prog"] for c in art] == ["dalvikvm", "dex2oat", "dex2oat"]
     assert _dex(art[2]) == installed and _flt(art[2]) == "speed"
     assert order == [3]                                          # menu entry after the preparation
-    assert (box.data / "data" / PKG / f"{PKG}.apk_" / "lib" / "libx.so").read_bytes() == b"x"
+    assert (box.data / "data" / PKG / f"{PKG}.apk_" / "lib" / "x86_64" / "libx.so").read_bytes() == b"x"
     assert "Preparing the Android runtime" in capsys.readouterr().err     # progress on stderr
 
 
@@ -415,7 +415,7 @@ def test_install_fills_the_apk_details_cache(box, monkeypatch):
 
 def test_direct_start_unpacks_native_libraries_before_atl(box):
     apk = make_apk(box.tmp / "libs.apk", manifest=axml_manifest(), files={"lib/x86_64/libx.so": b"x"})
-    box.env["FAKE_ATL_CHECK"] = str(box.data / "data" / PKG / f"{PKG}.apk_" / "lib" / "libx.so")
+    box.env["FAKE_ATL_CHECK"] = str(box.data / "data" / PKG / f"{PKG}.apk_" / "lib" / "x86_64" / "libx.so")
     assert main([str(apk)], env=box.env) == 0
     assert json.loads(box.record.read_text())["check"]
 

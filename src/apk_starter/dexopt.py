@@ -9,7 +9,7 @@ Here the same files are put where ART and ATL look for them, so the first start 
   ghax.jar is compiled with dex2oat.
 - app: dex2oat with the class loader context ATL loads it with (its PathClassLoader, then api-impl.jar), written to a
   temporary directory and renamed into place, so a running app keeps its mapped files.
-- native libraries: lib/<abi>/* to <data>/<pkg>/<pkg>.apk_/lib/, newer than the APK, so ATL skips them.
+- native libraries: lib/<abi>/* to <data>/<pkg>/<pkg>.apk_/lib/<instruction set>/, newer than the APK, so ATL skips them.
 
 Every path and argument is spelled exactly as ART/ATL spell them (see rundgang/startzeit-2026-11-01):
 ART only takes a file whose name and recorded class loader context match its own."""
@@ -300,10 +300,14 @@ def compile_app(paths: Paths, env: Mapping[str, str], location: str, flt: str, i
             _write(_state_file(paths, location), json.dumps({"key": runtime_key(paths), "apk": apk, "filter": flt}))
 
 
+# VMRuntime.ABI_TO_INSTRUCTION_SET_MAP: Android's names for the folders of installed libraries
+INSTRUCTION_SETS = {"armeabi-v7a": "arm", "arm64-v8a": "arm64"}
+
+
 def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
-    """ATL's extractFromAPK("lib/<abi>/", "lib/") for the ABI ATL picks (splits.primary_abi): same target, and a
+    """ATL's extractFromAPK("lib/<abi>/", "lib/<instruction set>/") for the ABI ATL picks (splits.primary_abi): same target, and a
     file newer than the APK is kept."""
-    lib = paths.data(pkg) / f"{pkg}.apk_" / "lib"
+    folder = paths.data(pkg) / f"{pkg}.apk_" / "lib"
     apk_mtime = os.stat(apk).st_mtime_ns
     try:
         with zipfile.ZipFile(apk) as z:
@@ -312,12 +316,15 @@ def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
             if abi is None:
                 return
             prefix = f"lib/{abi}/"
+            lib = folder / INSTRUCTION_SETS.get(abi, abi)
             for entry in z.infolist():
                 rel = PurePosixPath(entry.filename[len(prefix):])
                 if (not entry.filename.startswith(prefix) or entry.is_dir() or not rel.parts
                         or rel.is_absolute() or ".." in rel.parts):
                     continue
                 dest = lib.joinpath(*rel.parts)
+                with contextlib.suppress(OSError):
+                    folder.joinpath(*rel.parts).unlink()  # where they were before
                 with contextlib.suppress(OSError):
                     if dest.stat().st_mtime_ns >= apk_mtime:
                         continue
