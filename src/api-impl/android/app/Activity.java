@@ -2829,14 +2829,24 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			upIntent = new Intent(upIntent);
 			upIntent.setComponent(destInfo);
 		}
+		final Class<? extends Activity> activityClass;
 		try {
-			if (nativeResumeActivity(getClassLoader().loadClass(destInfo.getClassName()).asSubclass(Activity.class), upIntent))
-				return true;
+			activityClass = getClassLoader().loadClass(destInfo.getClassName()).asSubclass(Activity.class);
 		} catch (ClassNotFoundException e) {
 			return false;
 		}
-		startActivity(upIntent);
-		finish();
+		/* as in startActivity(): the activities change once the call of the app that asked for it has returned, it
+		 * may be this activity's onResume() */
+		final Intent destIntent = upIntent;
+		new Handler(Looper.getMainLooper()).post(new Runnable() {
+			@Override
+			public void run() {
+				if (nativeResumeActivity(activityClass, destIntent))
+					return;
+				startActivity(destIntent);
+				finish();
+			}
+		});
 		return true;
 	}
 
