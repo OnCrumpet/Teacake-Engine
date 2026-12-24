@@ -254,6 +254,11 @@ static void * looper_thread_worker(void *looper)
 	printf("!!!!! pollOnce returned\n");
 }*/
 
+/* libart (java_vm_ext.cc) */
+void *ArtOpenNativeLibrary(JNIEnv *env, const char *path, jobject class_loader, bool *needs_native_bridge);
+/* libnativebridge */
+void *NativeBridgeGetTrampoline(void *handle, const char *name, const char *shorty, uint32_t len);
+
 jlong Java_android_app_NativeActivity_loadNativeCode(JNIEnv *env, jobject clazz, jstring path, jstring funcName,
                                                      jobject messageQueue, jstring internalDataDir, jstring obbDir,
                                                      jstring externalDataDir, int sdkVersion,
@@ -262,24 +267,12 @@ jlong Java_android_app_NativeActivity_loadNativeCode(JNIEnv *env, jobject clazz,
 	const char *pathStr = (*env)->GetStringUTFChars(env, path, NULL);
 	struct NativeCode *code = NULL;
 
-	static void *libnb_handle = NULL;
-	bool (*NativeBridgeIsSupported)(const char *);
-	void *(*NativeBridgeLoadLibrary)(const char *, int);
-	void *(*NativeBridgeGetTrampoline)(void *, const char *, const char *, uint32_t);
-	if (!libnb_handle) {
-		libnb_handle = dlopen("libnativebridge.so", RTLD_LAZY);
-		NativeBridgeIsSupported = dlsym(libnb_handle, "NativeBridgeIsSupported");
-		NativeBridgeLoadLibrary = dlsym(libnb_handle, "NativeBridgeLoadLibrary");
-		NativeBridgeGetTrampoline = dlsym(libnb_handle, "NativeBridgeGetTrampoline");
-	}
-
-	bool use_native_bridge = NativeBridgeIsSupported(pathStr);
-
-	void *handle;
-	if (use_native_bridge)
-		handle = NativeBridgeLoadLibrary(pathStr, RTLD_LAZY);
-	else
-		handle = bionic_dlopen(pathStr, RTLD_LAZY);
+	/* in the namespace of the app's class loader, where the libraries that this one needs are */
+	jclass activity_class = (*env)->GetObjectClass(env, clazz);
+	jmethodID get_class_loader = (*env)->GetMethodID(env, (*env)->FindClass(env, "java/lang/Class"), "getClassLoader", "()Ljava/lang/ClassLoader;");
+	jobject class_loader = (*env)->CallObjectMethod(env, activity_class, get_class_loader);
+	bool use_native_bridge = false;
+	void *handle = ArtOpenNativeLibrary(env, pathStr, class_loader, &use_native_bridge);
 
 	(*env)->ReleaseStringUTFChars(env, path, pathStr);
 
