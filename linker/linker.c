@@ -2290,6 +2290,45 @@ void *apkenv_global_dlsym(const char *name)
 
 static bool die_because_of_missing_symbols = false;
 
+/* Indirect functions (R_*_IRELATIVE): the library's own code picks the implementation that suits the processor. It may
+ * only run when everything else in the library is relocated, so until then the places are kept here, each with the
+ * address of its resolver in it. Libraries are linked one after the other, under the linker's lock. */
+static ElfW(Addr) **apkenv_ifuncs;
+static size_t apkenv_ifunc_count, apkenv_ifunc_room;
+
+static bool apkenv_defer_ifunc(ElfW(Addr) *place, ElfW(Addr) resolver)
+{
+	if (apkenv_ifunc_count == apkenv_ifunc_room) {
+		size_t room = apkenv_ifunc_room ? apkenv_ifunc_room * 2 : 64;
+		ElfW(Addr) **grown = realloc(apkenv_ifuncs, room * sizeof(*grown));
+		if (!grown)
+			return false;
+		apkenv_ifuncs = grown;
+		apkenv_ifunc_room = room;
+	}
+	*place = resolver;
+	apkenv_ifuncs[apkenv_ifunc_count++] = place;
+	return true;
+}
+
+/* bionic's call_ifunc_resolver() */
+static void apkenv_resolve_ifuncs(void)
+{
+	for (size_t i = 0; i < apkenv_ifunc_count; i++) {
+		ElfW(Addr) *place = apkenv_ifuncs[i];
+#if defined(__aarch64__)
+		struct { unsigned long size, hwcap, hwcap2; } args = { sizeof(args), getauxval(AT_HWCAP), getauxval(AT_HWCAP2) };
+		const uint64_t has_args = 1ull << 62; /* _IFUNC_ARG_HWCAP */
+		*place = ((ElfW(Addr) (*)(uint64_t, const void *))*place)(args.hwcap | has_args, &args);
+#elif defined(__arm__)
+		*place = ((ElfW(Addr) (*)(unsigned long))*place)(getauxval(AT_HWCAP));
+#else
+		*place = ((ElfW(Addr) (*)(void))*place)();
+#endif
+	}
+	apkenv_ifunc_count = 0;
+}
+
 static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
 {
 	ElfW(Sym) *s;
@@ -2397,7 +2436,7 @@ static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
 				case R_GENERIC_JUMP_SLOT:
 				case R_GENERIC_GLOB_DAT:
 				case R_GENERIC_RELATIVE:
-				//case R_GENERIC_IRELATIVE:
+				case R_GENERIC_IRELATIVE:
 				/* TODO: handle non-0 symbol for TLS relocs */
 #if defined(__aarch64__)
 				case R_AARCH64_ABS64:
@@ -2471,6 +2510,12 @@ static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
 			TRACE_TYPE(RELO, "RELO RELATIVE %p <- +%p\n", (void *)reloc,
 				   (void *)si->base);
 			*((ElfW(Addr) *)reloc) = si->base + get_addend(rel);
+			break;
+		case R_GENERIC_IRELATIVE:
+			if (!apkenv_defer_ifunc((ElfW(Addr) *)reloc, si->base + get_addend(rel))) {
+				DL_ERR("out of memory");
+				return -1;
+			}
 			break;
 		case R_GENERIC_TLS_DTPMOD:
 			*((ElfW(Addr) *)reloc) = si->tls_slot_id;
@@ -3387,6 +3432,7 @@ static int apkenv_link_image(soinfo *si, /*unused...?*/ unsigned wr_offset)
 			goto fail;
 	}
 
+	apkenv_resolve_ifuncs();
 	apkenv_create_latehook_wrappers(si);
 
 	si->flags |= FLAG_LINKED;
@@ -3464,6 +3510,7 @@ static int apkenv_link_image(soinfo *si, /*unused...?*/ unsigned wr_offset)
 	return 0;
 
 fail:
+	apkenv_ifunc_count = 0;
 	ERROR("failed to link %s: %s\n", si->name, apkenv_linker_get_error());
 	si->flags |= FLAG_ERROR;
 	return -1;
