@@ -157,6 +157,11 @@ public class SensorManager {
 			addSensor(list, new ProxySource(Sensor.TYPE_LIGHT, PROXY_LIGHT), "iio-sensor-proxy light", "iio-sensor-proxy");
 		if ((proxy & PROXY_PROXIMITY) != 0)
 			addSensor(list, new ProxySource(Sensor.TYPE_PROXIMITY, PROXY_PROXIMITY), "iio-sensor-proxy proximity", "iio-sensor-proxy");
+		/* the way the window is held: always upright. Every Android device has some sensor, and apps that show a
+		 * list of them take its first entry without a check; this one steers nothing in games, unlike an
+		 * accelerometer that never moves. */
+		if (list.isEmpty())
+			addSensor(list, new UprightSource(), "Window orientation", "Android Translation Layer");
 		sFullSensorsList = Collections.unmodifiableList(list);
 		return sFullSensorsList;
 	}
@@ -658,6 +663,26 @@ public class SensorManager {
 	 * (AOSP: values[0] is maxRange when far, 0 when near). */
 	static final int PROXY_LIGHT = 1;
 	static final int PROXY_PROXIMITY = 2;
+
+	/* TYPE_DEVICE_ORIENTATION, on-change: 0 is the natural orientation */
+	private static final class UprightSource extends Source {
+		UprightSource() {
+			super(Sensor.TYPE_DEVICE_ORIENTATION);
+			this.maxRange = 3;
+			this.resolution = 1;
+		}
+
+		@Override
+		boolean enable(Registration registration) {
+			registration.deliver(new float[] {0}, SystemClock.elapsedRealtimeNanos());
+			return true;
+		}
+
+		@Override
+		void disable(Registration registration) {
+			registration.active = false;
+		}
+	}
 
 	private static final class ProxySource extends Source {
 		final int which;
