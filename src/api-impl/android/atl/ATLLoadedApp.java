@@ -329,8 +329,12 @@ public final class ATLLoadedApp {
 		pkg.applicationInfo.publicSourceDir = mainApk;
 		setSplits(pkg.applicationInfo, mainApk, apkPaths);
 		parseSplitApks(packageParser, pkg, mainApk, classLoader, outError);
-		if (primary)
+		if (primary) {
+			android.os.Process.setUidFor(pkg.applicationInfo);
 			primary_loading_pkg = pkg;
+		} else {
+			pkg.applicationInfo.uid = android.os.Process.myUid(); // all packages of the process, see PackageManager.getPackagesForUid()
+		}
 		return new ATLLoadedApp(track(resources, null), classLoader, pkg);
 	}
 

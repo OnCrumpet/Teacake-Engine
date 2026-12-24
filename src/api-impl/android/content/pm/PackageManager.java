@@ -2119,7 +2119,7 @@ public class PackageManager {
 	 */
 	public int getPackageUid(String packageName, int userHandle)
 	    throws NameNotFoundException {
-		return -1;
+		return ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.uid;
 	}
 
 	/**

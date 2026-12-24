@@ -22,6 +22,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.util.ArrayList;
+import android.content.pm.ApplicationInfo;
 import libcore.io.Libcore;
 
 /**
@@ -413,9 +414,21 @@ public class Process {
 	 * a uid identifies a specific app sandbox in a specific user.
 	 */
 	public static final int myUid() {
-		// HACK: provide wrong Uid, as some applications like Whatsapp don't accept files with their own Uid for security reasons
-		return -1;
-		// return Libcore.os.getuid();
+		return sUid;
+	}
+
+	private static int sUid = -1;
+
+	/**
+	 * @hide
+	 * ATL: some applications like Whatsapp don't accept files with their own uid for security reasons, and here all
+	 * files have it, so they get a wrong one. An app for Android 9 or older may start programs from its own folder
+	 * (Android 10 and later refuse that to newer apps), and those see the real uid: Termux's compare it with the app's.
+	 */
+	public static void setUidFor(ApplicationInfo info) {
+		if (info.targetSdkVersion < Build.VERSION_CODES.Q)
+			sUid = Libcore.os.getuid();
+		info.uid = sUid;
 	}
 
 	/**
