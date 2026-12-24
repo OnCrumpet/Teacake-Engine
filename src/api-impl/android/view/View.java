@@ -8388,4 +8388,35 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public int getHandwritingDelegateFlags() {
 		return mHandwritingDelegateFlags;
 	}
+
+	/** AOSP: where the view is in the surface of its window; one surface per window here */
+	public void getLocationInSurface(int[] location) {
+		getLocationInWindow(location);
+	}
+
+	/** AOSP: true if the window behind the view cannot be seen through it (SurfaceViews cut their hole so) */
+	public boolean gatherTransparentRegion(android.graphics.Region region) {
+		return true;
+	}
+
+	private boolean mHasForcedOverlappingRendering, mForcedOverlappingRendering;
+
+	public void forceHasOverlappingRendering(boolean hasOverlappingRendering) {
+		mHasForcedOverlappingRendering = true;
+		mForcedOverlappingRendering = hasOverlappingRendering;
+	}
+
+	public final boolean getHasOverlappingRendering() {
+		return mHasForcedOverlappingRendering ? mForcedOverlappingRendering : hasOverlappingRendering();
+	}
+
+	private CharSequence mSupplementalDescription;
+
+	public CharSequence getSupplementalDescription() {
+		return mSupplementalDescription;
+	}
+
+	public void setSupplementalDescription(CharSequence supplementalDescription) {
+		mSupplementalDescription = supplementalDescription;
+	}
 }

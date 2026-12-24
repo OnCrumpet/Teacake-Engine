@@ -5235,4 +5235,107 @@ public class PackageManager {
 			    ApkChecksums.getChecksums(filesToChecksum, DEFAULT_CHECKSUMS, required));
 		}, "ApkChecksums").start();
 	}
+
+	/* ---- AOSP methods about things that ATL does not have (instant apps, archived and suspended apps, restricted
+	 * permissions, MIME groups, properties of other apps): the answer of a device without them ---- */
+
+	/** AOSP: null when no package changed since the sequence number */
+	public ChangedPackages getChangedPackages(int sequenceNumber) {
+		return null;
+	}
+
+	public boolean canPackageQuery(String sourcePackageName, String targetPackageName) throws NameNotFoundException {
+		getPackageInfo(sourcePackageName, 0);
+		getPackageInfo(targetPackageName, 0);
+		return true;
+	}
+
+	public int getTargetSdkVersion(String packageName) throws NameNotFoundException {
+		return getApplicationInfo(packageName, 0).targetSdkVersion;
+	}
+
+	public android.graphics.drawable.Drawable getActivityBanner(ComponentName activityName) throws NameNotFoundException {
+		return null;
+	}
+
+	public android.graphics.drawable.Drawable getApplicationBanner(String packageName) throws NameNotFoundException {
+		return null;
+	}
+
+	public int getInstantAppCookieMaxBytes() {
+		return 16384;
+	}
+
+	public byte[] getInstantAppCookie() {
+		return new byte[0];
+	}
+
+	public void clearInstantAppCookie() {}
+
+	public void updateInstantAppCookie(byte[] cookie) {}
+
+	public android.os.Bundle getSuspendedPackageAppExtras() {
+		return null;
+	}
+
+	public boolean getSyntheticAppDetailsActivityEnabled(String packageName) {
+		return false;
+	}
+
+	public java.util.Set<String> getWhitelistedRestrictedPermissions(String packageName, int whitelistFlag) {
+		return java.util.Collections.emptySet();
+	}
+
+	public boolean addWhitelistedRestrictedPermission(String packageName, String permName, int whitelistFlags) {
+		return false;
+	}
+
+	public boolean removeWhitelistedRestrictedPermission(String packageName, String permName, int whitelistFlags) {
+		return false;
+	}
+
+	public boolean setAutoRevokeWhitelisted(String packageName, boolean whitelisted) {
+		return false;
+	}
+
+	/* AOSP: IllegalArgumentException for a group that the manifest does not declare (ATL's parser keeps none) */
+	public java.util.Set<String> getMimeGroup(String mimeGroup) {
+		throw new IllegalArgumentException("Unknown MIME group " + mimeGroup);
+	}
+
+	public void setMimeGroup(String mimeGroup, java.util.Set<String> mimeTypes) {
+		throw new IllegalArgumentException("Unknown MIME group " + mimeGroup);
+	}
+
+	public List<Property> queryApplicationProperty(String propertyName) {
+		return java.util.Collections.emptyList();
+	}
+
+	public List<Property> queryActivityProperty(String propertyName) {
+		return java.util.Collections.emptyList();
+	}
+
+	public List<Property> queryProviderProperty(String propertyName) {
+		return java.util.Collections.emptyList();
+	}
+
+	public List<Property> queryReceiverProperty(String propertyName) {
+		return java.util.Collections.emptyList();
+	}
+
+	public List<Property> queryServiceProperty(String propertyName) {
+		return java.util.Collections.emptyList();
+	}
+
+	public void setApplicationCategoryHint(String packageName, int categoryHint) {}
+
+	public boolean isAppArchivable(String packageName) throws NameNotFoundException {
+		getPackageInfo(packageName, 0);
+		return false;
+	}
+
+	public void getPlatformPermissionsForGroup(String permissionGroupName, java.util.concurrent.Executor executor,
+			java.util.function.Consumer<List<String>> callback) {
+		executor.execute(() -> callback.accept(new ArrayList<>()));
+	}
 }

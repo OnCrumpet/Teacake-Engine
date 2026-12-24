@@ -108,4 +108,9 @@ public class ServiceInfo extends ComponentInfo implements android.os.Parcelable 
 			return new ServiceInfo[size];
 		}
 	};
+
+	/* AOSP: the types of android:foregroundServiceType; ATL's PackageParser does not keep them */
+	public int getForegroundServiceType() {
+		return 0; // FOREGROUND_SERVICE_TYPE_NONE
+	}
 }

@@ -324,4 +324,9 @@ public class JobScheduler {
 			return null;
 		}
 	}
+
+	/** AOSP: why a job does not run yet: PENDING_JOB_REASON_UNDEFINED (0), or _INVALID_JOB_ID (-2) for an unknown one */
+	public int getPendingJobReason(int jobId) {
+		return getPendingJob(jobId) != null ? 0 : -2;
+	}
 }

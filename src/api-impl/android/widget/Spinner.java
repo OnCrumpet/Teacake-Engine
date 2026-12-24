@@ -268,4 +268,15 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		setSelection(which);
 		dialog.dismiss();
 	}
+
+	private int mGravity = android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL;
+
+	/* AOSP: where the selected item sits in the spinner; kept, the item fills it here */
+	public int getGravity() {
+		return mGravity;
+	}
+
+	public void setGravity(int gravity) {
+		mGravity = gravity;
+	}
 }

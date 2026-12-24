@@ -98,4 +98,6 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
 		WORDS,
 		CHARACTERS,
 	}
+
+	public void release() {}
 }

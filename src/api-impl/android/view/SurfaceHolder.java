@@ -257,6 +257,11 @@ public interface SurfaceHolder {
 	 */
 	public Canvas lockCanvas(Rect dirty);
 
+	/** AOSP: a canvas drawn with the GPU; every canvas of a surface is the same kind here */
+	default Canvas lockHardwareCanvas() {
+		return lockCanvas();
+	}
+
 	/**
 	 * Finish editing pixels in the surface.  After this call, the surface's
 	 * current pixels will be shown on the screen, but its content is lost,

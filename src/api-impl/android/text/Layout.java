@@ -1388,4 +1388,9 @@ public class Layout {
 	protected native int native_get_offset_for_horizontal(long layout, int line, float x);
 	protected static native float native_get_desired_width(long layout);
 	protected static native void native_free(long layout);
+
+	/** AOSP: whether the line spacing takes the fallback fonts into account; the layouts that can say so override it */
+	public boolean isFallbackLineSpacingEnabled() {
+		return false;
+	}
 }

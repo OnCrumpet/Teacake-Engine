@@ -70,4 +70,26 @@ public class AppWidgetHostView extends FrameLayout {
 		requested.gravity = android.view.Gravity.CENTER;
 		view.setLayoutParams(requested);
 	}
+
+	/* AOSP: the size goes to the provider as widget options; ATL has no providers of other apps */
+	public void updateAppWidgetSize(android.os.Bundle newOptions, int minWidth, int minHeight, int maxWidth, int maxHeight) {}
+
+	public void updateAppWidgetSize(android.os.Bundle newOptions, java.util.List<android.util.SizeF> sizes) {}
+
+	/* AOSP inflates the provider's initial layout, or the error view when there is none */
+	protected View getDefaultView() {
+		return getErrorView();
+	}
+
+	protected View getErrorView() {
+		return new android.widget.TextView(getContext());
+	}
+
+	public void setColorResources(android.util.SparseIntArray colorMapping) {}
+
+	public void resetColorResources() {}
+
+	public void setExecutor(java.util.concurrent.Executor executor) {}
+
+	public void setOnLightBackground(boolean onLightBackground) {}
 }

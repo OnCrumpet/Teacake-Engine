@@ -464,4 +464,27 @@ public class Path {
 	private static native boolean native_is_convex(long path);
 	private static native long native_op(long path1, int fill_rule1, long path2, int fill_rule2, int op);
 	private static native long native_set_last_point(long path, float x, float y);
+
+	/** AOSP SkPath::isRect(): whether the path is one rectangle, and its bounds */
+	public boolean isRect(RectF rect) {
+		float[] points = approximate(0.5f);
+		RectF bounds = new RectF();
+		computeBounds(bounds, true);
+		int corners = 0;
+		if (points.length < 12 || bounds.isEmpty())
+			return false;
+		for (int i = 0; i < points.length; i += 3) {
+			float x = points[i + 1], y = points[i + 2];
+			boolean onX = x == bounds.left || x == bounds.right, onY = y == bounds.top || y == bounds.bottom;
+			if (!onX && !onY)
+				return false;
+			if (onX && onY)
+				corners++;
+		}
+		if (corners < 4)
+			return false;
+		if (rect != null)
+			rect.set(bounds);
+		return true;
+	}
 }

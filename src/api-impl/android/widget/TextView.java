@@ -181,6 +181,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				setMaxHeight(a.getDimensionPixelSize(com.android.internal.R.styleable.TextView_maxHeight, -1));
 			if (a.hasValue(com.android.internal.R.styleable.TextView_minHeight))
 				setMinHeight(a.getDimensionPixelSize(com.android.internal.R.styleable.TextView_minHeight, -1));
+			if (a.getBoolean(com.android.internal.R.styleable.TextView_selectAllOnFocus, false))
+				setSelectAllOnFocus(true);
 			if (a.hasValue(com.android.internal.R.styleable.TextView_maxLines))
 				setMaxLines(a.getInt(com.android.internal.R.styleable.TextView_maxLines, -1));
 			if (a.hasValue(com.android.internal.R.styleable.TextView_lines))

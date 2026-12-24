@@ -220,4 +220,16 @@ public class DateUtils {
 
 	private static Time sNowTime;
 	private static Time sThenTime;
+
+	/** AOSP: the time if it is the same day, else the date */
+	public static final CharSequence formatSameDayTime(long then, long now, int dateStyle, int timeStyle) {
+		java.util.Calendar thenCal = new java.util.GregorianCalendar();
+		thenCal.setTimeInMillis(then);
+		java.util.Calendar nowCal = java.util.Calendar.getInstance();
+		nowCal.setTimeInMillis(now);
+		boolean sameDay = thenCal.get(java.util.Calendar.YEAR) == nowCal.get(java.util.Calendar.YEAR)
+		                  && thenCal.get(java.util.Calendar.DAY_OF_YEAR) == nowCal.get(java.util.Calendar.DAY_OF_YEAR);
+		java.text.DateFormat f = sameDay ? java.text.DateFormat.getTimeInstance(timeStyle) : java.text.DateFormat.getDateInstance(dateStyle);
+		return f.format(thenCal.getTime());
+	}
 }

@@ -98,4 +98,8 @@ public final class InputMethodInfo {
 	public String toString() {
 		return "InputMethodInfo{" + getId() + ", settings: " + mSettingsActivity + "}";
 	}
+
+	public boolean supportsStylusHandwriting() {
+		return false;
+	}
 }

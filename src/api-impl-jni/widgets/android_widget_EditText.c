@@ -11,6 +11,41 @@ static void changed_cb(GtkEditable *self, gpointer user_data);
 static void selection_changed_cb(GObject *self, GParamSpec *pspec, gpointer user_data);
 static void on_activate(GtkText *gtk_text, gpointer user_data);
 
+/* A click that gives the text the focus: what is selected then (setSelectAllOnFocus(), or the app itself, as Chromium's
+ * address bar does) stays selected, as AOSP does with Editor.mTouchFocusSelected. GTK puts the cursor where the click
+ * was after it has moved the focus, so the selection is set again after the click. */
+struct focus_click {
+	gboolean active;
+	int start, end;
+};
+
+static struct focus_click *focus_click_of(gpointer gtk_text)
+{
+	return g_object_get_data(G_OBJECT(gtk_text), "atl-focus-click");
+}
+
+static gboolean select_after_click(gpointer gtk_text)
+{
+	struct focus_click *click = focus_click_of(gtk_text);
+	if (click->active && click->start != click->end && !gtk_editable_get_selection_bounds(GTK_EDITABLE(gtk_text), NULL, NULL))
+		gtk_editable_select_region(GTK_EDITABLE(gtk_text), click->start, click->end);
+	click->active = FALSE;
+	return G_SOURCE_REMOVE;
+}
+
+static void click_pressed_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer gtk_text)
+{
+	struct focus_click *click = focus_click_of(gtk_text);
+	click->active = n_press == 1 && !gtk_widget_has_focus(gtk_text);
+	click->start = click->end = 0;
+}
+
+static void click_released_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer gtk_text)
+{
+	if (focus_click_of(gtk_text)->active)
+		g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, select_after_click, g_object_ref(gtk_text), g_object_unref);
+}
+
 JNIEXPORT jlong JNICALL Java_android_widget_EditText_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	GtkWidget *wrapper = g_object_ref_sink(wrapper_widget_new());
@@ -26,6 +61,12 @@ JNIEXPORT jlong JNICALL Java_android_widget_EditText_native_1constructor(JNIEnv 
 	g_signal_connect(gtk_text, "notify::cursor-position", G_CALLBACK(selection_changed_cb), NULL);
 	g_signal_connect(gtk_text, "notify::selection-bound", G_CALLBACK(selection_changed_cb), NULL);
 	g_signal_connect(gtk_text, "activate", G_CALLBACK(on_activate), NULL);
+	g_object_set_data_full(G_OBJECT(gtk_text), "atl-focus-click", g_new0(struct focus_click, 1), g_free);
+	GtkGesture *click = gtk_gesture_click_new();
+	gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+	g_signal_connect(click, "pressed", G_CALLBACK(click_pressed_cb), gtk_text);
+	g_signal_connect(click, "released", G_CALLBACK(click_released_cb), gtk_text);
+	gtk_widget_add_controller(gtk_text, GTK_EVENT_CONTROLLER(click));
 	wrapper_widget_register_invalidation_listener(WRAPPER_WIDGET(wrapper));
 	return _INTPTR(gtk_text);
 }
@@ -90,6 +131,11 @@ JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getSelectionBou
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSelectionBounds(JNIEnv *env, jobject this, jlong widget_ptr, jint start, jint end)
 {
 	GtkEditable *editable = GTK_EDITABLE(_PTR(widget_ptr));
+	struct focus_click *click = focus_click_of(editable);
+	if (click && click->active) {
+		click->start = start;
+		click->end = end;
+	}
 	if (start == end)
 		gtk_editable_set_position(editable, start);
 	else

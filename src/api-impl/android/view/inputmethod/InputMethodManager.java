@@ -257,4 +257,14 @@ public class InputMethodManager {
 	public void setAdditionalInputMethodSubtypes(String imiId, InputMethodSubtype[] subtypes) {}
 
 	public void setExplicitlyEnabledInputMethodSubtypes(String imiId, int[] subtypeHashCodes) {}
+
+	/* AOSP: the selected input method; the first (and only) one that ATL lists */
+	public InputMethodInfo getCurrentInputMethodInfo() {
+		List<InputMethodInfo> list = getEnabledInputMethodList();
+		return list.isEmpty() ? null : list.get(0);
+	}
+
+	public void invalidateInput(View view) {
+		restartInput(view);
+	}
 }

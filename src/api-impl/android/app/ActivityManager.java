@@ -448,6 +448,10 @@ public class ActivityManager {
 		public void moveToFront() {}
 
 		public void setExcludeFromRecents(boolean exclude) {}
+
+		public void startActivity(Context context, android.content.Intent intent, android.os.Bundle options) {
+			context.startActivity(intent, options);
+		}
 	}
 	public List<ActivityManager.AppTask> getAppTasks() {
 		return new ArrayList<>();
@@ -664,5 +668,17 @@ public class ActivityManager {
 	/* AOSP asks the ActivityTaskManager; every activity can start on the one display there is */
 	public boolean isActivityStartAllowedOnDisplay(Context context, int displayId, android.content.Intent intent) {
 		return displayId == android.view.Display.DEFAULT_DISPLAY;
+	}
+
+	/** AOSP: the density of the launcher's large icons; one step above that of the screen on tablets */
+	public int getLauncherLargeIconDensity() {
+		android.content.res.Configuration config = android.content.res.Resources.getSystem().getConfiguration();
+		int density = android.content.res.Resources.getSystem().getDisplayMetrics().densityDpi;
+		if (config.smallestScreenWidthDp < 600)
+			return density;
+		for (int step : new int[] {120, 160, 240, 320, 480, 640})
+			if (density < step)
+				return step;
+		return density * 3 / 2;
 	}
 }

@@ -952,4 +952,29 @@ public class ApplicationInfo extends PackageItemInfo implements android.os.Parce
 		default: return null;
 		}
 	}
+
+	/* AOSP: what the manifest does not say has these values (ATL's PackageParser does not read the attributes) */
+	public int getGwpAsanMode() {
+		return GWP_ASAN_DEFAULT;
+	}
+
+	public int getMemtagMode() {
+		return MEMTAG_DEFAULT;
+	}
+
+	public int getNativeHeapZeroInitialized() {
+		return ZEROINIT_DEFAULT;
+	}
+
+	public int getRequestRawExternalStorageAccess() {
+		return RAW_EXTERNAL_STORAGE_ACCESS_DEFAULT;
+	}
+
+	public boolean areAttributionsUserVisible() {
+		return false;
+	}
+
+	public boolean isVirtualPreload() {
+		return false;
+	}
 }

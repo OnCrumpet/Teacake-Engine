@@ -271,4 +271,8 @@ public class TextToSpeech {
 	public static interface OnUtteranceCompletedListener {
 		public abstract void onUtteranceCompleted(String utteranceId);
 	}
+
+	public Voice getDefaultVoice() {
+		return notBound(null, "getDefaultVoice");
+	}
 }

@@ -88,4 +88,21 @@ public class SearchManager {
 
 	/* AOSP SearchManager.launchAssist(): returns when the search service (mService) is missing, as it is here */
 	public void launchAssist(android.os.Bundle args) {}
+
+	/* AOSP: the search dialog of the system; ATL has none */
+	public interface OnDismissListener {
+		void onDismiss();
+	}
+
+	public interface OnCancelListener {
+		void onCancel();
+	}
+
+	public void setOnDismissListener(OnDismissListener listener) {}
+
+	public void setOnCancelListener(OnCancelListener listener) {}
+
+	public ComponentName getGlobalSearchActivity() {
+		return null;
+	}
 }

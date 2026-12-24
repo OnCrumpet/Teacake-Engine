@@ -1777,4 +1777,10 @@ public class RemoteViews implements Parcelable, Cloneable {
 			}
 		}
 	}
+
+	/** AOSP: marks the view classes that a RemoteViews may inflate */
+	@java.lang.annotation.Target({java.lang.annotation.ElementType.TYPE})
+	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+	public @interface RemoteView {
+	}
 }

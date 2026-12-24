@@ -1430,4 +1430,17 @@ public class ExpandableListView extends ListView {
 	public CharSequence getAccessibilityClassName() {
 		return ExpandableListView.class.getName();
 	}
+
+	/** AOSP: which item the context menu is for */
+	public static class ExpandableListContextMenuInfo implements android.view.ContextMenu.ContextMenuInfo {
+		public View targetView;
+		public long packedPosition;
+		public long id;
+
+		public ExpandableListContextMenuInfo(View targetView, long packedPosition, long id) {
+			this.targetView = targetView;
+			this.packedPosition = packedPosition;
+			this.id = id;
+		}
+	}
 }

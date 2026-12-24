@@ -71,4 +71,13 @@ public class KeyguardManager {
 		public void disableKeyguard() {}
 		public void reenableKeyguard() {}
 	}
+
+	/* AOSP: told when the lock screen comes and goes; ATL shows none */
+	public interface KeyguardLockedStateListener {
+		void onKeyguardLockedStateChanged(boolean isKeyguardLocked);
+	}
+
+	public void addKeyguardLockedStateListener(java.util.concurrent.Executor executor, KeyguardLockedStateListener listener) {}
+
+	public void removeKeyguardLockedStateListener(KeyguardLockedStateListener listener) {}
 }

@@ -177,4 +177,19 @@ public class AppWidgetProviderInfo implements Parcelable {
 	public String toString() {
 		return "AppWidgetProviderInfo(" + getProfile() + '/' + provider + ')';
 	}
+
+	public int generatedPreviewCategories;
+
+	/* AOSP loads the resources of the provider's package; ATL lists no providers */
+	public final android.graphics.drawable.Drawable loadIcon(android.content.Context context, int density) {
+		return null;
+	}
+
+	public final android.graphics.drawable.Drawable loadPreviewImage(android.content.Context context, int density) {
+		return null;
+	}
+
+	public final CharSequence loadDescription(android.content.Context context) {
+		return null;
+	}
 }

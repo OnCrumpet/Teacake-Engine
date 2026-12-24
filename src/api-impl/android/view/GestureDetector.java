@@ -832,4 +832,9 @@ public class GestureDetector {
 		mInLongPress = true;
 		mListener.onLongPress(mCurrentDownEvent);
 	}
+
+	/* AOSP: the context click of a mouse or stylus button */
+	public boolean onGenericMotionEvent(MotionEvent ev) {
+		return false;
+	}
 }

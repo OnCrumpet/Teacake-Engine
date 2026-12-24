@@ -93,4 +93,12 @@ public class TelecomManager {
 
 	/* AOSP TelecomManager.PRESENTATION_UNKNOWN */
 	public static final int PRESENTATION_UNKNOWN = 3;
+
+	public void acceptRingingCall() {}
+
+	public void acceptRingingCall(int videoState) {}
+
+	public boolean isInManagedCall() {
+		return false;
+	}
 }

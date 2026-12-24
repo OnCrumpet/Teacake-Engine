@@ -60,4 +60,13 @@ public abstract class JobService extends Service {
 			JobScheduler.pendingJobs(params.namespace).remove(params.jobInfo.getId());
 		}
 	}
+
+	/* AOSP: progress of a data transfer, for the system's job display; ATL has none */
+	public final void updateEstimatedNetworkBytes(JobParameters params, long downloadBytes, long uploadBytes) {}
+
+	public final void updateEstimatedNetworkBytes(JobParameters params, android.app.job.JobWorkItem item, long downloadBytes, long uploadBytes) {}
+
+	public final void updateTransferredNetworkBytes(JobParameters params, long transferredDownloadBytes, long transferredUploadBytes) {}
+
+	public final void updateTransferredNetworkBytes(JobParameters params, android.app.job.JobWorkItem item, long transferredDownloadBytes, long transferredUploadBytes) {}
 }

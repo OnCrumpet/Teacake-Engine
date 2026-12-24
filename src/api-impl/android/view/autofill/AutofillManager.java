@@ -74,4 +74,15 @@ public class AutofillManager {
 
 	/* AOSP AutofillManager.ANY_HINT (@hide) */
 	public static final String ANY_HINT = "any";
+
+	public void notifyVirtualViewsReady(View view, android.util.SparseArray<VirtualViewFillInfo> infos) {}
+
+	/* AOSP: false when there is nothing to fill */
+	public boolean showAutofillDialog(View view) {
+		return false;
+	}
+
+	public boolean showAutofillDialog(View view, int virtualId) {
+		return false;
+	}
 }

@@ -242,4 +242,21 @@ public class ActivityOptions {
 	public Rect getLaunchBounds() {
 		return mLaunchBounds;
 	}
+
+	/* AOSP: only the launcher's splash screen style; ATL shows none */
+	private int mSplashScreenStyle;
+
+	public ActivityOptions setSplashScreenStyle(int style) {
+		mSplashScreenStyle = style;
+		return this;
+	}
+
+	public int getSplashScreenStyle() {
+		return mSplashScreenStyle;
+	}
+
+	/* AOSP: the activity starts as picture in picture; it opens as an ordinary window here */
+	public static ActivityOptions makeLaunchIntoPip(PictureInPictureParams pictureInPictureParams) {
+		return new ActivityOptions();
+	}
 }

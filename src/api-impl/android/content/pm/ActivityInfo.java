@@ -656,4 +656,32 @@ public class ActivityInfo extends ComponentInfo implements android.os.Parcelable
 			return new ActivityInfo[size];
 		}
 	};
+
+	/* AOSP fields that ATL's PackageParser does not fill; the values are those of a manifest without the attributes */
+	public int colorMode = 0; // COLOR_MODE_DEFAULT
+	public int documentLaunchMode;
+	public int maxRecents;
+	public int persistableMode;
+	public WindowLayout windowLayout;
+
+	/** AOSP ActivityInfo.WindowLayout: the layout element of an activity */
+	public static final class WindowLayout {
+		public final int width;
+		public final float widthFraction;
+		public final int height;
+		public final float heightFraction;
+		public final int gravity;
+		public final int minWidth;
+		public final int minHeight;
+
+		public WindowLayout(int width, float widthFraction, int height, float heightFraction, int gravity, int minWidth, int minHeight) {
+			this.width = width;
+			this.widthFraction = widthFraction;
+			this.height = height;
+			this.heightFraction = heightFraction;
+			this.gravity = gravity;
+			this.minWidth = minWidth;
+			this.minHeight = minHeight;
+		}
+	}
 }

@@ -342,4 +342,32 @@ public class Switch extends CompoundButton {
 		if (mTrackDrawable != null)
 			mTrackDrawable.jumpToCurrentState();
 	}
+
+	private android.content.res.ColorStateList mThumbTint, mTrackTint;
+
+	public void setThumbTintList(android.content.res.ColorStateList tint) {
+		mThumbTint = tint;
+		if (mThumbDrawable != null) {
+			mThumbDrawable = mThumbDrawable.mutate();
+			mThumbDrawable.setTintList(tint);
+			invalidate();
+		}
+	}
+
+	public android.content.res.ColorStateList getThumbTintList() {
+		return mThumbTint;
+	}
+
+	public void setTrackTintList(android.content.res.ColorStateList tint) {
+		mTrackTint = tint;
+		if (mTrackDrawable != null) {
+			mTrackDrawable = mTrackDrawable.mutate();
+			mTrackDrawable.setTintList(tint);
+			invalidate();
+		}
+	}
+
+	public android.content.res.ColorStateList getTrackTintList() {
+		return mTrackTint;
+	}
 }

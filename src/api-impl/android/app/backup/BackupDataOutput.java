@@ -5,4 +5,12 @@ package android.app.backup;
  * instance is ever handed to an app. The class is here for the type. */
 public class BackupDataOutput {
 	BackupDataOutput() {}
+
+	public int writeEntityHeader(String key, int dataSize) throws java.io.IOException {
+		return 0;
+	}
+
+	public int writeEntityData(byte[] data, int size) throws java.io.IOException {
+		return 0;
+	}
 }

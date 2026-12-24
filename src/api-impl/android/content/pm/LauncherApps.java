@@ -346,4 +346,16 @@ public class LauncherApps {
         public void onShortcutsChanged(@NonNull String packageName, @NonNull List<ShortcutInfo> shortcuts, @NonNull UserHandle user) {}
         public void onPackageLoadingProgressChanged(@NonNull String packageName, @NonNull UserHandle user, float progress) {}
     }
+
+    /* AOSP: the activities with which an app creates shortcuts; ATL's launcher API knows no other apps */
+    public List<LauncherActivityInfo> getShortcutConfigActivityList(@Nullable String packageName, @NonNull UserHandle user) {
+        return Collections.emptyList();
+    }
+
+    @Nullable
+    public IntentSender getShortcutConfigActivityIntent(@NonNull LauncherActivityInfo info) {
+        return null;
+    }
+
+    public void startPackageInstallerSessionDetailsActivity(@NonNull PackageInstaller.SessionInfo sessionInfo, @Nullable android.graphics.Rect sourceBounds, @Nullable Bundle opts) {}
 }

@@ -2331,4 +2331,15 @@ public class Window {
 			cb.onPanelClosed(FEATURE_ACTION_BAR, menu);
 		mClosingActionMenu = false;
 	}
+
+	/** AOSP: the shade of the caption buttons of a free window; the desktop draws them here */
+	public void setDecorCaptionShade(int decorCaptionShade) {}
+
+	public void setLocalFocus(boolean hasFocus, boolean inTouchMode) {}
+
+	public interface OnRestrictedCaptionAreaChangedListener {
+		void onRestrictedCaptionAreaChanged(Rect rect);
+	}
+
+	public final void setRestrictedCaptionAreaListener(OnRestrictedCaptionAreaChangedListener listener) {}
 }

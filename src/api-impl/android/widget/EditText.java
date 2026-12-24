@@ -467,6 +467,21 @@ public class EditText extends TextView {
 		setSelection(0, nativeText().length());
 	}
 
+	private boolean mSelectAllOnFocus; // no initializer, TextView's constructor may set it
+
+	@Override
+	public void setSelectAllOnFocus(boolean selectAllOnFocus) {
+		mSelectAllOnFocus = selectAllOnFocus;
+	}
+
+	/* AOSP Editor.onFocusChanged(): android:selectAllOnFocus */
+	@Override
+	protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect previouslyFocusedRect) {
+		if (gainFocus && mSelectAllOnFocus)
+			selectAll();
+		super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+	}
+
 	/* the cursor moved with a text change that sendTextChanged() has not passed on yet */
 	private boolean mSelectionChangePending;
 

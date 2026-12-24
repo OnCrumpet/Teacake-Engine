@@ -291,4 +291,12 @@ public class PackageInfo implements Parcelable {
 	public boolean isStaticOverlayPackage() {
 		return overlayTarget != null && mOverlayIsStatic;
 	}
+
+	public FeatureGroupInfo[] featureGroups;
+	public Attribution[] attributions;
+
+	/* AOSP: 0 for an app that is not archived; ATL archives none */
+	public long getArchiveTimeMillis() {
+		return 0;
+	}
 }

@@ -433,4 +433,9 @@ public final class Display {
 	public Mode[] getSupportedModes() {
 		return new Mode[] {getMode()};
 	}
+
+	/** AOSP: the rate for FRAME_RATE_CATEGORY_NORMAL or _HIGH; the display has only one here */
+	public float getSuggestedFrameRate(int category) {
+		return getRefreshRate();
+	}
 }

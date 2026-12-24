@@ -741,6 +741,11 @@ public class PackageInstaller {
 		public static final int INVALID_ID = -1;
 
 		public int sessionId;
+
+		public boolean isUnarchival() {
+			return false;
+		}
+
 		public String installerPackageName;
 		public float progress;
 		public boolean sealed;

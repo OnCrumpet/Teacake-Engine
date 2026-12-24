@@ -1509,11 +1509,8 @@ public class PackageParser {
 			b.append(cls);
 			return b.toString().intern();
 		}
-		if (c >= 'a' && c <= 'z') {
-			return cls.intern();
-		}
-		outError[0] = "Bad class name " + cls + " in package " + pkg;
-		return null;
+		// newer Android versions (ParsingUtils.buildClassName()) take any name, also one that starts with a capital
+		return cls.intern();
 	}
 
 	private static String buildCompoundName(String pkg,
@@ -2018,6 +2015,25 @@ public class PackageParser {
 			com.android.internal.R.styleable.AndroidManifestApplication_supportsRtl,
 			false /* default is no RTL support*/)) {
 			ai.flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
+		}
+
+		/* newer Qt apps look for their main library in the APK without this flag */
+		if (sa.getBoolean(
+			com.android.internal.R.styleable.AndroidManifestApplication_extractNativeLibs,
+			true)) {
+			ai.flags |= ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS;
+		}
+
+		if (sa.getBoolean(
+			com.android.internal.R.styleable.AndroidManifestApplication_usesCleartextTraffic,
+			owner.applicationInfo.targetSdkVersion < Build.VERSION_CODES.P)) {
+			ai.flags |= ApplicationInfo.FLAG_USES_CLEARTEXT_TRAFFIC;
+		}
+
+		if (sa.getBoolean(
+			com.android.internal.R.styleable.AndroidManifestApplication_hardwareAccelerated,
+			owner.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.ICE_CREAM_SANDWICH)) {
+			ai.flags |= ApplicationInfo.FLAG_HARDWARE_ACCELERATED;
 		}
 
 		String str;

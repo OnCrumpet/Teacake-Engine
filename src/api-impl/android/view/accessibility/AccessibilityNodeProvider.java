@@ -23,4 +23,6 @@ public class AccessibilityNodeProvider {
 	public AccessibilityNodeInfo findFocus(int focus) {
 		return null;
 	}
+
+	public void addExtraDataToAccessibilityNodeInfo(int virtualViewId, AccessibilityNodeInfo info, String extraDataKey, Bundle arguments) {}
 }

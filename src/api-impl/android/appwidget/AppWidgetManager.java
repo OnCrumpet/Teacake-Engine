@@ -88,4 +88,21 @@ public class AppWidgetManager {
 
 	/* AOSP: "If the provider does not have a preview for the specified widget category, this is a no-op." */
 	public void removeWidgetPreview(ComponentName provider, int widgetCategories) {}
+
+	/* AOSP: false when the caller may not bind widgets, and always without the widget service */
+	public boolean bindAppWidgetIdIfAllowed(int appWidgetId, ComponentName provider) {
+		return false;
+	}
+
+	public boolean bindAppWidgetIdIfAllowed(int appWidgetId, ComponentName provider, android.os.Bundle options) {
+		return false;
+	}
+
+	public boolean bindAppWidgetIdIfAllowed(int appWidgetId, android.os.UserHandle user, ComponentName provider, android.os.Bundle options) {
+		return false;
+	}
+
+	public java.util.List<AppWidgetProviderInfo> getInstalledProvidersForProfile(android.os.UserHandle profile) {
+		return new java.util.ArrayList<>();
+	}
 }

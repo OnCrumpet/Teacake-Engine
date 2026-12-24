@@ -172,4 +172,6 @@ public final class ProviderInfo extends ComponentInfo implements android.os.Parc
 			return new ProviderInfo[size];
 		}
 	};
+
+	public boolean forceUriPermissions = false;
 }

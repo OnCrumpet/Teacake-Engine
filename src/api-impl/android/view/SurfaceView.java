@@ -382,4 +382,7 @@ public class SurfaceView extends View {
 	/* AOSP: keeps the surface out of screenshots and non-secure displays; there are none to keep it from here */
 	public void setSecure(boolean isSecure) {
 	}
+
+	/** AOSP: the HDR headroom wanted for the surface; ATL shows SDR */
+	public void setDesiredHdrHeadroom(float desiredHeadroom) {}
 }

@@ -74,4 +74,8 @@ public final class ChooserResult implements Parcelable {
 	public int hashCode() {
 		return Objects.hash(mType, mSelectedComponent, mIsShortcut);
 	}
+
+	public int getType() {
+		return mType;
+	}
 }

@@ -227,9 +227,55 @@ public final class SurfaceControl implements android.os.Parcelable {
 			return this;
 		}
 
-		public void apply() {}
+		/* what the compositor would do with the frames of the layer: nothing to do here */
+		public Transaction setFrameRate(SurfaceControl sc, float frameRate, int compatibility) {
+			return this;
+		}
+
+		public Transaction setFrameRate(SurfaceControl sc, float frameRate, int compatibility, int changeFrameRateStrategy) {
+			return this;
+		}
+
+		public Transaction clearFrameRate(SurfaceControl sc) {
+			return this;
+		}
+
+		public Transaction setBufferTransform(SurfaceControl sc, int transform) {
+			return this;
+		}
+
+		/* AOSP calls it on the executor when the compositor has taken over the transaction; apply() does it here */
+		private java.util.ArrayList<Runnable> committed;
+
+		public Transaction addTransactionCommittedListener(java.util.concurrent.Executor executor, TransactionCommittedListener listener) {
+			if (committed == null)
+				committed = new java.util.ArrayList<>();
+			committed.add(() -> executor.execute(listener::onTransactionCommitted));
+			return this;
+		}
+
+		public void apply() {
+			if (committed != null) {
+				java.util.ArrayList<Runnable> listeners = committed;
+				committed = null;
+				for (Runnable listener : listeners)
+					listener.run();
+			}
+		}
 
 		@Override
 		public void close() {}
+	}
+
+	/** AOSP SurfaceControl.TransactionCommittedListener */
+	public interface TransactionCommittedListener {
+		void onTransactionCommitted();
+	}
+
+	public void readFromParcel(android.os.Parcel in) {
+		if (in == null)
+			throw new IllegalArgumentException("source must not be null");
+		in.readString();
+		endpoint = in.readStrongBinder();
 	}
 }
