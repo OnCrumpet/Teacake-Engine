@@ -482,10 +482,10 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 		gdk_color[i].blue = paint->color.blue;
 		gdk_color[i].alpha = paint->color.alpha;
 	}
-	GskRoundedRect round_rect = {
-		.bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top),
-		.corner = {{rx, ry}, {rx, ry}, {rx, ry}, {rx, ry}},
-	};
+	/* makes radii that do not fit smaller by the same factor, like Skia (a pill often has a radius of 1000dp) */
+	GskRoundedRect round_rect;
+	const graphene_size_t radii = GRAPHENE_SIZE_INIT(rx, ry);
+	gsk_rounded_rect_init(&round_rect, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &radii, &radii, &radii, &radii);
 	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
 	const float widths[4] = {width, width, width, width};
 	if (paint->use_color_filter)

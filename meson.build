@@ -1,4 +1,4 @@
-project('android_translation_layer', ['c', 'java'], default_options: ['b_lundef=false'])
+project('android_translation_layer', ['c', 'cpp', 'java'], default_options: ['b_lundef=false', 'cpp_std=c++17'])
 
 gnome = import('gnome')
 fs = import('fs')
@@ -128,7 +128,7 @@ upcalls_header_tgt = custom_target('upcalls.h', input: [hax_jar, 'extern_upcalls
 upcalls_header = declare_dependency(sources: upcalls_header_tgt)
 
 # TODO: switch everything over from relative paths and move this to src/shared_includes
-shared_includes_dir = include_directories('src/api-impl-jni/')
+shared_includes_dir = include_directories('src/api-impl-jni/', 'src/clipper2/')
 
 # libandroid
 libandroid_so = shared_library('android', [
@@ -280,6 +280,8 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/graphics/android_graphics_Paint.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_text_TextRunShaper.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_Path.c',
+                                                                  	'src/api-impl-jni/graphics/path_op.cpp',
+                                                                  	'src/clipper2/clipper.engine.cpp',
                                                                   	'src/api-impl-jni/graphics/android_graphics_PathMeasure.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_Typeface.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_Region.c',

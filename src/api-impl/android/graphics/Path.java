@@ -29,17 +29,12 @@ public class Path {
 	}
 
 	public enum Op {
-		DIFFERENCE(Region.Op.DIFFERENCE),
-		INTERSECT(Region.Op.INTERSECT),
-		UNION(Region.Op.UNION),
-		XOR(Region.Op.XOR),
-		REVERSE_DIFFERENCE(Region.Op.REVERSE_DIFFERENCE);
-
-		private Region.Op region_op;
-
-		private Op(Region.Op region_op) {
-			this.region_op = region_op;
-		}
+		/* the order of enum atl_path_op */
+		DIFFERENCE,
+		INTERSECT,
+		UNION,
+		XOR,
+		REVERSE_DIFFERENCE;
 	}
 
 	private long builder;
@@ -251,55 +246,55 @@ public class Path {
 	}
 
 	public boolean op(Path path1, Path path2, Op op) {
-		RectF bounds1 = new RectF();
-		RectF bounds2 = new RectF();
-		path1.computeBounds(bounds1, false);
-		path2.computeBounds(bounds2, false);
-		// special case for composeUI ShapeContainingUtil.isInPath which puts a tiny rectangle in path2 to represent a point
-		if (op == Op.INTERSECT && bounds2.width() < 1 && bounds2.height() < 1) {
-			if (native_contains(path1.path, path1.fillType.fill_rule, path1.fillType.inverse, bounds2.centerX(), bounds2.centerY()))
-				set(path2);
-			else
-				reset();
-			return true;
-		} else if (op == Op.INTERSECT && bounds1.width() < 1 && bounds1.height() < 1) {
-			if (native_contains(path2.path, path2.fillType.fill_rule, path2.fillType.inverse, bounds1.centerX(), bounds1.centerY()))
-				set(path1);
-			else
-				reset();
-			return true;
-		}
-		Region region1 = new Region();
-		Region region2 = new Region();
 		boolean inverse1 = path1.isInverseFillType();
 		boolean inverse2 = path2.isInverseFillType();
-		if (!inverse1 && !inverse2) {
-			region1.setPath(path1, null);
-			region2.setPath(path2, null);
-			region1.op(region2, op.region_op);
-			region1.getBoundaryPath(this);
-			return true;
+		if (op == Op.REVERSE_DIFFERENCE) {
+			Path path = path1;
+			path1 = path2;
+			path2 = path;
+			boolean inverse = inverse1;
+			inverse1 = inverse2;
+			inverse2 = inverse;
+			op = Op.DIFFERENCE;
 		}
-		/* AOSP SkPathOps with an inverse operand: far outside both paths the result is the op applied to the
-		 * inverse bits; inside their bounds it is computed on regions clipped to these bounds. If the outside
-		 * belongs to the result, the result is the complement within the bounds, with an inverse fill type */
-		bounds1.union(bounds2);
-		Region clip = new Region((int)Math.floor(bounds1.left) - 1, (int)Math.floor(bounds1.top) - 1, (int)Math.ceil(bounds1.right) + 1, (int)Math.ceil(bounds1.bottom) + 1);
-		region1.setPath(path1, clip);
-		region2.setPath(path2, clip);
-		region1.op(region2, op.region_op);
-		boolean outside;
+		/* a path with an inverse fill type covers all but its finite inside: the same set from the insides, which may
+		 * have to be inverted in turn */
+		boolean inverse = false;
 		switch (op) {
-			case DIFFERENCE: outside = inverse1 && !inverse2; break;
-			case INTERSECT: outside = inverse1 && inverse2; break;
-			case UNION: outside = inverse1 || inverse2; break;
-			case XOR: outside = inverse1 != inverse2; break;
-			default: outside = inverse2 && !inverse1; break; // REVERSE_DIFFERENCE
+			case DIFFERENCE: // !1 - 2 = !(1 | 2), 1 - !2 = 1 & 2, !1 - !2 = 2 - 1
+				if (inverse1 && inverse2) {
+					Path path = path1;
+					path1 = path2;
+					path2 = path;
+				} else if (inverse1) {
+					op = Op.UNION;
+					inverse = true;
+				} else if (inverse2) {
+					op = Op.INTERSECT;
+				}
+				break;
+			case INTERSECT: // !1 & 2 = 2 - 1, 1 & !2 = 1 - 2, !1 & !2 = !(1 | 2)
+			case UNION: // !1 | 2 = !(1 - 2), 1 | !2 = !(2 - 1), !1 | !2 = !(1 & 2)
+				inverse = op == Op.UNION ? inverse1 || inverse2 : inverse1 && inverse2;
+				if (inverse1 && inverse2) {
+					op = op == Op.UNION ? Op.INTERSECT : Op.UNION;
+				} else if (inverse1 || inverse2) {
+					if (inverse1 == (op == Op.INTERSECT)) {
+						Path path = path1;
+						path1 = path2;
+						path2 = path;
+					}
+					op = Op.DIFFERENCE;
+				}
+				break;
+			case XOR:
+				inverse = inverse1 != inverse2;
+				break;
 		}
-		if (outside)
-			region1.op(clip, region1, Region.Op.DIFFERENCE);
-		region1.getBoundaryPath(this);
-		setFillType(outside ? FillType.INVERSE_WINDING : FillType.WINDING);
+		long result = native_op(path1.getGskPath(), path1.fillType.fill_rule, path2.getGskPath(), path2.fillType.fill_rule, op.ordinal());
+		reset();
+		path = result;
+		setFillType(inverse ? FillType.INVERSE_WINDING : FillType.WINDING);
 		return true;
 	}
 
@@ -464,5 +459,6 @@ public class Path {
 	private static native boolean native_contains(long path, int fill_rule, boolean inverse, float x, float y);
 	static native float[] native_get_segments(long path);
 	private static native boolean native_is_convex(long path);
+	private static native long native_op(long path1, int fill_rule1, long path2, int fill_rule2, int op);
 	private static native long native_set_last_point(long path, float x, float y);
 }

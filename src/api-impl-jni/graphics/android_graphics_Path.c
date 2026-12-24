@@ -3,6 +3,7 @@
 
 #include "../defines.h"
 #include "AndroidPaint.h"
+#include "path_op.h"
 
 #include "../generated_headers/android_graphics_Path.h"
 
@@ -205,10 +206,9 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1rect(JNIEnv *env,
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1round_1rect(JNIEnv *env, jclass this, jlong builder_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloatArray radii_jobj, jboolean ccw)
 {
 	jfloat *radii = (*env)->GetFloatArrayElements(env, radii_jobj, NULL);
-	GskRoundedRect round_rect = {
-		.bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top),
-		.corner = {{radii[0], radii[1]}, {radii[2], radii[3]}, {radii[4], radii[5]}, {radii[6], radii[7]}},
-	};
+	GskRoundedRect round_rect; // the function makes radii that do not fit smaller, like Skia
+	gsk_rounded_rect_init(&round_rect, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &GRAPHENE_SIZE_INIT(radii[0], radii[1]),
+	                      &GRAPHENE_SIZE_INIT(radii[2], radii[3]), &GRAPHENE_SIZE_INIT(radii[4], radii[5]), &GRAPHENE_SIZE_INIT(radii[6], radii[7]));
 	(*env)->ReleaseFloatArrayElements(env, radii_jobj, radii, 0);
 	if (ccw) {
 		/* GSK adds rounded rectangles clockwise; the direction decides the winding number, e.g. for a
@@ -225,7 +225,7 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1round_1rect(JNIEn
 
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1get_1bounds(JNIEnv *env, jclass this, jlong path_ptr, jobject bounds)
 {
-	graphene_rect_t rect;
+	graphene_rect_t rect = GRAPHENE_RECT_INIT(0, 0, 0, 0); // stays for an empty path
 	gsk_path_get_bounds(_PTR(path_ptr), &rect);
 	_SET_FLOAT_FIELD(bounds, "left", rect.origin.x);
 	_SET_FLOAT_FIELD(bounds, "top", rect.origin.y);
@@ -893,4 +893,9 @@ void android_path_add_stroke(GskPathBuilder *dst, GskPath *src, const GskStroke 
 	g_array_free(segments, TRUE);
 	if (add_fill)
 		gsk_path_builder_add_path(dst, src);
+}
+
+JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1op(JNIEnv *env, jclass this, jlong path1, jint fill_rule1, jlong path2, jint fill_rule2, jint op)
+{
+	return _INTPTR(atl_path_op(_PTR(path1), fill_rule1, _PTR(path2), fill_rule2, op));
 }
