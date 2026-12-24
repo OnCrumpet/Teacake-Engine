@@ -577,6 +577,9 @@ static ElfW(Sym) * apkenv__elf_lookup(soinfo *si, struct symbol_name *symbol_nam
 
 const char *apkenv_last_library_used = NULL;
 
+/* the library that dlopen() is asked for, while it and all that it needs are being loaded */
+static soinfo *apkenv_group_root = NULL;
+
 static ElfW(Sym) *
     apkenv__do_lookup(soinfo *si, const char *name, ElfW(Addr) * base)
 {
@@ -622,6 +625,15 @@ static ElfW(Sym) *
 			if ((s != NULL) && (s->st_shndx != SHN_UNDEF))
 				goto done;
 		}
+	}
+
+	/* As with bionic's linker, all libraries of the same dlopen() see each other: libsupport.so of SimpleX uses
+	 * libsimplex.so and does not say so, only libapp-lib.so needs both. */
+	if (apkenv_group_root && apkenv_group_root != si) {
+		lsi = apkenv_group_root;
+		s = apkenv_lookup_in_library(&lsi, name);
+		if (s != NULL)
+			goto done;
 	}
 
 #if ALLOW_SYMBOLS_FROM_MAIN
@@ -693,9 +705,8 @@ ElfW(Sym) * apkenv_lookup_in_library(soinfo **found, const char *name)
 				if (d->d_tag == DT_NEEDED) {
 					soinfo *lsi = (soinfo *)d->d_un.d_val;
 					int slot = apkenv_soinfo_slot(lsi);
-					if (slot < 0) {
-						DL_ERR("%5d bad DT_NEEDED pointer in %s", apkenv_pid, si->name);
-					} else if (!visited[slot]) {
+					/* no soinfo: a library whose turn to be loaded has not come yet */
+					if (slot >= 0 && !visited[slot]) {
 						visited[slot] = true;
 						queue[tail++] = lsi;
 					}
@@ -1903,7 +1914,15 @@ soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_fl
 	}
 
 	TRACE("[ %5d '%s' has not been loaded yet.  Locating...]\n", apkenv_pid, name);
-	if (!(si = apkenv_load_library(name, try_glibc, glibc_flag, glibc_handle)) || !(si = apkenv_init_library(si)))
+	if (!(si = apkenv_load_library(name, try_glibc, glibc_flag, glibc_handle)))
+		return NULL;
+	const bool heads_group = !apkenv_group_root;
+	if (heads_group)
+		apkenv_group_root = si;
+	si = apkenv_init_library(si);
+	if (heads_group)
+		apkenv_group_root = NULL;
+	if (!si)
 		return NULL;
 
 	if (!strcmp(bname, "libstdc++.so")) {
