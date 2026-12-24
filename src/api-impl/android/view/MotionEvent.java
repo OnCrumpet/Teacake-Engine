@@ -2371,7 +2371,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final int getToolType(int pointerIndex) {
 		/* hover and wheel events come from the mouse; button presses are reported as touch */
-		return (source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE ? TOOL_TYPE_MOUSE : TOOL_TYPE_FINGER;
+		return (source & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE || source == InputDevice.SOURCE_MOUSE_RELATIVE ? TOOL_TYPE_MOUSE : TOOL_TYPE_FINGER;
 	}
 
 	/**
@@ -2582,6 +2582,15 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 			case AXIS_VSCROLL:
 				if (axes == null)
 					return pointerIndex == 0 ? scroll_dy : 0;
+				break;
+			/* a captured pointer: its movement is both X and RELATIVE_X (CursorInputMapper::sync()) */
+			case AXIS_RELATIVE_X:
+				if (axes == null)
+					return source == InputDevice.SOURCE_MOUSE_RELATIVE ? getX(pointerIndex) : 0;
+				break;
+			case AXIS_RELATIVE_Y:
+				if (axes == null)
+					return source == InputDevice.SOURCE_MOUSE_RELATIVE ? getY(pointerIndex) : 0;
 				break;
 		}
 		if (axes != null)

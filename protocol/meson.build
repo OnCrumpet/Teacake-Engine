@@ -9,6 +9,8 @@ wayland_scanner = find_program('wayland-scanner')
 wl_protos = [
   ['input-method-unstable-v2.xml'],
   ['virtual-keyboard-unstable-v1.xml'],
+  [wl_protocol_dir, 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml'],
+  [wl_protocol_dir, 'unstable/relative-pointer/relative-pointer-unstable-v1.xml'],
 ]
 
 wl_proto_sources = []

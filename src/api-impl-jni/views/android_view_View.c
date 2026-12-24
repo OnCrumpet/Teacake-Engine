@@ -317,7 +317,7 @@ void remove_pointer_fast(GPtrArray *pointer_indices, struct pointer *pointer)
 static GdkEvent *action_up_already_handled = NULL;
 
 /* the MotionEvent.BUTTON_* bit of a GDK button number */
-static int32_t mouse_button(guint button)
+int32_t mouse_button(guint button)
 {
 	switch (button) {
 		case GDK_BUTTON_PRIMARY:

@@ -1191,6 +1191,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		OnKeyListener mOnKeyListener;
 		OnGenericMotionListener mOnGenericMotionListener;
 		OnHoverListener mOnHoverListener;
+		OnCapturedPointerListener mOnCapturedPointerListener;
 		OnDragListener mOnDragListener;
 		OnCreateContextMenuListener mOnCreateContextMenuListener;
 		OnSystemUiVisibilityChangeListener mOnSystemUiVisibilityChangeListener;
@@ -6532,22 +6533,64 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (!hasIdentityMatrix())
 			matrix.postConcat(getInverseMatrix());
 	}
-	/* AOSP View.requestPointerCapture()/releasePointerCapture()/hasPointerCapture(): through ViewRootImpl to the
-	 * input system; ATL has no pointer capture (no GTK pointer lock), so a request is never granted */
-	public void requestPointerCapture() {}
+	/* AOSP View.OnCapturedPointerListener */
+	public interface OnCapturedPointerListener {
+		boolean onCapturedPointer(View view, MotionEvent event);
+	}
+
+	public void setOnCapturedPointerListener(OnCapturedPointerListener l) {
+		getListenerInfo().mOnCapturedPointerListener = l;
+	}
+
+	/* AOSP View.requestPointerCapture()/releasePointerCapture()/hasPointerCapture(): the capture is the window's
+	 * (Window.requestPointerCapture()); its events go to the focused view */
+	public void requestPointerCapture() {
+		Window window = getAttachedWindow();
+		if (window != null)
+			window.requestPointerCapture(true);
+	}
 
 	/* AOSP View.POINTER_CAPTURE_MODE_*: the capture modes of requestPointerCapture(int) */
 	public static final int POINTER_CAPTURE_MODE_UNCAPTURED = 0;
 	public static final int POINTER_CAPTURE_MODE_ABSOLUTE = 1;
 	public static final int POINTER_CAPTURE_MODE_RELATIVE = 2;
 
-	/* AOSP View.requestPointerCapture(int): as requestPointerCapture(), never granted in ATL */
-	public void requestPointerCapture(int mode) {}
+	/* AOSP View.requestPointerCapture(int): the mode is about touchpads; a mouse is relative in both */
+	public void requestPointerCapture(int mode) {
+		if (mode == POINTER_CAPTURE_MODE_UNCAPTURED)
+			releasePointerCapture();
+		else
+			requestPointerCapture();
+	}
 
-	public void releasePointerCapture() {}
+	public void releasePointerCapture() {
+		Window window = getAttachedWindow();
+		if (window != null)
+			window.requestPointerCapture(false);
+	}
 
 	public boolean hasPointerCapture() {
+		Window window = getAttachedWindow();
+		return window != null && window.hasPointerCapture();
+	}
+
+	public void onPointerCaptureChange(boolean hasCapture) {}
+
+	public void dispatchPointerCaptureChanged(boolean hasCapture) {
+		onPointerCaptureChange(hasCapture);
+	}
+
+	public boolean onCapturedPointerEvent(MotionEvent event) {
 		return false;
+	}
+
+	public boolean dispatchCapturedPointerEvent(MotionEvent event) {
+		if (!hasPointerCapture())
+			return false;
+		ListenerInfo li = mListenerInfo;
+		if (li != null && li.mOnCapturedPointerListener != null && li.mOnCapturedPointerListener.onCapturedPointer(this, event))
+			return true;
+		return onCapturedPointerEvent(event);
 	}
 
 	/* AOSP View.setAnimationMatrix()/getAnimationMatrix(): RenderNode keeps a copy, applied outside the view's own

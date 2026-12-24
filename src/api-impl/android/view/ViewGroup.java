@@ -1655,6 +1655,21 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	}
 
 	@Override
+	public boolean dispatchCapturedPointerEvent(MotionEvent event) {
+		if (isFocused() && isLaidOut())
+			return super.dispatchCapturedPointerEvent(event);
+		final View focused = getFocusedChild();
+		return focused != null && focused.isLaidOut() && focused.dispatchCapturedPointerEvent(event);
+	}
+
+	@Override
+	public void dispatchPointerCaptureChanged(boolean hasCapture) {
+		super.dispatchPointerCaptureChanged(hasCapture);
+		for (int i = 0; i < children.size(); i++)
+			children.get(i).dispatchPointerCaptureChanged(hasCapture);
+	}
+
+	@Override
 	public boolean onNestedFling(View target, float velocityX, float velocityY, boolean consumed) {
 		return false;
 	}

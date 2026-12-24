@@ -332,6 +332,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/input/com_android_server_input_EventHub.c',
                                                                   	'src/api-impl-jni/input/com_android_server_input_InputDispatcher.c',
                                                                   	'src/api-impl-jni/views/android_view_View.c',
+                                                                  	'src/api-impl-jni/views/pointer_capture.c',
                                                                   	'src/api-impl-jni/views/android_view_ViewGroup.c',
                                                                   	'src/api-impl-jni/views/android_view_ViewTreeObserver.c',
                                                                   	'src/api-impl-jni/views/android_view_WindowManagerImpl.c',

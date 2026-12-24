@@ -441,8 +441,43 @@ public class Window {
 		return v != null && v.requestFocus(direction);
 	}
 
+	/* AOSP ViewRootImpl.mPointerCapture; volatile: hasPointerCapture() is asked for on other threads (SDL's) */
+	private volatile boolean pointerCapture;
+
+	boolean hasPointerCapture() {
+		return pointerCapture;
+	}
+
+	/* AOSP ViewRootImpl.requestPointerCapture(): the answer comes later, as from the input system. Only the window
+	 * with the focus can have the pointer */
+	void requestPointerCapture(boolean enabled) {
+		decorView.post(() -> setPointerCapture(enabled));
+	}
+
+	private void setPointerCapture(boolean enabled) {
+		if (enabled == pointerCapture || enabled && !(decorView.hasWindowFocus() && native_capture_pointer(decorView.widget)))
+			return;
+		if (!enabled)
+			native_release_pointer();
+		pointerCapture = enabled;
+		decorView.dispatchPointerCaptureChanged(enabled);
+		if (callback != null)
+			callback.onPointerCaptureChanged(enabled);
+	}
+
+	/* a movement, a button or the wheel of the captured pointer: x and y are how far it moved */
+	@Export
+	private void dispatchCapturedPointer(int action, long eventTime, float x, float y, float scrollX, float scrollY, int buttonState, int actionButton) {
+		MotionEvent event = new MotionEvent(InputDevice.SOURCE_MOUSE_RELATIVE, action, eventTime, x, y, x, y, scrollX, scrollY);
+		event.buttonState = buttonState;
+		event.actionButton = actionButton;
+		decorView.dispatchCapturedPointerEvent(event);
+	}
+
 	@Export
 	public void dispatchWindowFocusChanged(boolean hasFocus) {
+		if (!hasFocus)
+			setPointerCapture(false);
 		decorView.dispatchRootWindowFocusChanged(hasFocus);
 	}
 
@@ -1925,6 +1960,8 @@ public class Window {
 	private native void remove_gtk_background(long native_window);
 	private native void set_screen_brightness(float brightness);
 	private native void native_set_drop_target(long decor_widget);
+	private native boolean native_capture_pointer(long decor_widget);
+	private static native void native_release_pointer();
 
 	/* ---- AOSP PhoneWindow: the options menu of the decor layout's action bar ---- */
 
