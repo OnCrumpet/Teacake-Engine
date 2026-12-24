@@ -2373,6 +2373,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	@Export
 	private void performResume() {
+		android.app.usage.UsageStatsManager.reportEvent(this, android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED);
 		/* the activities of an app share one GtkWindow, which knows only the Window of the activity that
 		 * registered last (weakly, and that one is gone once its activity has finished): the lookup of a
 		 * view's Window (View.getRootWindowInsets(), requestApplyInsets()) must find the one of the
@@ -2396,6 +2397,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		dispatchActivityPrePaused();
 		mFragments.dispatchPause();
 		onPause();
+		android.app.usage.UsageStatsManager.reportEvent(this, android.app.usage.UsageEvents.Event.ACTIVITY_PAUSED);
 		dispatchActivityPostPaused();
 		com.android.server.nfc.NeardAdapter.onActivityPaused(this);
 	}

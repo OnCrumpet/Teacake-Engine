@@ -18,9 +18,51 @@ public class UsageStatsManager {
 		return STANDBY_BUCKET_ACTIVE;
 	}
 
-	/* AOSP: without events from UsageStatsService (no PACKAGE_USAGE_STATS, or nothing recorded) the empty
-	 * results; ATL has no UsageStatsService */
-	private static final UsageEvents sEmptyResults = new UsageEvents();
+	/* AOSP's UsageStatsService records the activities of all apps; here only the app's own activities since its start
+	 * are known (Activity reports them). An app that may read the usage always finds at least itself on Android */
+	private static final int MAX_EVENTS = 1000;
+	private static final java.util.ArrayDeque<UsageEvents.Event> sEvents = new java.util.ArrayDeque<>();
+
+	/** @hide the ActivityTaskManager's report of an activity (UsageStatsManagerInternal.reportEvent()) */
+	public static void reportEvent(android.app.Activity activity, int type) {
+		long now = System.currentTimeMillis();
+		synchronized (sEvents) {
+			/* until its first window the desktop was in front, as the launcher is on Android; apps rely on
+			 * at least one finished use (usageDirect) */
+			if (sEvents.isEmpty()) {
+				long start = now - (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime());
+				addDesktopEvent(UsageEvents.Event.ACTIVITY_RESUMED, Math.min(start, now - 1));
+				addDesktopEvent(UsageEvents.Event.ACTIVITY_PAUSED, now);
+			}
+		}
+		UsageEvents.Event event = new UsageEvents.Event(type, now);
+		event.mPackage = event.mTaskRootPackage = activity.getPackageName();
+		event.mClass = event.mTaskRootClass = activity.getClass().getName();
+		event.mInstanceId = System.identityHashCode(activity);
+		synchronized (sEvents) {
+			if (sEvents.size() == MAX_EVENTS)
+				sEvents.removeFirst();
+			sEvents.addLast(event);
+		}
+	}
+
+	private static void addDesktopEvent(int type, long time) {
+		UsageEvents.Event event = new UsageEvents.Event(type, time);
+		event.mPackage = event.mTaskRootPackage = "android";
+		event.mClass = event.mTaskRootClass = "android.app.Activity";
+		sEvents.addLast(event);
+	}
+
+	private static UsageEvents events(long beginTime, long endTime) {
+		java.util.ArrayList<UsageEvents.Event> events = new java.util.ArrayList<>();
+		synchronized (sEvents) {
+			for (UsageEvents.Event event : sEvents) {
+				if (event.mTimeStamp >= beginTime && event.mTimeStamp < endTime)
+					events.add(event);
+			}
+		}
+		return new UsageEvents(events, null);
+	}
 
 	public static final int INTERVAL_DAILY = 0;
 	public static final int INTERVAL_WEEKLY = 1;
@@ -33,16 +75,15 @@ public class UsageStatsManager {
 	}
 
 	public UsageEvents queryEvents(long beginTime, long endTime) {
-		return sEmptyResults;
+		return events(beginTime, endTime);
 	}
 
-	/* AOSP: the service's answer, empty results when there is none (ATL has no UsageStatsService) */
 	public UsageEvents queryEvents(UsageEventsQuery query) {
-		return sEmptyResults;
+		return events(query.getBeginTimeMillis(), query.getEndTimeMillis());
 	}
 
 	public UsageEvents queryEventsForSelf(long beginTime, long endTime) {
-		return sEmptyResults;
+		return events(beginTime, endTime);
 	}
 
 	/* AOSP: the service's answer, false when it has none (an app ATL runs is in use) */
