@@ -6,7 +6,11 @@ An Android app may name them itself instead of asking for them: Termux's program
 Flatpak's sandbox is a tmpfs of its own that the app may write to, so the paths can lead to where the files are. Qt reads its fonts from
 /system/fonts and stops the app without that folder; the C library of ARM code reads the time zones from its own. Each
 start of an app has its own sandbox (flatpak run), so they always belong to the one app that runs in it."""
+import base64
+import hashlib
+import itertools
 import os
+import re
 import struct
 import subprocess
 from pathlib import Path
@@ -60,6 +64,7 @@ FONTS = {
 ALIASES = (("sans-serif-thin", 100), ("sans-serif-light", 300), ("sans-serif-medium", 500), ("sans-serif-black", 900),
            ("arial", 0), ("helvetica", 0), ("tahoma", 0), ("verdana", 0), ("sans-serif-condensed", 0))
 TZDATA = ("apex/com.android.tzdata/etc/tz/tzdata", "system/usr/share/zoneinfo/tzdata")
+CERTIFICATES = ("system/etc/security/cacerts", "apex/com.android.conscrypt/cacerts")
 
 
 def _link(link: Path, target: Path | str) -> None:
@@ -139,6 +144,40 @@ def _fonts(paths: Paths, system: Path) -> None:
     listing.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _der(data: bytes, start: int) -> tuple[int, int]:
+    """Where the content of the DER element at `start` begins and ends."""
+    length, at = data[start + 1], start + 2
+    if length >= 0x80:
+        size = length & 0x7f
+        length, at = int.from_bytes(data[at:at + size], "big"), at + size
+    return at, at + length
+
+
+def _subject(certificate: bytes) -> bytes:
+    """The subject's name of an X.509 certificate, as it is in there."""
+    at = _der(certificate, _der(certificate, 0)[0])[0]        # Certificate, TBSCertificate
+    if certificate[at] == 0xa0:                               # the version, which old ones lack
+        at = _der(certificate, at)[1]
+    for _ in ("serial number", "signature", "issuer", "validity"):
+        at = _der(certificate, at)[1]
+    return certificate[at:_der(certificate, at)[1]]
+
+
+def _certificates(bundle: Path, root: Path) -> None:
+    """/system/etc/security/cacerts, where Dart and others look for the authorities that they trust: a file for each,
+    named by the start of the MD5 sum of its subject (OpenSSL's X509_NAME_hash_old())."""
+    folder = root / CERTIFICATES[0]
+    if folder.is_dir():
+        return
+    folder.mkdir(parents=True)
+    for pem in re.findall("-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", bundle.read_text(), re.DOTALL):
+        subject = _subject(base64.b64decode("".join(pem.splitlines()[1:-1])))
+        name = hashlib.md5(subject, usedforsecurity=False).digest()[3::-1].hex()
+        number = next(i for i in itertools.count() if not (folder / f"{name}.{i}").exists())
+        (folder / f"{name}.{number}").write_text(pem + "\n")
+    _link(root / CERTIFICATES[1], folder)
+
+
 def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
     """Best effort: an app that never uses the paths runs without them."""
     files = paths.data(pkg) / f"{pkg}.apk_"               # ATL's data folder of the app, its external storage too
@@ -148,6 +187,7 @@ def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
         _link(root / "storage/emulated/0", files)
         _link(root / "sdcard", files)
         _time_zones(Path("/usr/share/zoneinfo"), root)
+        _certificates(Path("/etc/ssl/certs/ca-certificates.crt"), root)
         _fonts(paths, root / "system")
         programs = root / "system/bin"
         if programs.is_dir():
@@ -164,5 +204,5 @@ def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
         release = sdk - 20 if sdk >= 33 else 12 if sdk >= 31 else sdk - 19 if sdk >= 28 else 8
         getprop.write_text(GETPROP.replace("{sdk}", str(sdk)).replace("{release}", str(release)), encoding="utf-8")
         getprop.chmod(0o755)
-    except OSError:
+    except (OSError, ValueError, IndexError):
         pass

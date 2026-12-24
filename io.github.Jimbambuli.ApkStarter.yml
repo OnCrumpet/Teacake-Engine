@@ -278,6 +278,7 @@ modules:
       - ln -s /system/fonts /app/lib/digitalis/system/fonts
       - ln -s /system/usr /app/lib/digitalis/system/usr
       - ln -s /system/etc/fonts.xml /app/lib/digitalis/system/etc/fonts.xml
+      - ln -s /system/etc/security /app/lib/digitalis/system/etc/security
       # the guest linker's namespaces name the real place of the tree (Berberis points it at this file)
       - sed -i 's|/system|/app/lib/digitalis/system|g' /app/lib/digitalis/system/etc/ld.config.arm64.txt
       - rm -rf /app/lib/digitalis/system/etc/init /app/lib/digitalis/system/etc/binfmt_misc /app/lib/digitalis/system/bin/berberis_program_runner*
