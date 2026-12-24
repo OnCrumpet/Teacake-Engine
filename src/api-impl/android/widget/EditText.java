@@ -7,8 +7,10 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.InputFilter;
+import android.text.NoCopySpan;
 import android.text.Selection;
 import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.SpannedString;
 import android.text.TextWatcher;
 import android.text.method.PasswordTransformationMethod;
@@ -87,8 +89,61 @@ public class EditText extends TextView {
 
 	public Editable getText() {
 		if (mEditable == null)
-			mEditable = getEditableFactory().newEditable(nativeText());
+			watchEditable(getEditableFactory().newEditable(nativeText()));
 		return mEditable;
+	}
+
+	/* AOSP TextView.ChangeWatcher: what the app changes in the text it got from getText() is shown. React Native sets
+	 * the text of its inputs so */
+	private class ChangeWatcher implements TextWatcher, NoCopySpan {
+		private int start, before, count;
+
+		@Override
+		public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+		@Override
+		public void onTextChanged(CharSequence s, int start, int before, int count) {
+			this.start = start;
+			this.before = before;
+			this.count = count;
+		}
+
+		@Override
+		public void afterTextChanged(Editable s) {
+			String text = s.toString();
+			if (s != mEditable || !gtkReady() || text.equals(native_getText(widget)))
+				return;
+			/* the cursor stays at its place in the text, inside of the changed part it goes to the end of that */
+			int selectionStart = moved(getSelectionStart(), text.length()), selectionEnd = moved(getSelectionEnd(), text.length());
+			setNativeText(text);
+			if (text.equals(native_getText(widget)))
+				setSelection(selectionStart, selectionEnd);
+		}
+
+		private int moved(int offset, int length) {
+			if (offset >= start + before)
+				offset += count - before;
+			else if (offset > start)
+				offset = start + count;
+			return Math.max(0, Math.min(offset, length));
+		}
+	}
+
+	private void watchEditable(Editable editable) {
+		mEditable = editable;
+		for (ChangeWatcher watcher : editable.getSpans(0, editable.length(), ChangeWatcher.class))
+			editable.removeSpan(watcher);
+		editable.setSpan(new ChangeWatcher(), 0, editable.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE | (100 << Spanned.SPAN_PRIORITY_SHIFT));
+	}
+
+	/* the GtkText takes the text in steps (empty, then the new one): only the last is news for the Editable */
+	private String settingText;
+
+	private void setNativeText(String text) {
+		String outer = settingText;
+		settingText = text;
+		native_setText(widget, text);
+		settingText = outer;
 	}
 
 	/* the GtkText's text; off the main thread the Editable's, which the GtkText gets when it is made there */
@@ -109,11 +164,11 @@ public class EditText extends TextView {
 		text = applyFilters(text);
 		if (text == null)
 			text = "";
-		mEditable = getEditableFactory().newEditable(text);
+		watchEditable(getEditableFactory().newEditable(text));
 		String gtkText = mEditable.toString();
 		gtk(() -> {
 			programmatic_text = true;
-			native_setText(widget, gtkText);
+			setNativeText(gtkText);
 			programmatic_text = false;
 		});
 	}
@@ -191,6 +246,8 @@ public class EditText extends TextView {
 	/* called from native code when the text changed */
 	@Export
 	private void sendTextChanged(String text) {
+		if (settingText != null && !settingText.equals(text))
+			return;
 		if (!programmatic_text)
 			InputTrace.textChanged(this, text.length());
 		String previous = mPreviousText != null ? mPreviousText : "";

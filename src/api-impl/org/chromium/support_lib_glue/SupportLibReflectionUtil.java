@@ -134,8 +134,9 @@ public class SupportLibReflectionUtil {
 			return data;
 		}
 
+		/* never null: androidx (WebMessageAdapter.toWebMessagePortCompats()) takes the length without a look */
 		public InvocationHandler[] getPorts() {
-			return null;
+			return new InvocationHandler[0];
 		}
 
 		public String[] getSupportedFeatures() {
