@@ -188,7 +188,8 @@ def install_app(paths: Paths, info: ApkInfo, parts: tuple[tuple[str, Path], ...]
     _write_atomic(paths.meta(info.package), json.dumps(meta).encode("utf-8"))
 
 
-ICON_VERSION = 2          # 1 (no entry): SVG kept under the .png name; 2: a real PNG (06489cb, 3db6193)
+ICON_VERSION = 3          # 1 (no entry): SVG kept under the .png name; 2: a real PNG (06489cb, 3db6193);
+                          # 3: icons without a file extension, colors of the android package
 _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
@@ -200,8 +201,8 @@ def refresh_stored_icon(paths: Paths, pkg: str, meta: Mapping, apk_icon: Callabl
     try:
         data = f.read_bytes()
     except OSError:
-        return None
-    if meta.get("icon_version", 1) >= ICON_VERSION and data.startswith(_PNG_MAGIC):
+        data = b""
+    if meta.get("icon_version", 1) >= ICON_VERSION and (not data or data.startswith(_PNG_MAGIC)):
         return None
     new = apk_icon()
     if new is not None and not new.startswith(_PNG_MAGIC):
