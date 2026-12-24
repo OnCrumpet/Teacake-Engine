@@ -17,7 +17,7 @@ from pathlib import Path
 from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
-from . import dexopt, diag, i18n, isolation, splits
+from . import androidroot, dexopt, diag, i18n, isolation, splits
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
@@ -647,6 +647,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     cmd = build_command(paths, apk_path, size=size, sdk=sdk_for(info, args.sdk if args.sdk is not None else mine.sdk), atl_args=atl_args,
                         app_id=app_id, splits=parts)
     child_env = build_env(paths, info.package, env)
+    if Path("/.flatpak-info").is_file():
+        androidroot.prepare(paths, info.package, sdk_for(info, args.sdk if args.sdk is not None else mine.sdk))
     if info.gecko_gpu:                              # Firefox & Co.: pages only without Gecko's GPU process
         from . import gecko
         try:
