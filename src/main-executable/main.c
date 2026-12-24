@@ -8,6 +8,7 @@
 #include <gtk/gtk.h>
 #include <libportal/portal.h>
 
+#include "bridge_environ.h"
 #include "../api-impl-jni/defines.h"
 #include "../api-impl-jni/util.h"
 #include "../api-impl-jni/app/android_app_Activity.h"
@@ -222,11 +223,14 @@ static char *app_data_dir_base;
 /* python-for-android's start code (libmain.so) puts sys.path, "<files dir>/app/_python_bundle/stdlib.zip:<files
  * dir>/app/_python_bundle/modules", into a buffer of 256 bytes, and Python can't start with what is cut off. That is
  * enough for the paths of Android (/data/user/0/<package>), but not for those below a home directory: these apps get
- * a short path too. Only within a Flatpak's sandbox, whose root directory is its own. */
+ * a short path too, and so do apps with Tor, whose control socket is in the data directory: the address of a Unix
+ * socket has room for 108 bytes, and Tor stops when the path is longer. Only within a Flatpak's sandbox, whose root directory is its own. */
 static void shorten_data_path(const char *apk_classpath)
 {
 	char *bundle = g_strdup_printf("lib/%s/libpybundle.so", app_abi);
-	if (apk_has_file(apk_classpath, bundle) && !access("/.flatpak-info", F_OK)) {
+	char *tor = g_strdup_printf("lib/%s/libtor.so", app_abi);
+	if ((apk_has_file(apk_classpath, bundle) || apk_has_file(apk_classpath, "assets/private.mp3") // its older versions
+	     || apk_has_file(apk_classpath, tor)) && !access("/.flatpak-info", F_OK)) {
 		char target[PATH_MAX];
 		ssize_t len = -1;
 		mkdir("/data", 0755); // may be there: the launcher makes /data/data/<package>
@@ -240,6 +244,7 @@ static void shorten_data_path(const char *apk_classpath)
 		}
 	}
 	g_free(bundle);
+	g_free(tor);
 }
 
 /* Android's public directories of the external storage are the user's folders on this system */
@@ -901,8 +906,10 @@ const char *pre_initialize_native_bridge(void)
 static void init_native_bridge(JNIEnv *env)
 {
 	/* a process forked from the app's zygote: ZygoteHooks.postForkChild() initialized it */
-	if (NativeBridgeInitialized())
+	if (NativeBridgeInitialized()) {
+		bridge_environ_init();
 		return;
+	}
 	const char *instruction_set = pre_initialize_native_bridge();
 	if (!instruction_set)
 		return;
@@ -916,7 +923,9 @@ static void init_native_bridge(JNIEnv *env)
 	if (home)
 		g_setenv("HOME", home, TRUE);
 	g_free(home);
-	if (!ok)
+	if (ok)
+		bridge_environ_init();
+	else
 		fprintf(stderr, "native bridge: initialization for %s failed\n", instruction_set);
 }
 
