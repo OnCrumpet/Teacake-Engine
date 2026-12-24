@@ -3,6 +3,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "AndroidPaint.h"
 #include "NinePatchPaintable.h"
 
 #include "../generated_headers/android_graphics_drawable_NinePatchDrawable.h"
@@ -76,11 +77,21 @@ JNIEXPORT jlong JNICALL Java_android_graphics_drawable_NinePatchDrawable_nativeC
 	return _INTPTR(paintable);
 }
 
-JNIEXPORT void JNICALL Java_android_graphics_drawable_NinePatchDrawable_nativeSetTint(JNIEnv *env, jobject this, jlong paintable_ptr, jint color, jboolean multiply)
+JNIEXPORT jlong JNICALL Java_android_graphics_drawable_NinePatchDrawable_nativeCopy(JNIEnv *env, jobject this, jlong paintable_ptr)
+{
+	return _INTPTR(ninepatch_paintable_copy(NINEPATCH_PAINTABLE(_PTR(paintable_ptr))));
+}
+
+/* the color filter as the 4x5 matrix of a ColorMatrix, NULL for none */
+JNIEXPORT void JNICALL Java_android_graphics_drawable_NinePatchDrawable_nativeSetFilter(JNIEnv *env, jobject this, jlong paintable_ptr, jfloatArray matrix_ref)
 {
 	NinePatchPaintable *paintable = NINEPATCH_PAINTABLE(_PTR(paintable_ptr));
-	paintable->tint = color;
-	paintable->tint_multiply = multiply;
+	paintable->filtered = matrix_ref != NULL;
+	if (matrix_ref) {
+		jfloat matrix[20];
+		(*env)->GetFloatArrayRegion(env, matrix_ref, 0, 20, matrix);
+		color_filter_from_matrix(matrix, &paintable->color_matrix, &paintable->color_offset);
+	}
 	atl_paintable_invalidate(GDK_PAINTABLE(paintable), FALSE);
 }
 

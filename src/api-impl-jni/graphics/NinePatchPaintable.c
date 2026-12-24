@@ -33,34 +33,8 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 
 		graphene_rect_t rect;
 		GdkRGBA rgba;
-		if (ninepatch->tint) {
-			graphene_matrix_t color_matrix;
-			graphene_vec4_t color_offset;
-			if (ninepatch->tint_multiply) {
-				float r = ((ninepatch->tint >> 16) & 0xFF) / 255.f, g = ((ninepatch->tint >> 8) & 0xFF) / 255.f;
-				float b = ((ninepatch->tint >> 0) & 0xFF) / 255.f, a = ((ninepatch->tint >> 24) & 0xFF) / 255.f;
-				/* clang-format off */
-				graphene_matrix_init_from_float(&color_matrix, (float[]){
-					r, 0, 0, 0,
-					0, g, 0, 0,
-					0, 0, b, 0,
-					0, 0, 0, a,
-				});
-				/* clang-format on */
-				graphene_vec4_init(&color_offset, 0, 0, 0, 0);
-			} else {
-				/* clang-format off */
-				graphene_matrix_init_from_float(&color_matrix, (float[]){
-					0, 0, 0, 0,
-					0, 0, 0, 0,
-					0, 0, 0, 0,
-					0, 0, 0, ((ninepatch->tint >> 24) & 0xFF) / 255.f,
-				});
-				/* clang-format on */
-				graphene_vec4_init(&color_offset, ((ninepatch->tint >> 16) & 0xFF) / 255.f, ((ninepatch->tint >> 8) & 0xFF) / 255.f, ((ninepatch->tint >> 0) & 0xFF) / 255.f, 0);
-			}
-			gtk_snapshot_push_color_matrix(snapshot, &color_matrix, &color_offset);
-		}
+		if (ninepatch->filtered)
+			gtk_snapshot_push_color_matrix(snapshot, &ninepatch->color_matrix, &ninepatch->color_offset);
 		for (j = 0, rect.origin.y = 0; j < chunk->numYDivs + 1; j++, rect.origin.y += rect.size.height) {
 			int ydiv_start = j ? yDivs[j - 1] : 0;
 			int ydiv_end = (j == chunk->numYDivs) ? ninepatch->height : yDivs[j];
@@ -99,7 +73,7 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 				color++;
 			}
 		}
-		if (ninepatch->tint)
+		if (ninepatch->filtered)
 			gtk_snapshot_pop(snapshot);
 	}
 	if (ninepatch->scale != 1.f)
@@ -108,7 +82,7 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 
 static GdkPaintableFlags ninepatch_paintable_get_flags(GdkPaintable *paintable)
 {
-	/* not static contents: setTint() changes them */
+	/* not static contents: setFilter() changes them */
 	return GDK_PAINTABLE_STATIC_SIZE;
 }
 
@@ -180,4 +154,18 @@ GdkPaintable *ninepatch_paintable_new(struct Res_png_9patch *chunk, uint32_t chu
 	ninepatch->strechy_height = strechy_height;
 	ninepatch->texture = texture;
 	return GDK_PAINTABLE(ninepatch);
+}
+
+/* the same picture with a tint of its own; the chunk is never freed or changed, so both use it */
+GdkPaintable *ninepatch_paintable_copy(NinePatchPaintable *source)
+{
+	NinePatchPaintable *copy = NINEPATCH_PAINTABLE(g_object_new(ninepatch_paintable_get_type(), NULL));
+	copy->chunk = source->chunk;
+	copy->width = source->width;
+	copy->height = source->height;
+	copy->strechy_width = source->strechy_width;
+	copy->strechy_height = source->strechy_height;
+	copy->scale = source->scale;
+	copy->texture = g_object_ref(source->texture);
+	return GDK_PAINTABLE(copy);
 }

@@ -5,6 +5,18 @@
 #include <jni.h>
 #include <pango/pango.h>
 
+/* a color filter as the 4x5 matrix of an android.graphics.ColorMatrix (ColorFilter.toMatrix()), for GSK. graphene
+ * multiplies a row vector from the left: the rows of the Android matrix are columns there. */
+static inline void color_filter_from_matrix(const float m[20], graphene_matrix_t *color_matrix, graphene_vec4_t *color_offset)
+{
+	float values[16];
+	for (int out = 0; out < 4; out++)
+		for (int in = 0; in < 4; in++)
+			values[in * 4 + out] = m[out * 5 + in];
+	graphene_matrix_init_from_float(color_matrix, values);
+	graphene_vec4_init(color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
+}
+
 struct AndroidPaint {
 	GdkRGBA color;
 	GskStroke *gsk_stroke;

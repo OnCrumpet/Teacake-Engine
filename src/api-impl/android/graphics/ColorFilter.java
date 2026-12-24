@@ -3,8 +3,8 @@ package android.graphics;
 public class ColorFilter {
 
 	/* What the filter does to a color as the 4x5 matrix of a ColorMatrix (rows r, g, b, a; the last column is added,
-	 * from 0 to 255), null if it leaves colors as they are. ATL's canvases apply every filter as such a matrix. */
-	float[] toMatrix() {
+	 * from 0 to 255), null if it leaves colors as they are. For ATL, not in AOSP. ATL's canvases apply every filter as such a matrix. */
+	public float[] toMatrix() {
 		return null;
 	}
 

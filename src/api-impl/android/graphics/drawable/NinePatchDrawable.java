@@ -100,21 +100,49 @@ public class NinePatchDrawable extends Drawable {
 	private ColorFilter colorFilter;
 
 	/* Like AOSP's draw(), a colour filter set with setColorFilter() overrides the filter made from the
-	 * tint (updateTintFilter(), with the default mode SRC_IN). The native paintable can only colour the
-	 * picture the way a PorterDuff SRC_IN filter does; other colour filters are not drawn. */
+	 * tint (updateTintFilter(), with the default mode SRC_IN) */
 	private void updateNativeTint() {
 		ColorFilter filter = colorFilter;
 		if (filter == null && tintList != null && tintMode != null)
 			filter = new PorterDuffColorFilter(tintList.getColorForState(getState(), Color.TRANSPARENT), tintMode);
-		int color = 0;
-		boolean multiply = false;
-		if (filter instanceof PorterDuffColorFilter) {
-			PorterDuff.Mode mode = ((PorterDuffColorFilter)filter).getMode();
-			if (mode == PorterDuff.Mode.SRC_IN || mode == PorterDuff.Mode.MULTIPLY)
-				color = ((PorterDuffColorFilter)filter).getColor();
-			multiply = mode == PorterDuff.Mode.MULTIPLY;
+		if (paintable != 0)
+			nativeSetFilter(paintable, filter != null ? filter.toMatrix() : null);
+	}
+
+	private NinePatchDrawable(NinePatchDrawable source) {
+		if (source.paintable != 0)
+			setPaintable(nativeCopy(source.paintable));
+		sourcePadding = source.sourcePadding;
+		mPadding = source.mPadding;
+		tintList = source.tintList;
+		tintMode = source.tintMode;
+		if (tintList != null)
+			updateNativeTint();
+	}
+
+	/* AOSP NinePatchDrawable.NinePatchState: what a drawable made from it starts with (not the colour filter, which
+	 * AOSP keeps in the drawable's paint). The state holds a drawable of its own that nobody draws or changes. */
+	private static class NinePatchState extends ConstantState {
+		private final NinePatchDrawable source;
+
+		NinePatchState(NinePatchDrawable drawable) {
+			source = new NinePatchDrawable(drawable);
 		}
-		nativeSetTint(paintable, color, multiply);
+
+		@Override
+		public Drawable newDrawable() {
+			return new NinePatchDrawable(source);
+		}
+
+		@Override
+		public int getChangingConfigurations() {
+			return source.getChangingConfigurations();
+		}
+	}
+
+	@Override
+	public ConstantState getConstantState() {
+		return new NinePatchState(this);
 	}
 
 	/* <nine-patch android:src="..." android:tint="..."/> */
@@ -179,7 +207,8 @@ public class NinePatchDrawable extends Drawable {
 
 	private native long nativeCreate(byte[] data, long texture);
 	private native long nativeCreate(String path);
-	private native void nativeSetTint(long paintable, int tint, boolean multiply);
+	private native long nativeCopy(long paintable);
+	private native void nativeSetFilter(long paintable, float[] matrix);
 	private native void nativeSetScale(long paintable, float scale);
 	private native int nativeGetWidth(long paintable);
 	private native int nativeGetHeight(long paintable);

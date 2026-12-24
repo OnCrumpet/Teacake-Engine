@@ -2274,7 +2274,7 @@ public class PackageManager {
 	public ActivityInfo getActivityInfo(ComponentName component,
 	                                    int flags) throws NameNotFoundException {
 
-		PackageInfo packageInfo = getPackageInfo(component.getPackageName(), PackageManager.GET_ACTIVITIES);
+		PackageInfo packageInfo = getPackageInfo(component.getPackageName(), flags | GET_ACTIVITIES);
 		for (ActivityInfo info : packageInfo.activities) {
 			if (info.name.equals(component.getClassName())) {
 				return info;

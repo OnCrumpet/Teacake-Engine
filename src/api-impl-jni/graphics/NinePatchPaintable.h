@@ -1,4 +1,5 @@
 #include <gdk/gdk.h>
+#include <graphene.h>
 
 struct Res_png_9patch {
 	int8_t wasDeserialized;
@@ -27,10 +28,12 @@ struct _NinePatchPaintable {
 	int height;
 	int strechy_width;
 	int strechy_height;
-	int tint;
-	gboolean tint_multiply; // PorterDuff MULTIPLY instead of SRC_IN: the colors of the image are multiplied by the tint
+	gboolean filtered; // drawn with the color filter below
+	graphene_matrix_t color_matrix;
+	graphene_vec4_t color_offset;
 	float scale; // texels per logical pixel
 };
 G_DECLARE_FINAL_TYPE(NinePatchPaintable, ninepatch_paintable, NINEPATCH, PAINTABLE, GObject)
 
 GdkPaintable *ninepatch_paintable_new(struct Res_png_9patch *chunk, uint32_t chunk_size, GdkTexture *texture);
+GdkPaintable *ninepatch_paintable_copy(NinePatchPaintable *source);

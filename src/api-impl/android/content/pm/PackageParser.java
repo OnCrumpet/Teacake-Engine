@@ -316,7 +316,11 @@ public class PackageParser {
 		}
 		pi.restrictedAccountType = p.mRestrictedAccountType;
 		pi.requiredAccountType = p.mRequiredAccountType;
-		pi.firstInstallTime = firstInstallTime;
+		/* ATL keeps no record of installations: the time of the APK file. Apps compare it with the one that they
+		 * saved to unpack their files again after an update (Qt), and take 0 for "nothing is new" */
+		if (lastUpdateTime == 0 && pi.applicationInfo != null && pi.applicationInfo.sourceDir != null)
+			lastUpdateTime = new File(pi.applicationInfo.sourceDir).lastModified();
+		pi.firstInstallTime = firstInstallTime != 0 ? firstInstallTime : lastUpdateTime;
 		pi.lastUpdateTime = lastUpdateTime;
 		if ((flags & PackageManager.GET_GIDS) != 0) {
 			pi.gids = gids;

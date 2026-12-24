@@ -18,7 +18,7 @@ public class ColorMatrixColorFilter extends ColorFilter {
 	}
 
 	@Override
-	float[] toMatrix() {
+	public float[] toMatrix() {
 		return mMatrix.getArray().clone();
 	}
 }

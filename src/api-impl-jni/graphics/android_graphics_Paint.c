@@ -198,13 +198,7 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JN
 		return;
 	jfloat m[20];
 	(*env)->GetFloatArrayRegion(env, matrix_ref, 0, 20, m);
-	/* graphene multiplies a row vector from the left: the rows of the Android matrix are columns here */
-	float values[16];
-	for (int out = 0; out < 4; out++)
-		for (int in = 0; in < 4; in++)
-			values[in * 4 + out] = m[out * 5 + in];
-	graphene_matrix_init_from_float(&paint->color_matrix, values);
-	graphene_vec4_init(&paint->color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
+	color_filter_from_matrix(m, &paint->color_matrix, &paint->color_offset);
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring text_ptr, jobject bounds)

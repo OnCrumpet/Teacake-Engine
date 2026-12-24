@@ -126,7 +126,7 @@ public class PorterDuffColorFilter extends ColorFilter {
 	private static native long native_CreatePorterDuffFilter(int srcColor, int porterDuffMode);
 
 	@Override
-	float[] toMatrix() {
+	public float[] toMatrix() {
 		return blendMatrix(mColor, mMode);
 	}
 }
