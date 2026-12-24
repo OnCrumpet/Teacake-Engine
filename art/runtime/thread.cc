@@ -2207,7 +2207,15 @@ void Thread::ThreadExitCallback(void* arg) {
 #endif
     self->tls32_.thread_exit_check_count = 1;
   } else {
-    LOG(FATAL) << "Native thread exited without calling DetachCurrentThread: " << *self;
+    // Android aborts here. ATL detaches the thread instead: of an app whose code runs through a native
+    // bridge, the threads can end without the destructors that would have done it (.NET).
+    LOG(WARNING) << "Native thread exited without calling DetachCurrentThread: " << *self;
+#ifdef ART_TARGET_ANDROID
+    __get_tls()[TLS_SLOT_ART_THREAD_SELF] = self;
+#else
+    CHECK_PTHREAD_CALL(pthread_setspecific, (Thread::pthread_key_self_, self), "reattach self");
+#endif
+    Runtime::Current()->DetachCurrentThread();
   }
 }
 
