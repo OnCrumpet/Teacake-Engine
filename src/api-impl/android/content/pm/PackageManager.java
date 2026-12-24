@@ -2580,6 +2580,8 @@ public class PackageManager {
 			case "android.permission.READ_MEDIA_AUDIO":
 			case "android.permission.READ_MEDIA_IMAGES":
 			case "android.permission.READ_MEDIA_VIDEO":
+			/* the places in the pictures, which are not hidden from anyone here */
+			case "android.permission.ACCESS_MEDIA_LOCATION":
 			case "com.google.android.c2dm.permission.SEND":
 				return PERMISSION_GRANTED;
 			case "android.permission.ACCESS_NETWORK_STATE":
