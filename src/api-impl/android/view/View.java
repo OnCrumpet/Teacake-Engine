@@ -3390,9 +3390,18 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			sLayoutRequesters.add(this);
 		boolean rootRequest = (mPrivateFlags & PFLAG_FORCE_LAYOUT) == 0 || !(parent instanceof View);
 		mPrivateFlags |= PFLAG_FORCE_LAYOUT;
+		/* GTK can measure a window long before it lays it out, or not lay it out at all while another activity covers
+		 * it (AOSP does both in one traversal). A request in between makes that measure out of date: without
+		 * PFLAG_LAYOUT_REQUIRED the views up to the root are measured again before their layout. */
+		boolean betweenPasses = sRootMeasureDepth == 0 && sLayoutDepth == 0;
+		if (betweenPasses)
+			mPrivateFlags &= ~PFLAG_LAYOUT_REQUIRED;
 		View view = this;
 		while (view.parent instanceof View) {
 			view = (View)view.parent;
+			if (betweenPasses && (view.mPrivateFlags & (PFLAG_FORCE_LAYOUT | PFLAG_LAYOUT_REQUIRED)) == (PFLAG_FORCE_LAYOUT | PFLAG_LAYOUT_REQUIRED)) {
+				view.mPrivateFlags &= ~(PFLAG_FORCE_LAYOUT | PFLAG_LAYOUT_REQUIRED);
+			}
 			if ((view.mPrivateFlags & PFLAG_FORCE_LAYOUT) != 0) {
 				rootRequest = false;
 				break;
