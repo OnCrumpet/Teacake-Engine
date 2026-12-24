@@ -227,6 +227,10 @@ def uninstall_launcher(pkg: str) -> None:
         (menu / desktop_file_id(pkg)).unlink(missing_ok=True)
         _native_icon(pkg).unlink(missing_ok=True)
         return
+    # xdg-desktop-portal 1.21 does not answer Uninstall of an entry that was never made ("assertion 'error != NULL'
+    # failed" in its log): the call would wait for D-Bus' timeout of 25 seconds
+    if launcher_entry(pkg) is None:
+        return
     Gio, GLib = _gi()
     conn = _connect(Gio, GLib)
     try:
