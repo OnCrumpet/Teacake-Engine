@@ -1875,7 +1875,7 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadDataWithBaseURL(J
 		return;
 
 	WebKitWebView *webview = _PTR(widget_ptr);
-	struct data_load *load = g_new(struct data_load, 1);
+	struct data_load *load = g_new0(struct data_load, 1);
 	jsize length = (*env)->GetArrayLength(env, data);
 	jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
 	load->data = g_bytes_new(bytes, length);
