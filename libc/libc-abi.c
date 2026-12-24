@@ -4,7 +4,12 @@
  */
 #include <errno.h>
 #include <fnmatch.h>
+#include <ftw.h>
 #include <glob.h>
+#include <libgen.h>
+#include <limits.h>
+#include <math.h>
+#include <poll.h>
 #include <langinfo.h>
 #include <locale.h>
 #include <netdb.h>
@@ -13,11 +18,18 @@
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/signalfd.h>
 #include <termios.h>
 #include <unistd.h>
+#include <wchar.h>
+
+#include "libc-stdio.h"
 
 #define COUNT(array) (sizeof(array) / sizeof(*(array)))
 
@@ -458,3 +470,315 @@ int bionic_posix_spawnp(pid_t *pid, const char *file, posix_spawn_file_actions_t
 {
 	return posix_spawnp(pid, file, actions ? *actions : NULL, attributes ? *attributes : NULL, argv, envp);
 }
+
+/* ---- names that mean something else in glibc ---- */
+
+/* glibc's strerror_r() is the GNU one, which returns the text and may leave the buffer as it is; libc++ aborts at a
+ * result it does not know (std::error_code::message(), Luanti) */
+int __xpg_strerror_r(int error, char *text, size_t size);
+
+int bionic_strerror_r(int error, char *text, size_t size)
+{
+	return __xpg_strerror_r(error, text, size);
+}
+
+/* bionic's do not change the path they get, and return a buffer of the thread */
+char *bionic_basename(const char *path)
+{
+	static __thread char *buffer;
+	if (!buffer && !(buffer = malloc(PATH_MAX)))
+		return NULL;
+	if (path && strlen(path) >= PATH_MAX) {
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+	return path ? __xpg_basename(strcpy(buffer, path)) : ".";
+}
+
+char *bionic_dirname(const char *path)
+{
+	static __thread char *buffer;
+	if (!buffer && !(buffer = malloc(PATH_MAX)))
+		return NULL;
+	if (path && strlen(path) >= PATH_MAX) {
+		errno = ENAMETOOLONG;
+		return NULL;
+	}
+	return path ? dirname(strcpy(buffer, path)) : ".";
+}
+
+/* <string.h>'s basename() */
+char *bionic___gnu_basename(const char *path)
+{
+	const char *slash = strrchr(path, '/');
+	return (char *)(slash ? slash + 1 : path);
+}
+
+/* fpos_t is off_t in bionic, glibc's is longer */
+int bionic_fgetpos(FILE *file, off_t *position)
+{
+	*position = ftello(bionic_file_to_glibc_file(file));
+	return *position == -1 ? -1 : 0;
+}
+
+int bionic_fgetpos64(FILE *file, off_t *position)
+{
+	return bionic_fgetpos(file, position);
+}
+
+int bionic_fsetpos(FILE *file, const off_t *position)
+{
+	return fseeko(bionic_file_to_glibc_file(file), *position, SEEK_SET);
+}
+
+int bionic_fsetpos64(FILE *file, const off_t *position)
+{
+	return bionic_fsetpos(file, position);
+}
+
+/* ftw.h: the numbers of the kinds of files and of the flags */
+static __thread int (*tree_callback)(const char *, const struct stat *, int, struct FTW *);
+
+static int tree_kind(int real)
+{
+	switch (real) {
+		case FTW_DP:
+			return 3;
+		case FTW_NS:
+			return 4;
+		case FTW_SL:
+			return 5;
+		default:
+			return real; /* FTW_F, FTW_D, FTW_DNR, FTW_SLN */
+	}
+}
+
+static int tree_visit(const char *path, const struct stat *status, int kind, struct FTW *place)
+{
+	return tree_callback(path, status, tree_kind(kind), place);
+}
+
+int bionic_nftw(const char *path, int (*callback)(const char *, const struct stat *, int, struct FTW *), int descriptors, int flags)
+{
+	int (*outer)(const char *, const struct stat *, int, struct FTW *) = tree_callback;
+	tree_callback = callback;
+	int result = nftw(path, tree_visit, descriptors, (flags & 1 ? FTW_PHYS : 0) | (flags & 2 ? FTW_MOUNT : 0) |
+	                                                     (flags & 4 ? FTW_DEPTH : 0) | (flags & 8 ? FTW_CHDIR : 0));
+	tree_callback = outer;
+	return result;
+}
+
+int bionic_nftw64(const char *path, int (*callback)(const char *, const struct stat *, int, struct FTW *), int descriptors, int flags)
+{
+	return bionic_nftw(path, callback, descriptors, flags);
+}
+
+/* ---- functions that glibc does not have ---- */
+
+size_t bionic___freadahead(FILE *file)
+{
+	file = bionic_file_to_glibc_file(file);
+	return file->_IO_read_end - file->_IO_read_ptr;
+}
+
+void bionic___fseterr(FILE *file)
+{
+	bionic_file_to_glibc_file(file)->_flags |= 0x20; /* _IO_ERR_SEEN */
+}
+
+FILE *funopen(const void *, int (*)(void *, char *, int), int (*)(void *, const char *, int), off_t (*)(void *, off_t, int), int (*)(void *));
+
+FILE *bionic_funopen64(const void *cookie, int (*read)(void *, char *, int), int (*write)(void *, const char *, int),
+                       off_t (*seek)(void *, off_t, int), int (*close)(void *))
+{
+	return funopen(cookie, read, write, seek, close);
+}
+
+int bionic_isfinite(double value) { return __builtin_isfinite(value); }
+int bionic_isfinitef(float value) { return __builtin_isfinite(value); }
+int bionic_isfinitel(long double value) { return __builtin_isfinite(value); }
+int bionic___isfinitel(long double value) { return __builtin_isfinite(value); }
+int bionic_isnormal(double value) { return isnormal(value); }
+int bionic_isnormalf(float value) { return isnormal(value); }
+int bionic_isnormall(long double value) { return isnormal(value); }
+int bionic___isnormal(double value) { return isnormal(value); }
+int bionic___isnormalf(float value) { return isnormal(value); }
+int bionic___isnormall(long double value) { return isnormal(value); }
+double bionic_gamma_r(double value, int *sign) { return lgamma_r(value, sign); }
+float bionic_gammaf_r(float value, int *sign) { return lgammaf_r(value, sign); }
+
+int bionic_tcgetwinsize(int fd, struct winsize *size)
+{
+	return ioctl(fd, TIOCGWINSZ, size);
+}
+
+int bionic_tcsetwinsize(int fd, const struct winsize *size)
+{
+	return ioctl(fd, TIOCSWINSZ, size);
+}
+
+size_t bionic_mbsrtowcs_l(wchar_t *to, const char **from, size_t count, mbstate_t *state, locale_t locale)
+{
+	locale_t before = uselocale(locale);
+	size_t result = mbsrtowcs(to, from, count, state);
+	uselocale(before);
+	return result;
+}
+
+size_t bionic_wcsrtombs_l(char *to, const wchar_t **from, size_t count, mbstate_t *state, locale_t locale)
+{
+	locale_t before = uselocale(locale);
+	size_t result = wcsrtombs(to, from, count, state);
+	uselocale(before);
+	return result;
+}
+
+int __cxa_at_quick_exit(void (*function)(void *), void *library);
+
+int bionic_at_quick_exit(void (*function)(void))
+{
+	return __cxa_at_quick_exit((void (*)(void *))function, NULL);
+}
+
+/* the functions for bionic's sigset64_t, which is the kernel's: the first word of glibc's sigset_t */
+
+static sigset_t *signals_in(const uint64_t *signals, sigset_t *real)
+{
+	if (!signals)
+		return NULL;
+	sigemptyset(real);
+	memcpy(real, signals, KERNEL_SIGNALS);
+	return real;
+}
+
+static int signals_out(int result, const sigset_t *real, uint64_t *signals)
+{
+	if (signals && result != -1)
+		memcpy(signals, real, KERNEL_SIGNALS);
+	return result;
+}
+
+int bionic_sigemptyset64(uint64_t *signals)
+{
+	*signals = 0;
+	return 0;
+}
+
+int bionic_sigfillset64(uint64_t *signals)
+{
+	*signals = ~(uint64_t)0;
+	return 0;
+}
+
+static bool signal_bit(int signal, uint64_t *bit)
+{
+	if (signal < 1 || signal > 64) {
+		errno = EINVAL;
+		return false;
+	}
+	*bit = (uint64_t)1 << (signal - 1);
+	return true;
+}
+
+int bionic_sigaddset64(uint64_t *signals, int signal)
+{
+	uint64_t bit;
+	if (!signal_bit(signal, &bit))
+		return -1;
+	*signals |= bit;
+	return 0;
+}
+
+int bionic_sigdelset64(uint64_t *signals, int signal)
+{
+	uint64_t bit;
+	if (!signal_bit(signal, &bit))
+		return -1;
+	*signals &= ~bit;
+	return 0;
+}
+
+int bionic_sigismember64(const uint64_t *signals, int signal)
+{
+	uint64_t bit;
+	return signal_bit(signal, &bit) ? !!(*signals & bit) : -1;
+}
+
+int bionic_sigprocmask64(int how, const uint64_t *signals, uint64_t *before)
+{
+	sigset_t new, old;
+	return signals_out(sigprocmask(how, signals_in(signals, &new), &old), &old, before);
+}
+
+int bionic_pthread_sigmask64(int how, const uint64_t *signals, uint64_t *before)
+{
+	sigset_t new, old;
+	int result = pthread_sigmask(how, signals_in(signals, &new), &old);
+	if (!result)
+		signals_out(0, &old, before);
+	return result;
+}
+
+int bionic_sigpending64(uint64_t *signals)
+{
+	sigset_t real;
+	return signals_out(sigpending(&real), &real, signals);
+}
+
+int bionic_sigsuspend64(const uint64_t *signals)
+{
+	sigset_t real;
+	return sigsuspend(signals_in(signals, &real));
+}
+
+int bionic_sigwait64(const uint64_t *signals, int *signal)
+{
+	sigset_t real;
+	return sigwait(signals_in(signals, &real), signal);
+}
+
+int bionic_sigwaitinfo64(const uint64_t *signals, siginfo_t *info)
+{
+	sigset_t real;
+	return sigwaitinfo(signals_in(signals, &real), info);
+}
+
+int bionic_sigtimedwait64(const uint64_t *signals, siginfo_t *info, const struct timespec *timeout)
+{
+	sigset_t real;
+	return sigtimedwait(signals_in(signals, &real), info, timeout);
+}
+
+int bionic_signalfd64(int fd, const uint64_t *signals, int flags)
+{
+	sigset_t real;
+	return signalfd(fd, signals_in(signals, &real), flags);
+}
+
+int bionic_ppoll64(struct pollfd *fds, nfds_t count, const struct timespec *timeout, const uint64_t *signals)
+{
+	sigset_t real;
+	return ppoll(fds, count, timeout, signals_in(signals, &real));
+}
+
+int bionic_pselect64(int count, fd_set *read, fd_set *write, fd_set *error, const struct timespec *timeout, const uint64_t *signals)
+{
+	sigset_t real;
+	return pselect(count, read, write, error, timeout, signals_in(signals, &real));
+}
+
+int bionic_epoll_pwait64(int fd, struct epoll_event *events, int count, int timeout, const uint64_t *signals)
+{
+	sigset_t real;
+	return epoll_pwait(fd, events, count, timeout, signals_in(signals, &real));
+}
+
+#ifdef __LP64__
+/* the same structure as sigaction()'s on 64-bit processors */
+int bionic_sigaction(int signal, const void *action, void *before);
+
+int bionic_sigaction64(int signal, const void *action, void *before)
+{
+	return bionic_sigaction(signal, action, before);
+}
+#endif

@@ -232,11 +232,6 @@ int bionic_ftw64(const char *filename, int (*fn)(const char *, const struct stat
 	return ftw(filename, fn, descriptors);
 }
 
-int bionic_nftw64(const char *filename, int (*fn)(const char *, const struct stat *, int, struct FTW *), int descriptors, int flag)
-{
-	return nftw(filename, fn, descriptors, flag);
-}
-
 off_t bionic_ftello64(FILE *stream)
 {
 	return ftello(bionic_file_to_glibc_file(stream));
@@ -286,16 +281,6 @@ int bionic_alphasort64(const struct dirent **a, const struct dirent **b)
 int bionic_versionsort64(const struct dirent **a, const struct dirent **b)
 {
 	return versionsort(a, b);
-}
-
-int bionic_fgetpos64(FILE *stream, fpos_t *position)
-{
-	return fgetpos(bionic_file_to_glibc_file(stream), position);
-}
-
-int bionic_fsetpos64(FILE *stream, const fpos_t *position)
-{
-	return fsetpos(bionic_file_to_glibc_file(stream), position);
 }
 
 FILE * bionic_tmpfile64(void)
@@ -674,16 +659,6 @@ size_t bionic_fread_unlocked(void *data, size_t size, size_t count, FILE *stream
 size_t bionic_fwrite_unlocked(const void *data, size_t size, size_t count, FILE *stream)
 {
 	return fwrite_unlocked(data, size, count, bionic_file_to_glibc_file(stream));
-}
-
-int bionic_fgetpos(FILE *stream, fpos_t *position)
-{
-	return fgetpos(bionic_file_to_glibc_file(stream), position);
-}
-
-int bionic_fsetpos(FILE *stream, const fpos_t *position)
-{
-	return fsetpos(bionic_file_to_glibc_file(stream), position);
 }
 
 int bionic_vfscanf(FILE *stream, const char *template, va_list ap)
