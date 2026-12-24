@@ -208,8 +208,6 @@ public final class AssetManager implements AutoCloseable {
 	 * identifier for the current configuration / skin.
 	 */
 	/*package*/ final CharSequence getResourceText(int id) {
-		if (id == 0)
-			return "";
 		TypedValue value = new TypedValue();
 		if (getResourceValue(id, 0, value, true)) {
 			return value.coerceToString();
