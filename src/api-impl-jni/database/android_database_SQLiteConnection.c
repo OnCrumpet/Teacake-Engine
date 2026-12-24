@@ -21,11 +21,15 @@
 ** Rewritten from C++ to C for Android Translation Layer:
 */
 
+#define _GNU_SOURCE
 #include <assert.h>
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <sqlite3.h>
 #include <unicode/ucol.h>
@@ -684,6 +688,35 @@ JNIEXPORT jstring JNICALL Java_android_database_sqlite_SQLiteConnection_nativeEx
 		}
 	}
 	return NULL;
+}
+
+/* SQLiteStatement.simpleQueryForBlobFileDescriptor(): the blob in anonymous memory (AOSP: an ashmem region), which
+ * the receiver reads from the start and cannot change; -1 (null in Java) without a blob */
+JNIEXPORT jint JNICALL Java_android_database_sqlite_SQLiteConnection_nativeExecuteForBlobFileDescriptor(JNIEnv *env, jclass clazz, jlong connectionPtr, jlong statementPtr)
+{
+	struct SQLiteConnection *connection = _PTR(connectionPtr);
+	sqlite3_stmt *statement = _PTR(statementPtr);
+
+	int err = executeOneRowQuery(env, connection, statement);
+	if (err != SQLITE_ROW || sqlite3_column_count(statement) < 1)
+		return -1;
+	const char *blob = sqlite3_column_blob(statement, 0);
+	if (!blob)
+		return -1;
+	int length = sqlite3_column_bytes(statement, 0);
+	int fd = memfd_create("sqlite-blob", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+	if (fd < 0)
+		return -1;
+	for (int done = 0; done < length;) {
+		ssize_t written = pwrite(fd, blob + done, length - done, done);
+		if (written <= 0) {
+			close(fd);
+			return -1;
+		}
+		done += written;
+	}
+	fcntl(fd, F_ADD_SEALS, F_SEAL_WRITE | F_SEAL_SHRINK | F_SEAL_GROW);
+	return fd;
 }
 
 JNIEXPORT jint JNICALL Java_android_database_sqlite_SQLiteConnection_nativeExecuteForChangedRowCount(JNIEnv *env, jclass clazz, jlong connectionPtr, jlong statementPtr)

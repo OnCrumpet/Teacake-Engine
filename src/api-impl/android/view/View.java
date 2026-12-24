@@ -62,6 +62,8 @@ import android.util.StateSet;
 import android.util.TypedValue;
 import android.view.WindowInsets;
 import android.widget.Checkable;
+import android.widget.HorizontalScrollView;
+import android.widget.ScrollView;
 import java.util.List;
 import java.util.Collections;
 import java.util.Arrays;
@@ -3139,18 +3141,28 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/* GTK sized a native view (TextView, Button, ...) that no ViewGroup lays out: the root of a PopupWindow,
 	 * a row of a Spinner's list, a button of ATL's AlertDialog. AOSP's ViewRootImpl measures and lays out such
-	 * a root at the size of its window; here the size is GTK's, which View.layout() never hears of */
+	 * a root at the size of its window; here the size is GTK's, which View.layout() never hears of. The same goes
+	 * for a native view right inside of a ScrollView, whose child GTK places: at its margins, as FrameLayout does */
 	@Export
 	private void layoutNativeRoot(int width, int height) {
-		if (parent instanceof ViewGroup || (getWidth() == width && getHeight() == height && (mPrivateFlags3 & PFLAG3_IS_LAID_OUT) != 0))
+		boolean inContainer = parent instanceof ViewGroup;
+		if (inContainer && !(parent instanceof ScrollView || parent instanceof HorizontalScrollView))
 			return;
+		if (getWidth() == width && getHeight() == height && (mPrivateFlags3 & PFLAG3_IS_LAID_OUT) != 0)
+			return;
+		int l = 0;
+		int t = 0;
+		if (inContainer && getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+			l = ((ViewGroup.MarginLayoutParams)getLayoutParams()).leftMargin;
+			t = ((ViewGroup.MarginLayoutParams)getLayoutParams()).topMargin;
+		}
 		measure(width | MeasureSpec.EXACTLY, height | MeasureSpec.EXACTLY);
 		int oldW = getWidth();
 		int oldH = getHeight();
-		boolean changed = setFrame(0, 0, width, height);
+		boolean changed = setFrame(l, t, l + width, t + height);
 		if (changed)
 			onSizeChanged(width, height, oldW, oldH);
-		onLayout(changed, 0, 0, width, height);
+		onLayout(changed, l, t, l + width, t + height);
 		mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
 		mPrivateFlags3 |= PFLAG3_IS_LAID_OUT;
 	}
