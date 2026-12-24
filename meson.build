@@ -40,6 +40,7 @@ endif
 dl_bio = shared_library('dl_bio',
 	sources: [
 		'linker/dlfcn.c',
+		'linker/exec.c',
 		'linker/linker.c',
 		'linker/linker_environ.c',
 		'linker/linker_tls.c',
@@ -65,6 +66,8 @@ dl_bio = shared_library('dl_bio',
 		'-D_LARGEFILE64_SOURCE',
 		'-DLINKER_DEBUG=1',
 		'-DVERBOSE_FUNCTIONS=1',
+		'-DBIONIC_EXEC="@0@"'.format(get_option('prefix') / get_option('bindir') / 'bionic_exec'),
+		'-DBIONIC_DATA_DIR="@0@"'.format(get_option('prefix') / get_option('datadir')),
 		'-Wno-parentheses',
 	],
 	link_args: [
@@ -113,6 +116,7 @@ c_bio = shared_library('c_bio',
 		'libc/libc.c',
 		'libc/libc-chk.c',
 		'libc/libc-math.c',
+		'libc/libc-exec.c',
 		'libc/libc-misc.c',
 		'libc/fdsan.c',
 		'libc/system_properties.c',
@@ -159,6 +163,18 @@ stdcpp_bio = shared_library('stdc++_bio',
 	cpp_args: [
 		'--std=c++23'
 	]
+)
+
+executable('bionic_exec',
+	sources: [
+		'main_executable/bionic_compat.c',
+		'main_executable/bionic_exec.c'
+	],
+	c_args: c_args_common,
+	link_with: [
+		dl_bio
+	],
+	install: true
 )
 
 install_data(

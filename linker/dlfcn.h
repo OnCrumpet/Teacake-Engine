@@ -15,6 +15,7 @@ void *bionic_dlopen(const char *filename, int flag);
 const char *bionic_dlerror(void);
 void *bionic_dlsym(void *handle, const char *symbol);
 int bionic_dlclose(void *handle);
+int bionic_execve(const char *file, char *const argv[], char *const envp[]);
 
 #ifdef __cplusplus
 }

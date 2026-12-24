@@ -395,15 +395,9 @@ bionic___libc_init(void *raw_args, void (*onexit)(void), int (*slingshot)(int, c
 {
 	// linker has already called the constructors
 
-	union {
-		struct s {
-			uintptr_t argc;
-			char **argv;
-		} s;
-		char bytes[sizeof(struct s)];
-	} arg;
-
-	memcpy(arg.bytes, raw_args, sizeof(arg.bytes));
+	// bionic's KernelArgumentBlock: what the kernel leaves on the stack, argc and then the vectors themselves
+	uintptr_t argc = *(uintptr_t *)raw_args;
+	char **argv = (char **)raw_args + 1;
 
 	__structors = structors;
 	if (structors->fini_array && atexit(__atexit_libc_fini)) {
@@ -411,7 +405,7 @@ bionic___libc_init(void *raw_args, void (*onexit)(void), int (*slingshot)(int, c
 		abort();
 	}
 
-	exit(slingshot(arg.s.argc, arg.s.argv, arg.s.argv + arg.s.argc + 1));
+	exit(slingshot(argc, argv, argv + argc + 1));
 }
 
 #ifndef __LP64__
