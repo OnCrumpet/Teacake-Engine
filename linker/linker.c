@@ -1889,7 +1889,20 @@ soinfo *apkenv_find_library(const char *name, const bool try_glibc, int glibc_fl
 
 	for(int i = 0; i < lib_override_map.len; i++) {
 		if(!strcmp(lib_override_map.overrides[i].from, name)) {
-			name = lib_override_map.overrides[i].to;
+			const char *to = lib_override_map.overrides[i].to;
+			/* "?library": only for an app without its own library of that name, which comes first on Android.
+			 * Krita ships ICU, whose functions carry the number of its version */
+			if (*to == '?') {
+				char fullpath[512];
+				off_t file_offset, file_size;
+				int fd = apkenv_open_library(name, fullpath, &file_offset, &file_size);
+				if (fd >= 0) {
+					close(fd);
+					break;
+				}
+				to++;
+			}
+			name = to;
 			break;
 		}
 	}
