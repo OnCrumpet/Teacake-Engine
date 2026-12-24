@@ -725,6 +725,8 @@ public final class AssetManager implements AutoCloseable {
 							if (inputStream != null) {
 								Files.createDirectories(file.getParent());
 								Files.copy(inputStream, file, StandardCopyOption.REPLACE_EXISTING);
+								if (path.startsWith("lib/"))
+									file.toFile().setExecutable(true, false); // AOSP: 0755, some are programs
 								return;
 							}
 						}
