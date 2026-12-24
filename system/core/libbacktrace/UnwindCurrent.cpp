@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+#include <dlfcn.h>
 #include <stdint.h>
 #include <ucontext.h>
 
@@ -29,24 +30,17 @@
 #include "BacktraceLog.h"
 #include "UnwindCurrent.h"
 
+// dladdr() and not unw_get_proc_name_by_ip(): for a library with a .gnu_debugdata section, as many
+// of a Linux distribution have, libunwind 1.8 uses an uninitialized list of allocations
+// (allocator_data in extract_minidebuginfo(), elfxx.c) and can call munmap(NULL, <any size>), which
+// takes the memory of the whole process away. So a thread dump or an abort message of the runtime
+// ended in a SIGSEGV without a word.
 std::string UnwindCurrent::GetFunctionNameRaw(uintptr_t pc, uintptr_t* offset) {
-  if (!initialized_) {
-    // If init local is not called, then trying to get a function name will
-    // fail, so try to initialize first.
-    std::unique_ptr<unw_cursor_t> cursor(new unw_cursor_t);
-    if (unw_init_local(cursor.get(), &context_) < 0) {
-      return "";
-    }
-    initialized_ = true;
-  }
-
   *offset = 0;
-  char buf[512];
-  unw_word_t value;
-  if (unw_get_proc_name_by_ip(unw_local_addr_space, pc, buf, sizeof(buf),
-                              &value, &context_) >= 0 && buf[0] != '\0') {
-    *offset = static_cast<uintptr_t>(value);
-    return buf;
+  Dl_info info;
+  if (dladdr(reinterpret_cast<void*>(pc), &info) != 0 && info.dli_sname != nullptr) {
+    *offset = pc - reinterpret_cast<uintptr_t>(info.dli_saddr);
+    return info.dli_sname;
   }
   return "";
 }
