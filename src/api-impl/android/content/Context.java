@@ -16,6 +16,7 @@ import android.app.UiModeManager;
 import android.app.job.JobScheduler;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
+import android.atl.ATLProcess;
 import android.atl.annotation.Export;
 import android.bluetooth.BluetoothManager;
 import android.content.pm.ApplicationInfo;
@@ -957,6 +958,21 @@ public abstract class Context {
 		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction())) {
 			nativeRegisterUnifiedPush(intent.getStringExtra("token"), intent.getStringExtra("application"));
 		}
+		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
+		if (targetPackage == null || targetPackage.equals(ATLLoadedApp.getPrimaryPackage().packageName))
+			ATLProcess.forwardBroadcast(intent, resultCode);
+		if (Looper.myLooper() == Looper.getMainLooper())
+			deliverBroadcast(intent, resultCode);
+		else // onReceive() runs on the main thread
+			new Handler(Looper.getMainLooper()).post(() -> deliverBroadcast(intent, resultCode));
+	}
+
+	/** @hide a broadcast another process of the app sent */
+	public void receiveBroadcastFromProcess(Intent intent, int resultCode) {
+		deliverBroadcast(intent, resultCode);
+	}
+
+	private void deliverBroadcast(final Intent intent, final int resultCode) {
 		for (ReceiverRegistry.Registration registration : receiverRegistrations) {
 			if (registration.filter.matchAction(intent.getAction())) {
 				/* the Context it was registered with (LoadedApk.ReceiverDispatcher.mContext), not the sender's */

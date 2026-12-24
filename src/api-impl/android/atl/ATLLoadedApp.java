@@ -938,6 +938,8 @@ public final class ATLLoadedApp {
 	}
 
 	private void deliverBroadcast(PackageParser.Activity receiver, Context context, Intent intent, int resultCode) {
+		if (this == getPrimaryApplication() && !ATLProcess.receivesHere(receiver.info.processName))
+			return;
 		try {
 			/* ActivityThread.handleReceiver(): with the class loader of the application's base context, or of its
 			 * split's context */

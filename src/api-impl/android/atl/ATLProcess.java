@@ -53,6 +53,9 @@ public final class ATLProcess {
 	private static final int UNBIND_MAIN_SERVICE = IBinder.FIRST_CALL_TRANSACTION + 13;
 	/* to the main process: Process.killProcess() of its pid from another process */
 	private static final int RESTART_MAIN = IBinder.FIRST_CALL_TRANSACTION + 14;
+	/* both ways: a broadcast of the calling process for the receivers of the called one; the main process hands
+	 * it on to its other processes */
+	private static final int BROADCAST = IBinder.FIRST_CALL_TRANSACTION + 15;
 	/* to the caller of START_ACTIVITY: the activity finished, with its result */
 	private static final int ACTIVITY_FINISHED = IBinder.FIRST_CALL_TRANSACTION;
 	/* to the caller of START_ACTIVITY: the activity left its task for the pinned task (picture-in-picture), or
@@ -462,6 +465,11 @@ public final class ATLProcess {
 				startHere(data);
 				return true;
 			}
+			if (code == BROADCAST) {
+				int resultCode = data.readInt();
+				broadcastToProcesses(receiveBroadcastHere(data, resultCode), resultCode, r);
+				return true;
+			}
 			if (code == RESTART_MAIN) {
 				boolean me = data.readInt() == Process.myPid();
 				reply.writeInt(me ? 1 : 0);
@@ -488,6 +496,90 @@ public final class ATLProcess {
 				return true;
 			}
 			return super.onTransact(code, data, reply, flags);
+		}
+	}
+
+	/* ---------------------------------------------------------------- broadcasts */
+
+	/** a broadcast of this process to the receivers of the app's other running processes (AOSP: the system sends
+	 * it to every process with a matching receiver) */
+	public static void forwardBroadcast(final Intent intent, final int resultCode) {
+		if (isIsolated())
+			return;
+		if (!isSecondary()) {
+			broadcastToProcesses(intent, resultCode, null);
+			return;
+		}
+		if (main_connection == null)
+			return; // Application.onCreate() of this process still runs
+		final Intent copy = new Intent(intent);
+		worker_here.execute(new Runnable() {
+			@Override
+			public void run() {
+				transactBroadcast(main_connection.getContextObject(), copy, resultCode);
+			}
+		});
+	}
+
+	/* to the processes of the main process, except the one it came from */
+	private static void broadcastToProcesses(Intent intent, final int resultCode, ProcessRecord sender) {
+		ArrayList<ProcessRecord> targets = new ArrayList<>();
+		synchronized (processes) {
+			for (ProcessRecord r : processes.values()) {
+				if (r != sender && !r.isolated)
+					targets.add(r);
+			}
+		}
+		if (targets.isEmpty())
+			return;
+		final Intent copy = new Intent(intent);
+		for (final ProcessRecord r : targets) {
+			submit(r, new Runnable() {
+				@Override
+				public void run() {
+					if (r.appThread != null)
+						transactBroadcast(r.appThread, copy, resultCode);
+				}
+			});
+		}
+	}
+
+	private static void transactBroadcast(IBinder to, Intent intent, int resultCode) {
+		try {
+			Parcel data = Parcel.obtain();
+			data.writeInt(resultCode);
+			intent.writeToParcel(data, 0);
+			to.transact(BROADCAST, data, Parcel.obtain(), 0);
+		} catch (RemoteException | RuntimeException e) {
+			/* an extra that cannot be sent (AOSP throws in sendBroadcast()), or the process is gone */
+			Slog.w(TAG, "sendBroadcast: " + intent + " to another process: " + e);
+		}
+	}
+
+	/* a broadcast of another process for the receivers here, on the main thread */
+	private static Intent receiveBroadcastHere(Parcel data, final int resultCode) {
+		final Intent intent = Intent.CREATOR.createFromParcel(data);
+		new Handler(Looper.getMainLooper()).post(new Runnable() {
+			@Override
+			public void run() {
+				Context context = ATLLoadedApp.getPrimaryApplication().getApplication();
+				intent.setExtrasClassLoader(context.getClassLoader());
+				context.receiveBroadcastFromProcess(intent, resultCode);
+			}
+		});
+		return intent;
+	}
+
+	/** whether a receiver of the manifest gets a broadcast in this process: in its own one if that runs, else in
+	 * the main process, which does not start a process for it */
+	public static boolean receivesHere(String receiverProcess) {
+		if (receiverProcess == null || receiverProcess.equals(myProcessName()))
+			return true;
+		if (isSecondary())
+			return main_connection == null;
+		synchronized (processes) {
+			ProcessRecord r = processes.get(receiverProcess);
+			return r == null || r.appThread == null || r.connection.isDead();
 		}
 	}
 
@@ -816,6 +908,10 @@ public final class ATLProcess {
 					return true;
 				case STOP_SERVICE:
 					ATLLoadedApp.getPrimaryApplication().stopService(Intent.CREATOR.createFromParcel(data));
+					return true;
+				case BROADCAST:
+					int resultCode = data.readInt();
+					receiveBroadcastHere(data, resultCode);
 					return true;
 				case ACQUIRE_PROVIDER:
 					reply.writeStrongBinder(ATLRemoteContentProvider.transportFor(data.readString()));
