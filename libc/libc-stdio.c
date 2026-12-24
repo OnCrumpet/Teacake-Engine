@@ -78,6 +78,45 @@ void bionic_flockfile(FILE *f) { flockfile(bionic_file_to_glibc_file(f)); }
 void bionic_funlockfile(FILE *f) { funlockfile(bionic_file_to_glibc_file(f)); }
 int bionic_setvbuf(FILE *f, char *buf, int mode, size_t size) { return setvbuf(bionic_file_to_glibc_file(f), buf, mode, size); }
 void bionic_setbuf(FILE *f, char *buf) { setbuf(bionic_file_to_glibc_file(f), buf); }
+int bionic_fclose(FILE *f) { return fclose(bionic_file_to_glibc_file(f)); }
+/* BOINC's client sends its stderr to a file this way */
+FILE *bionic_freopen(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)); }
+FILE *bionic_freopen64(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)); }
+size_t bionic_fread(void *ptr, size_t size, size_t nmemb, FILE *f) { return fread(ptr, size, nmemb, bionic_file_to_glibc_file(f)); }
+char *bionic_fgets(char *s, int n, FILE *f) { return fgets(s, n, bionic_file_to_glibc_file(f)); }
+wint_t bionic_fgetwc(FILE *f) { return fgetwc(bionic_file_to_glibc_file(f)); }
+wint_t bionic_getwc(FILE *f) { return fgetwc(bionic_file_to_glibc_file(f)); }
+wint_t bionic_putwc(wchar_t c, FILE *f) { return fputwc(c, bionic_file_to_glibc_file(f)); }
+int bionic_fputws(const wchar_t *s, FILE *f) { return fputws(s, bionic_file_to_glibc_file(f)); }
+int bionic_fwide(FILE *f, int mode) { return fwide(bionic_file_to_glibc_file(f), mode); }
+int bionic_vfwprintf(FILE *f, const wchar_t *fmt, va_list ap) { return vfwprintf(bionic_file_to_glibc_file(f), fmt, ap); }
+int bionic_fwprintf(FILE *f, const wchar_t *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	int ret = vfwprintf(bionic_file_to_glibc_file(f), fmt, ap);
+	va_end(ap);
+	return ret;
+}
+int bionic_vfscanf(FILE *f, const char *fmt, va_list ap) { return vfscanf(bionic_file_to_glibc_file(f), fmt, ap); }
+int bionic_fscanf(FILE *f, const char *fmt, ...)
+{
+	va_list ap;
+	va_start(ap, fmt);
+	int ret = vfscanf(bionic_file_to_glibc_file(f), fmt, ap);
+	va_end(ap);
+	return ret;
+}
+int bionic_fseek(FILE *f, long offset, int whence) { return fseek(bionic_file_to_glibc_file(f), offset, whence); }
+int bionic_fseeko(FILE *f, off_t offset, int whence) { return fseeko(bionic_file_to_glibc_file(f), offset, whence); }
+long bionic_ftell(FILE *f) { return ftell(bionic_file_to_glibc_file(f)); }
+off_t bionic_ftello(FILE *f) { return ftello(bionic_file_to_glibc_file(f)); }
+void bionic_rewind(FILE *f) { rewind(bionic_file_to_glibc_file(f)); }
+ssize_t bionic_getline(char **line, size_t *size, FILE *f) { return getline(line, size, bionic_file_to_glibc_file(f)); }
+ssize_t bionic_getdelim(char **line, size_t *size, int delimiter, FILE *f) { return getdelim(line, size, delimiter, bionic_file_to_glibc_file(f)); }
+void bionic_setlinebuf(FILE *f) { setlinebuf(bionic_file_to_glibc_file(f)); }
+void bionic_setbuffer(FILE *f, char *buf, int size) { setbuffer(bionic_file_to_glibc_file(f), buf, size); }
+int bionic_ftrylockfile(FILE *f) { return ftrylockfile(bionic_file_to_glibc_file(f)); }
 
 // Wrapping internal glibc VTABLE functions to handle bionic's pre-M crap
 // We define __real_IO_file_xsputn in libc.c so linker will link our library,
