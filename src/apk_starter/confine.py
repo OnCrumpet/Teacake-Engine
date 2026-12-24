@@ -30,7 +30,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from . import isolation, shaders
+from . import androidroot, isolation, shaders
 from .apkinfo import ApkInfo
 from .paths import Paths
 
@@ -41,8 +41,9 @@ MEDIA = {"PICTURES": (*ALL_FILES, "READ_MEDIA_IMAGES"), "VIDEOS": (*ALL_FILES, "
          "MUSIC": (*ALL_FILES, "READ_MEDIA_AUDIO"), "DOCUMENTS": ALL_FILES, "DOWNLOAD": ALL_FILES}
 # The sandbox's folders without anything of the user in them; /home and /var (where Flatpak shows the data of all
 # apps once more) are missing here on purpose
-SYSTEM = ("app", "usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "proc", "sys", "dev", "tmp", "run",
+SYSTEM = ("app", "usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "proc", "sys", "tmp", "run",
           "data", "storage", "sdcard", "system", "apex")
+CAMERAS = ("video", "media", "v4l")
 
 # linux/landlock.h; the system calls have the same numbers on all of Linux's architectures
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
@@ -92,7 +93,8 @@ def _ruleset(rules: list[tuple[Path, int]]) -> int:
             continue                    # not there
         try:
             allowed = rights & handled if os.path.isdir(f"/proc/self/fd/{fd}") else rights & handled & FILE
-            if _libc.syscall(ADD_RULE, ruleset, PATH_BENEATH, struct.pack("=Qi", allowed, fd), 0) < 0:
+            if _libc.syscall(ADD_RULE, ruleset, PATH_BENEATH, struct.pack("=Qi", allowed, fd), 0) < 0 \
+                    and ctypes.get_errno() != errno.EBADFD:             # a pipe (/dev/stderr): no rules apply to it
                 raise OSError(ctypes.get_errno(), "landlock_add_rule", str(path))
         except BaseException:
             os.close(ruleset)
@@ -162,11 +164,14 @@ class Confined(isolation.Sandbox):
 
     def _rules(self) -> list[tuple[Path, int]]:
         rw, ro, _rw_try, _ro_try = self.exposed()
-        ro.append(self.paths.cache_home / "fontconfig")
+        ro += [self.paths.cache_home / "fontconfig", androidroot.shared(self.paths)]
         home = Path(self.env.get("HOME", "/"))
         ro += [*self._desktop_config().values(), home / ".themes", home / ".local/share/themes"]
         code = Path(__file__).resolve().parent.parent
         rules = [(Path("/", name), ALL) for name in SYSTEM]
+        # An older Flatpak gives all devices where a newer one gives the game controllers. The camera only comes
+        # through the desktop, which asks the user
+        rules += [(node, ALL) for node in Path("/dev").iterdir() if not node.name.startswith(CAMERAS)]
         rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():

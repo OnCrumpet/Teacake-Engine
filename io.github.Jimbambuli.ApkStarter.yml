@@ -63,8 +63,10 @@ build-options:
     JAVA_HOME: /usr/lib/sdk/openjdk21/jvm/openjdk-21
 
 # ART's boot image and the code of ATL's jars, once for everybody instead of at everybody's first start. After all
-# modules, since flatpak-builder strips each module's ELF files, which these are too.
+# modules, since flatpak-builder strips each module's ELF files, which these are too. Python's compiled code likewise:
+# /app is read only later, and the times of its files are not those that Python would compare.
 cleanup-commands:
+  - python3 -m compileall -q --invalidation-mode unchecked-hash /app/share/apk-starter/apk_starter
   - PYTHONPATH=/app/share/apk-starter python3 -c 'from apk_starter import dexopt, paths; import os;
     dexopt.ship_runtime(paths.Paths.from_env(os.environ))'
 

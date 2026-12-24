@@ -7,14 +7,19 @@ Flatpak's sandbox is a tmpfs of its own that the app may write to, so the paths 
 /system/fonts and stops the app without that folder; the C library of ARM code reads the time zones from its own. Each
 start of an app has its own sandbox (flatpak run), so they always belong to the one app that runs in it."""
 import base64
+import contextlib
 import hashlib
 import itertools
 import os
 import re
+import shutil
 import struct
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 
+from .dexopt import FLATPAK_INFO, runtime_key
 from .paths import Paths
 
 GETPROP = """#!/bin/sh
@@ -96,7 +101,7 @@ def _time_zones(zoneinfo: Path, root: Path) -> None:
     header = struct.pack(">12s3I", b"tzdata2025a", start, start + len(index), start + len(index) + len(data))
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(header + index + data)
-    _link(root / TZDATA[1], file)
+    _link(root / TZDATA[1], os.path.relpath(file, (root / TZDATA[1]).parent))
 
 
 def _fonts(paths: Paths, system: Path) -> None:
@@ -177,7 +182,69 @@ def _certificates(bundle: Path, root: Path) -> None:
         name = hashlib.md5(subject, usedforsecurity=False).digest()[3::-1].hex()
         number = next(i for i in itertools.count() if not (folder / f"{name}.{i}").exists())
         (folder / f"{name}.{number}").write_text(pem + "\n")
-    _link(root / CERTIFICATES[1], folder)
+    _link(root / CERTIFICATES[1], os.path.relpath(folder, (root / CERTIFICATES[1]).parent))
+
+
+def _programs(paths: Paths, sdk: int, programs: Path) -> None:
+    """Android's programs (toybox): those of the runtime have the same names."""
+    programs.mkdir(parents=True)
+    for name in os.listdir("/usr/bin"):
+        os.symlink(f"/usr/bin/{name}", f"{programs}/{name}")
+    loader = paths.prefix / "libexec/bionic/linker64"
+    if loader.is_file():
+        (programs / "linker64").symlink_to(loader)
+    getprop = programs / "getprop"
+    getprop.unlink(missing_ok=True)
+    release = sdk - 20 if sdk >= 33 else 12 if sdk >= 31 else sdk - 19 if sdk >= 28 else 8
+    getprop.write_text(GETPROP.replace("{sdk}", str(sdk)).replace("{release}", str(release)), encoding="utf-8")
+    getprop.chmod(0o755)
+
+
+FONT_FOLDERS = ("/usr/share/fonts", "/usr/local/share/fonts", "/run/host/fonts", "/run/host/local-fonts",
+                "/run/host/user-fonts")
+KEEP_S = 30 * 24 * 3600
+
+
+def _state(paths: Paths, sdk: int) -> str:
+    """Changes when the files below /system would: with the build, the runtime, the Android version, the fonts of the
+    computer (a folder's time changes with what is in it) and its certificates."""
+    parts = [runtime_key(paths), str(sdk)]
+    with contextlib.suppress(OSError, UnicodeError):
+        parts += re.findall(r"(?m)^runtime-commit=.*", FLATPAK_INFO.read_text(encoding="utf-8"))
+    with contextlib.suppress(OSError):
+        parts.append(str(os.stat("/etc/ssl/certs/ca-certificates.crt").st_mtime_ns))
+    for top in FONT_FOLDERS:
+        parts += [f"{folder} {os.stat(folder).st_mtime_ns}" for folder, _folders, _files in os.walk(top)]
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:24]
+
+
+def _android(paths: Paths, sdk: int) -> Path:
+    """The folders system/ and apex/, which are the same for all apps. Making them takes a quarter of a second, much
+    longer on a slow computer, so they are kept."""
+    folder = shared(paths)
+    made = folder / _state(paths, sdk)
+    if made.is_dir():
+        os.utime(made)
+        return made
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():
+        if time.time() - old.stat().st_mtime > KEEP_S:
+            shutil.rmtree(old, ignore_errors=True)
+    tmp = Path(tempfile.mkdtemp(dir=folder))
+    tmp.chmod(0o755)
+    _time_zones(Path("/usr/share/zoneinfo"), tmp)
+    _certificates(Path("/etc/ssl/certs/ca-certificates.crt"), tmp)
+    _fonts(paths, tmp / "system")
+    _programs(paths, sdk, tmp / "system/bin")
+    try:
+        tmp.rename(made)
+    except OSError:                                       # another app was faster
+        shutil.rmtree(tmp, ignore_errors=True)
+    return made
+
+
+def shared(paths: Paths) -> Path:
+    return paths.cache_home / "apk-starter" / "android"
 
 
 def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
@@ -188,23 +255,8 @@ def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
         _link(root / "data/user/0", root / "data/data")
         _link(root / "storage/emulated/0", files)
         _link(root / "sdcard", files)
-        _time_zones(Path("/usr/share/zoneinfo"), root)
-        _certificates(Path("/etc/ssl/certs/ca-certificates.crt"), root)
-        _fonts(paths, root / "system")
-        programs = root / "system/bin"
-        if programs.is_dir():
-            return
-        # Android's programs (toybox): those of the runtime have the same names
-        programs.mkdir(parents=True)
-        for name in os.listdir("/usr/bin"):
-            (programs / name).symlink_to(f"/usr/bin/{name}")
-        loader = paths.prefix / "libexec/bionic/linker64"
-        if loader.is_file():
-            (programs / "linker64").symlink_to(loader)
-        getprop = programs / "getprop"
-        getprop.unlink(missing_ok=True)
-        release = sdk - 20 if sdk >= 33 else 12 if sdk >= 31 else sdk - 19 if sdk >= 28 else 8
-        getprop.write_text(GETPROP.replace("{sdk}", str(sdk)).replace("{release}", str(release)), encoding="utf-8")
-        getprop.chmod(0o755)
+        android = _android(paths, sdk)
+        for name in ("system", "apex"):
+            _link(root / name, android / name)
     except (OSError, ValueError, IndexError):
         pass

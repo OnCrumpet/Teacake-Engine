@@ -92,11 +92,14 @@ def _draw() -> None:
                  Gdk.MemoryFormat.R8G8B8A8)]
     text = window.create_pango_layout("Aa 1 \u2764\ufe0f")
     text.set_font_description(Pango.FontDescription.from_string("sans 14"))
-    stops = []
-    for offset, name in ((0, "red"), (1, "#0000ff80")):
-        stop = Gsk.ColorStop()
-        stop.offset, stop.color = offset, color(name)
-        stops.append(stop)
+
+    def gradient(*colors: str) -> list[Gsk.ColorStop]:
+        stops = [Gsk.ColorStop() for _ in colors]
+        for i, (stop, name) in enumerate(zip(stops, colors)):
+            stop.offset, stop.color = i / (len(colors) - 1), color(name)
+        return stops
+
+    stops, solid = gradient("red", "#0000ff80"), gradient("#eee", "#ddd")
 
     def shapes(s: Gtk.Snapshot) -> None:
         area = rect(10.5, 10.5, 60, 40)
@@ -116,6 +119,18 @@ def _draw() -> None:
         s = Gtk.Snapshot()
         s.scale(scale, scale)
         shapes(s)
+        grey = Graphene.Matrix().init_from_float([0.3, 0.3, 0.3, 0] * 3 + [0, 0, 0, 1])     # symbolic icons
+        s.push_color_matrix(grey, Graphene.Vec4().init(0, 0, 0, 0))
+        s.append_texture(textures[0], rect(10, 10, 32, 32))
+        s.pop()
+        for radius in (4, 20):                              # a filled round shape, with a colour and a gradient
+            s.push_rounded_clip(rounded(rect(10, 10, 40, 40), radius))
+            s.append_color(color("teal"), rect(10, 10, 40, 40))
+            s.pop()
+            s.push_rounded_clip(rounded(rect(10, 10, 40, 40), radius))
+            s.append_linear_gradient(rect(0, 0, 90, 90), Graphene.Point().init(0, 0), Graphene.Point().init(0, 50), stops)
+            s.append_linear_gradient(rect(0, 0, 90, 90), Graphene.Point().init(0, 0), Graphene.Point().init(0, 50), solid)
+            s.pop()
         for bounds in (rounded(rect(5, 5, 90, 90), 12), rounded(rect(5.5, 5.5, 90, 90), 0)):
             s.push_rounded_clip(bounds)
             shapes(s)

@@ -28,6 +28,7 @@ from .run import (read_build_info, run_atl)
 
 VERSION = "0.9.7"
 COMPILE_GRACE_S = 20.0      # how long the end of the app waits for the full compile that runs in the background
+COMPILE_DELAY_S = 10.0      # after a start, so that a slow computer has the first seconds for the app itself
 APP_ID = "io.github.Jimbambuli.ApkStarter"
 # A test build's menu entries and windows are its own (profile), so they do not replace those of stable.
 _PROFILE = os.environ.get("APK_STARTER_PROFILE", "")
@@ -675,7 +676,10 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     if paths.meta(info.package).is_file():         # «last started» in the window
         with contextlib.suppress(OSError):
             paths.started(info.package).touch()
+    ending = threading.Event()
+
     def in_background() -> None:
+        ending.wait(COMPILE_DELAY_S)
         if confine.enabled(env):
             shaders.make(paths, child_env)              # for the next app's first start
         _compile_later(paths, env, later)
@@ -708,6 +712,7 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         # the Flatpak instance (and every process in it) ends with this one: a compile that is nearly done may
         # finish, a long one is given up (renamed into place only when done, tried again at the next start), so
         # that closing the last window always ends the Starter
+        ending.set()
         background.join(COMPILE_GRACE_S)
 
 

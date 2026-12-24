@@ -207,11 +207,14 @@ def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, 
     tmp = out.parent / f".apk-starter-{os.getpid()}-{time.monotonic_ns()}"
     tmp.mkdir()
     isa, features = ISAS[platform.machine()]
+    jobs = len(os.sched_getaffinity(0))
+    if idle:                                        # next to a running app: half of the processor, less memory
+        jobs = max(1, jobs // 2)
     try:
         proc = _run(["dex2oat", f"--dex-file={location}", f"--oat-file={tmp / out.name}",
                      f"--instruction-set={isa}", f"--instruction-set-features={features}", "--host",
                      f"--boot-image={boot_image(paths)}", f"--class-loader-context={context}",
-                     f"--compiler-filter={flt}", f"-j{len(os.sched_getaffinity(0))}"],
+                     f"--compiler-filter={flt}", f"-j{jobs}"],
                     env, idle, (lambda: urgent_active(paths, own=location)) if pausable else None)
         if proc.returncode != 0 or not (tmp / out.name).is_file():
             raise DexoptError(_failure(proc))
