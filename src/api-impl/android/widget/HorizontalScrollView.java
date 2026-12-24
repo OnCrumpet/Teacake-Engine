@@ -16,7 +16,7 @@ public class HorizontalScrollView extends FrameLayout {
 	private final Rect mTempRect = new Rect();
 
 	public HorizontalScrollView(Context context) {
-		super(context);
+		this(context, null);
 	}
 
 	public HorizontalScrollView(Context context, AttributeSet attributeSet) {

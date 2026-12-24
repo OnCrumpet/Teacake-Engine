@@ -27,8 +27,7 @@ import java.util.ArrayList;
 
 public class EditText extends TextView {
 	public EditText(Context context) {
-		super(context);
-		gtk(() -> nativeSetOnLongClickListener(widget));
+		this(context, null);
 	}
 
 	public EditText(Context context, AttributeSet attrs) {

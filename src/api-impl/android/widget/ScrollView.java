@@ -34,7 +34,7 @@ public class ScrollView extends FrameLayout {
 	}
 
 	public ScrollView(Context context) {
-		super(context);
+		this(context, null);
 	}
 
 	@Override
