@@ -28,21 +28,37 @@ esac
 """
 
 
-# The fonts that apps know by name, and fontconfig's pattern for what this system has in their place
+# The fonts that apps know by name, fontconfig's pattern for what this system has in their place, and their
+# language and script in Android's list of fonts, where they stand in for signs that the font of a text lacks
 FONTS = {
-    "DroidSans.ttf": "Roboto:regular",
-    "DroidSans-Bold.ttf": "Roboto:bold",
-    "DroidSansMono.ttf": "monospace:regular",
-    "NotoSerif-Regular.ttf": "serif:regular",
-    "NotoSerif-Bold.ttf": "serif:bold",
-    "NotoSerif-Italic.ttf": "serif:italic",
-    "NotoSansCJK-Regular.ttc": "sans:regular:lang=zh-cn",
-    "NotoSansArabic-Regular.ttf": "sans:regular:lang=ar",
-    "NotoSansHebrew-Regular.ttf": "sans:regular:lang=he",
-    "NotoSansDevanagari-Regular.ttf": "sans:regular:lang=hi",
-    "NotoSansThai-Regular.ttf": "sans:regular:lang=th",
-    "NotoColorEmoji.ttf": "emoji",
+    "DroidSans.ttf": ("Roboto:regular", None),
+    "DroidSans-Bold.ttf": ("Roboto:bold", None),
+    "DroidSansMono.ttf": ("monospace:regular", None),
+    "NotoSerif-Regular.ttf": ("serif:regular", None),
+    "NotoSerif-Bold.ttf": ("serif:bold", None),
+    "NotoSerif-Italic.ttf": ("serif:italic", None),
+    "NotoSans-Regular.ttf": ("sans:regular", ""),
+    "NotoSansArabic-Regular.ttf": ("sans:regular:lang=ar", "und-Arab"),
+    "NotoSansHebrew-Regular.ttf": ("sans:regular:lang=he", "und-Hebr"),
+    "NotoSansThai-Regular.ttf": ("sans:regular:lang=th", "und-Thai"),
+    "NotoSansArmenian-Regular.ttf": ("sans:regular:lang=hy", "und-Armn"),
+    "NotoSansGeorgian-Regular.ttf": ("sans:regular:lang=ka", "und-Geor"),
+    "NotoSansEthiopic-Regular.ttf": ("sans:regular:lang=am", "und-Ethi"),
+    "NotoSansDevanagari-Regular.ttf": ("sans:regular:lang=hi", "und-Deva"),
+    "NotoSansBengali-Regular.ttf": ("sans:regular:lang=bn", "und-Beng"),
+    "NotoSansTamil-Regular.ttf": ("sans:regular:lang=ta", "und-Taml"),
+    "NotoSansTelugu-Regular.ttf": ("sans:regular:lang=te", "und-Telu"),
+    "NotoSansKhmer-Regular.ttf": ("sans:regular:lang=km", "und-Khmr"),
+    "NotoSansCJK-Regular.ttc": ("sans:regular:lang=zh-cn", "zh-Hans"),
+    "NotoSansTC-Regular.otf": ("sans:regular:lang=zh-tw", "zh-Hant"),
+    "NotoSansJP-Regular.otf": ("sans:regular:lang=ja", "ja"),
+    "NotoSansKR-Regular.otf": ("sans:regular:lang=ko", "ko"),
+    "NotoSansSymbols-Regular-Subsetted.ttf": ("sans:regular:charset=2605 266b", "und-Zsym"),
+    "NotoColorEmoji.ttf": ("emoji", "und-Zsye"),
 }
+# Other names for the families, as in Android's fonts.xml (frameworks/base/data/fonts/fonts.xml)
+ALIASES = (("sans-serif-thin", 100), ("sans-serif-light", 300), ("sans-serif-medium", 500), ("sans-serif-black", 900),
+           ("arial", 0), ("helvetica", 0), ("tahoma", 0), ("verdana", 0), ("sans-serif-condensed", 0))
 TZDATA = ("apex/com.android.tzdata/etc/tz/tzdata", "system/usr/share/zoneinfo/tzdata")
 
 
@@ -77,20 +93,50 @@ def _time_zones(zoneinfo: Path, root: Path) -> None:
     _link(root / TZDATA[1], file)
 
 
-def _fonts(paths: Paths, folder: Path) -> None:
+def _fonts(paths: Paths, system: Path) -> None:
+    """/system/fonts and the list of its fonts, /system/etc/fonts.xml, which Flutter's apps read."""
+    folder = system / "fonts"
     if folder.is_dir():
         return
     folder.mkdir(parents=True)
+    # All at once: one after the other they would hold up the start of the app
+    asked = {name: subprocess.Popen(["fc-match", "--format=%{file}\n%{index}", pattern], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True) for name, (pattern, _) in FONTS.items()}
+    found = {}
+    for name, process in asked.items():
+        file, _, index = process.communicate()[0].partition("\n")
+        if file:
+            (folder / name).symlink_to(file)
+            found[name] = file, int(index or 0) & 0xffff      # above it: a variable font's named instance
     roboto = paths.prefix / "share/atl/fonts/Roboto-Regular.ttf"
     if roboto.is_file():
         (folder / roboto.name).symlink_to(roboto)
-    # All at once: one after the other they would hold up the start of the app
-    asked = {name: subprocess.Popen(["fc-match", "--format=%{file}", pattern], stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL, text=True) for name, pattern in FONTS.items()}
-    for name, process in asked.items():
-        file = process.communicate()[0]
-        if file:
-            (folder / name).symlink_to(file)
+
+    def font(name: str, weight: int = 400, style: str = "normal", axes: str = "") -> str:
+        index = found.get(name, ("", 0))[1]
+        return f'<font weight="{weight}" style="{style}"' + (f' index="{index}"' if index else "") + f">{name}{axes}</font>"
+
+    if roboto.is_file():                                      # one variable font for all weights
+        sans = [font(roboto.name, weight, axes=f'<axis tag="wght" stylevalue="{weight}"/>')
+                for weight in range(100, 1000, 100)]
+    else:
+        sans = [font("DroidSans.ttf"), font("DroidSans-Bold.ttf", 700)]
+    lines = ['<?xml version="1.0" encoding="utf-8"?>', '<familyset version="23">',
+             '<family name="sans-serif">', *sans, "</family>"]
+    lines += [f'<alias name="{name}" to="sans-serif"' + (f' weight="{weight}"' if weight else "") + "/>"
+              for name, weight in ALIASES]
+    lines += ['<family name="serif">', font("NotoSerif-Regular.ttf"), font("NotoSerif-Bold.ttf", 700),
+              font("NotoSerif-Italic.ttf", style="italic"), "</family>",
+              '<family name="monospace">', font("DroidSansMono.ttf"), "</family>"]
+    seen = set()
+    for name, (_, language) in FONTS.items():
+        if language is not None and name in found and found[name] not in seen:
+            seen.add(found[name])
+            lines += [f'<family lang="{language}">' if language else "<family>", font(name), "</family>"]
+    lines.append("</familyset>\n")
+    listing = system / "etc/fonts.xml"
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    listing.write_text("\n".join(lines), encoding="utf-8")
 
 
 def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
@@ -102,7 +148,7 @@ def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
         _link(root / "storage/emulated/0", files)
         _link(root / "sdcard", files)
         _time_zones(Path("/usr/share/zoneinfo"), root)
-        _fonts(paths, root / "system/fonts")
+        _fonts(paths, root / "system")
         programs = root / "system/bin"
         if programs.is_dir():
             return
