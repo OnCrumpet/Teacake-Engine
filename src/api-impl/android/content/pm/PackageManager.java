@@ -2564,7 +2564,7 @@ public class PackageManager {
 	public boolean shouldShowRequestPermissionRationale(String permName) {
 		if (checkPermission(permName, android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName) == PERMISSION_GRANTED)
 			return false;
-		if (!deniedByUser(permName))
+		if (!deniedByUser(permName) && !(android.Manifest.permission.RECORD_AUDIO.equals(permName) && android.atl.MicrophonePermission.deniedOnce()))
 			return false;
 		try {
 			getPermissionInfo(permName, 0);

@@ -3021,8 +3021,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public void requestPermissions(String[] permissions, final int requestCode, final int deviceId) {
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
-		// ATL has no permission dialog: like AOSP, the answer always arrives later on the main thread, here with the
-		// current grant state of each permission. The camera is the exception: the desktop asks for it
+		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
+		// permission. ATL asks the user for the microphone, the desktop for the camera; there is no other dialog
 		final String[] requested = permissions.clone();
 		final Runnable answer = new Runnable() {
 			public void run() {
@@ -3032,6 +3032,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				onRequestPermissionsResult(requestCode, requested, results, deviceId);
 			}
 		};
+		if (java.util.Arrays.asList(requested).contains(android.Manifest.permission.RECORD_AUDIO)
+		    && android.atl.MicrophonePermission.needsQuestion())
+			new Handler(Looper.getMainLooper()).post(() -> android.atl.MicrophonePermission.ask(this, () -> answerPermissions(requested, answer)));
+		else
+			answerPermissions(requested, answer);
+	}
+
+	private void answerPermissions(String[] requested, final Runnable answer) {
 		final Handler handler = new Handler(Looper.getMainLooper());
 		if (java.util.Arrays.asList(requested).contains(android.Manifest.permission.CAMERA)
 		    && PackageManager.canAskForCamera(getPackageName())) {

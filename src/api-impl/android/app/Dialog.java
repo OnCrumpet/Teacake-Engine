@@ -99,7 +99,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 		}
 		inAppWindow = ownerActivity != null;
 		window = new Window(this.context, this);
-		nativePtr = nativeInit(window.getDecorView().gtkWidget());
+		nativePtr = nativeInit(window.decorWidget());
 
 		window.set_native_window(nativePtr);
 

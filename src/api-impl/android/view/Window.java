@@ -1054,6 +1054,12 @@ public class Window {
 		return decorView != null ? decorView.getRootSurfaceControl() : null;
 	}
 
+	/** @hide the GTK widget of the decor view for the new window of a dialog. The decor is not installed yet: the
+	 * dialog can still ask for features, usually for no title */
+	public long decorWidget() {
+		return decorView.gtkWidget();
+	}
+
 	public View getDecorView() {
 		installDecor();
 		return decorView;
