@@ -266,6 +266,12 @@ public class WolfSSLContext extends SSLContextSpi {
         String alias = km.chooseClientAlias(keyStrings, null, null);
         authStore.setCertAlias(alias);
 
+        if (alias == null) {
+            /* a KeyManager without a certificate: as on Android, it is not
+             * asked for the key of a null alias (Kotlin's refuse it) */
+            return;
+        }
+
         /* client private key */
         PrivateKey privKey = km.getPrivateKey(alias);
 
