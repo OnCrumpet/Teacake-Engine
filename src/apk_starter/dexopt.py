@@ -325,6 +325,7 @@ def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
                 tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
                 with z.open(entry) as src, open(tmp, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
+                os.chmod(tmp, 0o755)  # as on Android: some are programs
                 os.replace(tmp, dest)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, ValueError) as e:
         raise DexoptError(str(e)) from None
