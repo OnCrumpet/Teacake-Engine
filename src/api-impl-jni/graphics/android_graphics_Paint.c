@@ -189,19 +189,22 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1letter_1spacin
 	return paint->letter_spacing;
 }
 
-JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JNIEnv *env, jclass clazz, jlong paint_ptr, jint mode, jint color)
+/* the filter as the 4x5 matrix of an android.graphics.ColorMatrix (ColorFilter.toMatrix()), NULL for none */
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloatArray matrix_ref)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	/* clang-format off */
-	graphene_matrix_init_from_float(&paint->color_matrix, (float[]){
-		0, 0, 0, 0,
-		0, 0, 0, 0,
-		0, 0, 0, 0,
-		0, 0, 0, ((color >> 24) & 0xFF) / 255.f,
-	});
-	/* clang-format on */
-	graphene_vec4_init(&paint->color_offset, ((color >> 16) & 0xFF) / 255.f, ((color >> 8) & 0xFF) / 255.f, ((color >> 0) & 0xFF) / 255.f, 0);
-	paint->use_color_filter = mode != -1;
+	paint->use_color_filter = matrix_ref != NULL;
+	if (!matrix_ref)
+		return;
+	jfloat m[20];
+	(*env)->GetFloatArrayRegion(env, matrix_ref, 0, 20, m);
+	/* graphene multiplies a row vector from the left: the rows of the Android matrix are columns here */
+	float values[16];
+	for (int out = 0; out < 4; out++)
+		for (int in = 0; in < 4; in++)
+			values[in * 4 + out] = m[out * 5 + in];
+	graphene_matrix_init_from_float(&paint->color_matrix, values);
+	graphene_vec4_init(&paint->color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring text_ptr, jobject bounds)

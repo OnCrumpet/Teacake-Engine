@@ -430,16 +430,7 @@ public class Paint {
 	}
 
 	public ColorFilter setColorFilter(ColorFilter colorFilter) {
-		if (colorFilter instanceof PorterDuffColorFilter) {
-			PorterDuffColorFilter porterDuff = (PorterDuffColorFilter)colorFilter;
-			native_set_color_filter(paint, porterDuff.getMode().ordinal(), porterDuff.getColor());
-		} else if (colorFilter instanceof BlendModeColorFilter && BlendMode.blendModeToPorterDuffMode(((BlendModeColorFilter)colorFilter).getMode()) != null) {
-			/* AOSP's blend-mode filter: the Porter-Duff blend modes map one to one */
-			BlendModeColorFilter blend = (BlendModeColorFilter)colorFilter;
-			native_set_color_filter(paint, BlendMode.blendModeToPorterDuffMode(blend.getMode()).ordinal(), blend.getColor());
-		} else {
-			native_set_color_filter(paint, -1, 0);
-		}
+		native_set_color_filter(paint, colorFilter != null ? colorFilter.toMatrix() : null);
 		color_filter = colorFilter;
 		return colorFilter;
 	}
@@ -1244,7 +1235,7 @@ public class Paint {
 	private static native float native_get_text_size(long paint);
 	private static native void native_set_letter_spacing(long paint, float spacing);
 	private static native float native_get_letter_spacing(long paint);
-	private static native void native_set_color_filter(long paint, int mode, int color);
+	private static native void native_set_color_filter(long paint, float[] matrix);
 	private static native void native_get_text_bounds(long paint, String text, Rect bounds);
 	private static native boolean native_has_glyph(long paint, String text);
 	private static native void native_set_text_align(long paint, int align);

@@ -26,4 +26,14 @@ public class LightingColorFilter extends ColorFilter {
 	public void setColorAdd(int add) {
 		mAdd = add;
 	}
+
+	/* the drawing's color times mMul plus mAdd; the alpha stays */
+	@Override
+	float[] toMatrix() {
+		return new float[] {
+		    Color.red(mMul) / 255f, 0, 0, 0, Color.red(mAdd),
+		    0, Color.green(mMul) / 255f, 0, 0, Color.green(mAdd),
+		    0, 0, Color.blue(mMul) / 255f, 0, Color.blue(mAdd),
+		    0, 0, 0, 1, 0};
+	}
 }

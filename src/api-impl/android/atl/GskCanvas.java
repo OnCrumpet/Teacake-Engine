@@ -35,6 +35,11 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	private static Paint default_paint = new Paint();
+	private static final Paint layer_coverage = new Paint();
+
+	static {
+		layer_coverage.setColor(Color.WHITE);
+	}
 
 	@Export
 	public GskCanvas(long snapshot) {
@@ -110,34 +115,62 @@ public class GskCanvas extends DisplayListCanvas {
 		native_restore(snapshot);
 	}
 
+	/* counts native pushes that restore() of the current save level has to pop */
+	private void countPushes(int pushes) {
+		int save_count = getSaveCount();
+		if (push_history == null)
+			push_history = new int[save_count + 1];
+		else if (push_history.length <= save_count)
+			push_history = Arrays.copyOf(push_history, save_count + 1);
+		push_history[save_count] += pushes;
+	}
+
 	/* AOSP saveLayer(): what is drawn until restore() is composed as a group, clipped to the bounds, with the
-	 * paint's alpha (ATL has no blend modes or color filters for a layer). Like the offscreen of AOSP, the group
-	 * starts transparent (GSK isolation, GTK >= 4.22), so a Porter-Duff mode inside sees only the layer */
+	 * paint's alpha, color filter and blend mode. Like the offscreen of AOSP, the group starts transparent (GSK
+	 * isolation, GTK >= 4.22), so a Porter-Duff mode inside sees only the layer. The layer covers all of its
+	 * bounds: with a mode such as DST_IN, which masks what was drawn before, what the layer leaves transparent
+	 * removes that. */
 	private int saveLayerOf(float left, float top, float right, float bottom, boolean clip, Paint paint) {
 		int count = save();
 		if (clip)
 			clipRect(left, top, right, bottom);
+		int op = layers > 0 || offscreen ? compositeOp(paint) : -1;
+		if (op >= 0 && native_pushComposite(snapshot, op)) {
+			compositing = true;
+			try {
+				if (clip)
+					drawRect(left, top, right, bottom, layer_coverage);
+				else
+					drawPaint(layer_coverage);
+			} finally {
+				compositing = false;
+			}
+			native_pop(snapshot, 1);
+			countPushes(1);
+			setLayerMode(null);
+		} else {
+			setLayerMode(paint != null ? paint.getBlendMode() : null);
+		}
+		if (paint != null && paint.getColorFilter() != null && native_pushColorFilter(snapshot, paint.paint)) {
+			countPushes(1);
+			setLayerMode(null);
+		}
 		int alpha = paint != null ? paint.getAlpha() : 255;
 		if (alpha != 255) {
 			native_pushOpacity(snapshot, alpha / 255f);
-			int save_count = getSaveCount();
-			if (push_history == null)
-				push_history = new int[save_count + 1];
-			else if (push_history.length <= save_count)
-				push_history = Arrays.copyOf(push_history, save_count + 1);
-			push_history[save_count]++;
+			countPushes(1);
+			setLayerMode(null);
 		}
 		if (native_pushIsolation(snapshot)) {
-			int save_count = getSaveCount();
-			if (push_history == null)
-				push_history = new int[save_count + 1];
-			else if (push_history.length <= save_count)
-				push_history = Arrays.copyOf(push_history, save_count + 1);
-			push_history[save_count]++;
-			layer_levels.set(save_count);
+			countPushes(1);
+			layer_levels.set(getSaveCount());
 			layers++;
 		}
 		return count;
+	}
+
+	/* the mode with which the next group that is pushed is composed, for canvases that can (drawsBlendMode()) */
+	protected void setLayerMode(BlendMode mode) {
 	}
 
 	protected interface Drawing {
@@ -563,6 +596,7 @@ public class GskCanvas extends DisplayListCanvas {
 	protected native void native_pop(long snapshot, int pop_count);
 
 	protected native void native_pushOpacity(long snapshot, float opacity);
+	protected native boolean native_pushColorFilter(long snapshot, long paint);
 	protected native boolean native_pushIsolation(long snapshot);
 	private static native boolean native_canComposite();
 	protected native boolean native_pushComposite(long snapshot, int op);

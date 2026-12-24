@@ -217,6 +217,14 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushOpacity
 
 /*
  * Class:     android_atl_CairoCanvas
+ * Method:    native_pushColorFilter
+ * Signature: (JJ)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_CairoCanvas_native_1pushColorFilter
+  (JNIEnv *, jobject, jlong, jlong);
+
+/*
+ * Class:     android_atl_CairoCanvas
  * Method:    native_pushIsolation
  * Signature: (J)Z
  */

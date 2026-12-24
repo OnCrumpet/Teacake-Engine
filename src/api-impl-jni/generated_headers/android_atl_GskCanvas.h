@@ -193,6 +193,14 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity
 
 /*
  * Class:     android_atl_GskCanvas
+ * Method:    native_pushColorFilter
+ * Signature: (JJ)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushColorFilter
+  (JNIEnv *, jobject, jlong, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
  * Method:    native_pushIsolation
  * Signature: (J)Z
  */

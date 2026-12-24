@@ -530,6 +530,16 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity(JNIEnv *en
 	gtk_snapshot_push_opacity(snapshot, opacity);
 }
 
+/* saveLayer() with a color filter; false if the paint's filter changes nothing */
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushColorFilter(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong paint_ptr)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	if (!paint->use_color_filter)
+		return JNI_FALSE;
+	gtk_snapshot_push_color_matrix(GTK_SNAPSHOT(_PTR(snapshot_ptr)), &paint->color_matrix, &paint->color_offset);
+	return JNI_TRUE;
+}
+
 JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1canComposite(JNIEnv *env, jclass this_class)
 {
 	return GTK_CHECK_VERSION(4, 22, 0) ? JNI_TRUE : JNI_FALSE;

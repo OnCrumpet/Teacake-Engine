@@ -16,13 +16,21 @@
 extern GThread *main_thread_id;
 
 /* what GskCanvas pushed and pops (native_pop()): clips end with the cairo_restore() of their save level */
-enum push_kind { PUSH_CLIP, PUSH_OPACITY, PUSH_ISOLATION, PUSH_COMPOSITE_MASK, PUSH_COMPOSITE_CHILD };
+enum push_kind { PUSH_CLIP, PUSH_OPACITY, PUSH_COLOR_FILTER, PUSH_ISOLATION, PUSH_COMPOSITE_MASK, PUSH_COMPOSITE_CHILD };
+
+/* a color filter: the matrix works on colors that are not premultiplied, like Skia's and GSK's */
+struct color_filter {
+	float matrix[4][4]; /* [result][source] */
+	float offset[4];
+};
 
 struct push {
 	enum push_kind kind;
 	float opacity;
+	/* a BlendMode ordinal for a composite, a cairo operator for the other groups */
 	int op;
 	cairo_pattern_t *mask;
+	struct color_filter filter;
 };
 
 struct canvas {
@@ -193,8 +201,51 @@ static bool begin_draw(struct canvas *c, struct AndroidPaint *paint, bool shadow
 	return true;
 }
 
-/* The color filter ATL has (Paint.c native_set_color_filter(): a PorterDuffColorFilter that keeps the alpha of
- * the drawing and gives it the filter's color) is the filter's color masked by the drawing. */
+static struct color_filter color_filter_of(const struct AndroidPaint *paint)
+{
+	struct color_filter f;
+	for (int out = 0; out < 4; out++)
+		for (int in = 0; in < 4; in++)
+			f.matrix[out][in] = graphene_matrix_get_value(&paint->color_matrix, in, out);
+	graphene_vec4_to_float(&paint->color_offset, f.offset);
+	return f;
+}
+
+/* puts the filter on what a group holds */
+static void apply_color_filter(cairo_pattern_t *content, const struct color_filter *f)
+{
+	cairo_surface_t *surface;
+	if (cairo_pattern_get_surface(content, &surface) != CAIRO_STATUS_SUCCESS || cairo_surface_get_type(surface) != CAIRO_SURFACE_TYPE_IMAGE || cairo_image_surface_get_format(surface) != CAIRO_FORMAT_ARGB32)
+		return;
+	cairo_surface_flush(surface);
+	int width = cairo_image_surface_get_width(surface), height = cairo_image_surface_get_height(surface);
+	uint32_t last_in = 0, last_out = 0;
+	bool have_last = false;
+	for (int y = 0; y < height; y++) {
+		uint32_t *row = (uint32_t *)(cairo_image_surface_get_data(surface) + (size_t)y * cairo_image_surface_get_stride(surface));
+		for (int x = 0; x < width; x++) {
+			uint32_t in = row[x];
+			if (in >> 24 == 0 && f->offset[3] <= 0)
+				continue;
+			if (!have_last || in != last_in) {
+				float a = (in >> 24) / 255.f, k = a > 0 ? 1 / (255 * a) : 0;
+				float s[4] = {((in >> 16) & 0xff) * k, ((in >> 8) & 0xff) * k, (in & 0xff) * k, a}, r[4];
+				for (int i = 0; i < 4; i++) {
+					float v = f->offset[i];
+					for (int j = 0; j < 4; j++)
+						v += f->matrix[i][j] * s[j];
+					r[i] = CLAMP(v, 0.f, 1.f);
+				}
+				last_in = in;
+				last_out = (uint32_t)lrintf(r[3] * 255) << 24 | (uint32_t)lrintf(r[0] * r[3] * 255) << 16 | (uint32_t)lrintf(r[1] * r[3] * 255) << 8 | (uint32_t)lrintf(r[2] * r[3] * 255);
+				have_last = true;
+			}
+			row[x] = last_out;
+		}
+	}
+	cairo_surface_mark_dirty(surface);
+}
+
 static void end_draw(struct canvas *c, struct AndroidPaint *paint, bool group, bool shadow)
 {
 	if (!group)
@@ -211,13 +262,11 @@ static void end_draw(struct canvas *c, struct AndroidPaint *paint, bool group, b
 		content = cairo_pop_group(cr);
 	}
 	if (paint->use_color_filter) {
-		cairo_set_source_rgba(cr, graphene_vec4_get_x(&paint->color_offset), graphene_vec4_get_y(&paint->color_offset),
-		                      graphene_vec4_get_z(&paint->color_offset), graphene_matrix_get_value(&paint->color_matrix, 3, 3));
-		cairo_mask(cr, content);
-	} else {
-		cairo_set_source(cr, content);
-		cairo_paint(cr);
+		struct color_filter f = color_filter_of(paint);
+		apply_color_filter(content, &f);
 	}
+	cairo_set_source(cr, content);
+	cairo_paint(cr);
 	cairo_pattern_destroy(content);
 }
 
@@ -694,7 +743,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1restore(JNIEnv *env,
 
 static void push(struct canvas *c, enum push_kind kind, float opacity, int op)
 {
-	struct push p = {kind, opacity, op, NULL};
+	struct push p = {.kind = kind, .opacity = opacity, .op = op};
 	g_array_append_val(c->pushes, p);
 }
 
@@ -735,7 +784,20 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushOpacity(JNIEnv *
 {
 	struct canvas *c = _PTR(canvas_ptr);
 	cairo_push_group(c->cr);
-	push(c, PUSH_OPACITY, opacity, 0);
+	push(c, PUSH_OPACITY, opacity, c->op);
+}
+
+/* saveLayer() with a color filter: a group that native_pop() filters; false if the paint's filter changes nothing */
+JNIEXPORT jboolean JNICALL Java_android_atl_CairoCanvas_native_1pushColorFilter(JNIEnv *env, jobject this, jlong canvas_ptr, jlong paint_ptr)
+{
+	struct canvas *c = _PTR(canvas_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	if (!paint->use_color_filter)
+		return JNI_FALSE;
+	cairo_push_group(c->cr);
+	push(c, PUSH_COLOR_FILTER, 1, c->op);
+	g_array_index(c->pushes, struct push, c->pushes->len - 1).filter = color_filter_of(paint);
+	return JNI_TRUE;
 }
 
 /* saveLayer(): a transparent offscreen like AOSP's */
@@ -743,7 +805,7 @@ JNIEXPORT jboolean JNICALL Java_android_atl_CairoCanvas_native_1pushIsolation(JN
 {
 	struct canvas *c = _PTR(canvas_ptr);
 	cairo_push_group(c->cr);
-	push(c, PUSH_ISOLATION, 1, 0);
+	push(c, PUSH_ISOLATION, 1, c->op);
 	return JNI_TRUE;
 }
 
@@ -852,11 +914,17 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pop(JNIEnv *env, job
 			case PUSH_CLIP:
 				break;
 			case PUSH_OPACITY:
-			case PUSH_ISOLATION:
-				cairo_pop_group_to_source(cr);
-				cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+			case PUSH_COLOR_FILTER:
+			case PUSH_ISOLATION: {
+				cairo_pattern_t *content = cairo_pop_group(cr);
+				if (p->kind == PUSH_COLOR_FILTER)
+					apply_color_filter(content, &p->filter);
+				cairo_set_source(cr, content);
+				cairo_set_operator(cr, p->op);
 				cairo_paint_with_alpha(cr, p->opacity);
+				cairo_pattern_destroy(content);
 				break;
+			}
 			case PUSH_COMPOSITE_MASK:
 				/* the drawing follows in a group of its own; this push stays as its record */
 				p->mask = cairo_pop_group(cr);

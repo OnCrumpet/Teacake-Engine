@@ -79,4 +79,10 @@ public final class BlendModeColorFilter extends ColorFilter {
 	}
 
 	private static native long native_CreateBlendModeFilter(int srcColor, int blendmode);
+
+	@Override
+	float[] toMatrix() {
+		PorterDuff.Mode mode = BlendMode.blendModeToPorterDuffMode(mMode);
+		return mode != null ? blendMatrix(mColor, mode) : null;
+	}
 }

@@ -57,6 +57,11 @@ public class CairoCanvas extends GskCanvas {
 		return super.drawComposited(paint, coverage, drawing);
 	}
 
+	@Override
+	protected void setLayerMode(BlendMode mode) {
+		native_setPaint(snapshot, mode != null ? mode.ordinal() : -1, true, false);
+	}
+
 	@SuppressWarnings("deprecation")
 	@Override
 	protected void finalize() throws Throwable {
@@ -94,6 +99,7 @@ public class CairoCanvas extends GskCanvas {
 	@Override protected native void native_clipPath(long canvas, long path, int fill_rule, boolean inverse);
 	@Override protected native void native_pop(long canvas, int pop_count);
 	@Override protected native void native_pushOpacity(long canvas, float opacity);
+	@Override protected native boolean native_pushColorFilter(long canvas, long paint);
 	@Override protected native boolean native_pushIsolation(long canvas);
 	@Override protected native boolean native_pushComposite(long canvas, int op);
 	@Override protected native void native_drawRenderNode(long canvas, long render_node);
