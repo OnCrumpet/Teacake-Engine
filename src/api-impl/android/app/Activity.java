@@ -283,8 +283,22 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		return (Application)getApplicationContext();
 	}
 
-	public WindowManager getWindowManager() {
-		return new WindowManagerImpl();
+	/* AOSP: one window manager for the life of the activity. Apps compare them (Tauri's wry finds the activity
+	 * a web view belongs to that way) */
+	private WindowManager mWindowManager;
+
+	public synchronized WindowManager getWindowManager() {
+		if (mWindowManager == null)
+			mWindowManager = new WindowManagerImpl();
+		return mWindowManager;
+	}
+
+	/* AOSP Activity.getSystemService(): the window manager is the activity's own */
+	@Override
+	public Object getSystemService(String name) {
+		if (Context.WINDOW_SERVICE.equals(name) && getBaseContext() != null)
+			return getWindowManager();
+		return super.getSystemService(name);
 	}
 
 	/* AOSP Activity.getVoiceInteractor(): the interactor of the voice interaction session the activity runs in,
