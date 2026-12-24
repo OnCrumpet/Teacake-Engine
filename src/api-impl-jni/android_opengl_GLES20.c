@@ -23,7 +23,7 @@ JNIEXPORT jint JNICALL Java_android_opengl_GLES20_glGetError(JNIEnv *env, jclass
 JNIEXPORT void JNICALL Java_android_opengl_GLES20_glGetIntegerv__I_3II(JNIEnv *env, jclass, jint pname, jintArray params_ref, jint offset)
 {
 	jint *params = (*env)->GetIntArrayElements(env, params_ref, NULL);
-	glGetIntegerv((GLenum)pname, params + offset);
+	bionic_glGetIntegerv((GLenum)pname, params + offset);
 	(*env)->ReleaseIntArrayElements(env, params_ref, params, 0);
 }
 
@@ -439,7 +439,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES20_glGetIntegerv__ILjava_nio_IntB
 	jarray array_ref;
 	jbyte *array;
 	GLvoid *params = get_nio_buffer(env, params_buf, &array_ref, &array);
-	glGetIntegerv((GLenum)pname, (GLint *)params);
+	bionic_glGetIntegerv((GLenum)pname, (GLint *)params);
 	release_nio_buffer(env, array_ref, array);
 }
 

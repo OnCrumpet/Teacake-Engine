@@ -79,6 +79,11 @@ EGLBoolean bionic_eglChooseConfig(EGLDisplay display, EGLint *attrib_list, EGLCo
 EGLBoolean bionic_eglGetConfigAttrib(EGLDisplay display, EGLConfig config, EGLint attribute, EGLint *value);
 EGLSurface bionic_eglCreatePbufferSurface(EGLDisplay display, EGLConfig config, EGLint const *attrib_list);
 void bionic_glBindFramebuffer(GLenum target, GLuint framebuffer);
+void bionic_glGetIntegerv(GLenum pname, GLint *data);
+void bionic_glDrawBuffers(GLsizei n, const GLenum *buffers);
+void bionic_glReadBuffer(GLenum source);
+void bionic_glInvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *attachments);
+void bionic_glInvalidateSubFramebuffer(GLenum target, GLsizei n, const GLenum *attachments, GLint x, GLint y, GLsizei width, GLsizei height);
 void ANativeWindow_acquire(struct ANativeWindow *native_window);
 void ANativeWindow_release(struct ANativeWindow *native_window);
 int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window);

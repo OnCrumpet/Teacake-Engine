@@ -187,6 +187,8 @@ void bionic_glGetPointervKHR(GLenum pname, void **params)
 		func(pname, params);
 }
 
+static void *framebuffer_function(const char *name);
+
 void (*bionic_eglGetProcAddress(char const *procname))(void)
 {
 	if (__unlikely__(!strcmp(procname, "eglPresentationTimeANDROID")))
@@ -202,10 +204,11 @@ void (*bionic_eglGetProcAddress(char const *procname))(void)
 			return (void (*)(void))bionic_eglSetDamageRegionKHR;
 		if (!strcmp(procname, "eglSwapBuffersWithDamageKHR") || !strcmp(procname, "eglSwapBuffersWithDamageEXT"))
 			return (void (*)(void))bionic_eglSwapBuffersWithDamage;
-		/* EGL_KHR_get_all_proc_addresses: the same function as the exported one, which binds the back buffer of
-		 * an ANativeWindow surface for framebuffer 0 (Flutter's Impeller loads all GL functions this way) */
-		if (!strcmp(procname, "glBindFramebuffer"))
-			return (void (*)(void))bionic_glBindFramebuffer;
+		/* EGL_KHR_get_all_proc_addresses: the same functions as the exported ones, which know the back buffer of
+		 * an ANativeWindow surface as framebuffer 0 (Flutter's Impeller loads all GL functions this way) */
+		void *function = framebuffer_function(procname);
+		if (function)
+			return (void (*)(void))function;
 	}
 
 	return eglGetProcAddress(procname);
@@ -1099,4 +1102,134 @@ void bionic_glBindFramebuffer(GLenum target, GLuint framebuffer)
 		return glBindFramebuffer(target, framebuffer);
 	ATLSurface *atl_surface = table_lookup(&draw_surface_hashtable, eglGetCurrentContext());
 	return glBindFramebuffer(target, atl_surface && atl_surface->back_buffer ? atl_surface->back_buffer->gl_framebuffer : 0);
+}
+
+/* The framebuffer 0 of the app is the back buffer's framebuffer object (bionic_glBindFramebuffer()). The app must
+ * not get to know that one's name: SuperTuxKart asks for the bound one at its start and binds it for each frame, but
+ * the buffers change with each eglSwapBuffers(). It also may name parts of framebuffer 0 (GL_BACK, GL_COLOR), which
+ * GL refuses for an object. */
+#ifndef GL_DRAW_FRAMEBUFFER
+	#define GL_READ_FRAMEBUFFER 0x8CA8
+	#define GL_DRAW_FRAMEBUFFER 0x8CA9
+#endif
+#define DRAW_FRAMEBUFFER_BINDING 0x8CA6 /* also GL_FRAMEBUFFER_BINDING */
+#define READ_FRAMEBUFFER_BINDING 0x8CAA
+
+/* the name of the object that stands for framebuffer 0 in the current context, 0 without one */
+static GLuint default_framebuffer(void)
+{
+	if (getenv("ATL_DIRECT_EGL"))
+		return 0;
+	ATLSurface *atl_surface = table_lookup(&draw_surface_hashtable, eglGetCurrentContext());
+	return atl_surface && atl_surface->back_buffer ? atl_surface->back_buffer->gl_framebuffer : 0;
+}
+
+void bionic_glGetIntegerv(GLenum pname, GLint *data)
+{
+	glGetIntegerv(pname, data);
+	if ((pname == DRAW_FRAMEBUFFER_BINDING || pname == READ_FRAMEBUFFER_BINDING) && *data && *data == default_framebuffer())
+		*data = 0;
+}
+
+static bool default_framebuffer_bound(GLenum target)
+{
+	GLint bound = 0;
+	glGetIntegerv(target == GL_READ_FRAMEBUFFER ? READ_FRAMEBUFFER_BINDING : DRAW_FRAMEBUFFER_BINDING, &bound);
+	return bound && bound == default_framebuffer();
+}
+
+static GLenum attachment_of(GLenum part)
+{
+	switch (part) {
+		case GL_BACK:
+		case GL_COLOR:
+			return GL_COLOR_ATTACHMENT0;
+		case GL_DEPTH:
+			return GL_DEPTH_ATTACHMENT;
+		case GL_STENCIL:
+			return GL_STENCIL_ATTACHMENT;
+		default:
+			return part;
+	}
+}
+
+#define MAX_PARTS 8
+#define PARTS(target, count, parts) \
+	GLenum changed[MAX_PARTS]; \
+	if (count > 0 && count <= MAX_PARTS && default_framebuffer_bound(target)) { \
+		for (int i = 0; i < count; i++) \
+			changed[i] = attachment_of(parts[i]); \
+		parts = changed; \
+	}
+#define REAL(name) \
+	static __typeof__(&bionic_##name) real; \
+	if (!real) \
+		real = (__typeof__(&bionic_##name))eglGetProcAddress(#name);
+
+void bionic_glDrawBuffers(GLsizei n, const GLenum *buffers)
+{
+	REAL(glDrawBuffers)
+	PARTS(GL_DRAW_FRAMEBUFFER, n, buffers)
+	real(n, buffers);
+}
+
+void bionic_glDrawBuffersEXT(GLsizei n, const GLenum *buffers)
+{
+	REAL(glDrawBuffersEXT)
+	PARTS(GL_DRAW_FRAMEBUFFER, n, buffers)
+	real(n, buffers);
+}
+
+void bionic_glReadBuffer(GLenum source)
+{
+	REAL(glReadBuffer)
+	real(source == GL_BACK && default_framebuffer_bound(GL_READ_FRAMEBUFFER) ? GL_COLOR_ATTACHMENT0 : source);
+}
+
+void bionic_glInvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *attachments)
+{
+	REAL(glInvalidateFramebuffer)
+	PARTS(target, n, attachments)
+	real(target, n, attachments);
+}
+
+void bionic_glInvalidateSubFramebuffer(GLenum target, GLsizei n, const GLenum *attachments, GLint x, GLint y, GLsizei width, GLsizei height)
+{
+	REAL(glInvalidateSubFramebuffer)
+	PARTS(target, n, attachments)
+	real(target, n, attachments, x, y, width, height);
+}
+
+void bionic_glDiscardFramebufferEXT(GLenum target, GLsizei n, const GLenum *attachments)
+{
+	REAL(glDiscardFramebufferEXT)
+	PARTS(target, n, attachments)
+	real(target, n, attachments);
+}
+
+void bionic_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment, GLenum pname, GLint *params)
+{
+	glGetFramebufferAttachmentParameteriv(target, default_framebuffer_bound(target) ? attachment_of(attachment) : attachment, pname, params);
+}
+
+static void *framebuffer_function(const char *name)
+{
+	static const struct {
+		const char *name;
+		void *function;
+	} functions[] = {
+		{"glBindFramebuffer", bionic_glBindFramebuffer},
+		{"glGetIntegerv", bionic_glGetIntegerv},
+		{"glDrawBuffers", bionic_glDrawBuffers},
+		{"glDrawBuffersEXT", bionic_glDrawBuffersEXT},
+		{"glReadBuffer", bionic_glReadBuffer},
+		{"glInvalidateFramebuffer", bionic_glInvalidateFramebuffer},
+		{"glInvalidateSubFramebuffer", bionic_glInvalidateSubFramebuffer},
+		{"glDiscardFramebufferEXT", bionic_glDiscardFramebufferEXT},
+		{"glGetFramebufferAttachmentParameteriv", bionic_glGetFramebufferAttachmentParameteriv},
+	};
+	for (int i = 0; i < G_N_ELEMENTS(functions); i++)
+		if (!strcmp(name, functions[i].name) && eglGetProcAddress(name))
+			return functions[i].function;
+	return NULL;
 }

@@ -5,13 +5,14 @@
 #include "defines.h"
 #include "util.h"
 #include "android_opengl_GLES3.h"
+#include "../libandroid/native_window.h"
 
 #include "generated_headers/android_opengl_GLES30.h"
 
 /* void glReadBuffer ( GLenum mode ) */
 JNIEXPORT void JNICALL Java_android_opengl_GLES30_glReadBuffer__I(JNIEnv *env, jclass clazz, jint mode)
 {
-	glReadBuffer((GLenum)mode);
+	bionic_glReadBuffer((GLenum)mode);
 }
 
 /* void glDrawRangeElements ( GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const GLvoid *indices ) */
@@ -301,7 +302,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glDrawBuffers__I_3II(JNIEnv *e
 		goto exit;
 	}
 	bufs = (*env)->GetIntArrayElements(env, bufs_ref, NULL);
-	glDrawBuffers((GLsizei)n, (const GLenum *)(bufs + offset));
+	bionic_glDrawBuffers((GLsizei)n, (const GLenum *)(bufs + offset));
 exit:
 	if (bufs)
 		(*env)->ReleaseIntArrayElements(env, bufs_ref, bufs, JNI_ABORT);
@@ -314,7 +315,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glDrawBuffers__ILjava_nio_IntB
 	jbyte *bufs_elems = NULL;
 	void *bufs = NULL;
 	bufs = get_nio_buffer(env, bufs_ref, &bufs_array, &bufs_elems);
-	glDrawBuffers((GLsizei)n, (const GLenum *)bufs);
+	bionic_glDrawBuffers((GLsizei)n, (const GLenum *)bufs);
 	release_nio_buffer(env, bufs_array, bufs_elems);
 }
 
@@ -2182,7 +2183,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glInvalidateFramebuffer__II_3I
 		goto exit;
 	}
 	attachments = (*env)->GetIntArrayElements(env, attachments_ref, NULL);
-	glInvalidateFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)(attachments + offset));
+	bionic_glInvalidateFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)(attachments + offset));
 exit:
 	if (attachments)
 		(*env)->ReleaseIntArrayElements(env, attachments_ref, attachments, JNI_ABORT);
@@ -2195,7 +2196,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glInvalidateFramebuffer__IILja
 	jbyte *attachments_elems = NULL;
 	void *attachments = NULL;
 	attachments = get_nio_buffer(env, attachments_ref, &attachments_array, &attachments_elems);
-	glInvalidateFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)attachments);
+	bionic_glInvalidateFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)attachments);
 	release_nio_buffer(env, attachments_array, attachments_elems);
 }
 
@@ -2216,7 +2217,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glInvalidateSubFramebuffer__II
 		goto exit;
 	}
 	attachments = (*env)->GetIntArrayElements(env, attachments_ref, NULL);
-	glInvalidateSubFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)(attachments + offset), (GLint)x, (GLint)y, (GLsizei)width, (GLsizei)height);
+	bionic_glInvalidateSubFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)(attachments + offset), (GLint)x, (GLint)y, (GLsizei)width, (GLsizei)height);
 exit:
 	if (attachments)
 		(*env)->ReleaseIntArrayElements(env, attachments_ref, attachments, JNI_ABORT);
@@ -2229,7 +2230,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES30_glInvalidateSubFramebuffer__II
 	jbyte *attachments_elems = NULL;
 	void *attachments = NULL;
 	attachments = get_nio_buffer(env, attachments_ref, &attachments_array, &attachments_elems);
-	glInvalidateSubFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)attachments, (GLint)x, (GLint)y, (GLsizei)width, (GLsizei)height);
+	bionic_glInvalidateSubFramebuffer((GLenum)target, (GLsizei)numAttachments, (const GLenum *)attachments, (GLint)x, (GLint)y, (GLsizei)width, (GLsizei)height);
 	release_nio_buffer(env, attachments_array, attachments_elems);
 }
 
