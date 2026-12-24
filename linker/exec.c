@@ -69,7 +69,7 @@ int bionic_execve(const char *file, char *const argv[], char *const envp[])
 		argv++;
 		file = argv[0];
 	}
-	if (!strncmp(file, SYSTEM_BIN, sizeof(SYSTEM_BIN) - 1) && access(file, F_OK) != 0) {
+	if (!strncmp(file, SYSTEM_BIN, sizeof(SYSTEM_BIN) - 1) && access(file, F_OK) != 0) { /* without /system/bin */
 		const char *name = file + sizeof(SYSTEM_BIN) - 1;
 		char *path = alloca(sizeof("/usr/bin/") + strlen(name));
 		strcpy(path, "/usr/bin/");
@@ -92,14 +92,14 @@ int bionic_execve(const char *file, char *const argv[], char *const envp[])
 		new_argv[i + 2] = argv[i];
 	if (!argc)
 		new_argv[3] = NULL;
-	/* the app's LD_LIBRARY_PATH has libraries for Android, which are not for bionic_exec itself */
+	/* the app's LD_LIBRARY_PATH and LD_PRELOAD have libraries for Android, which are not for bionic_exec itself */
 	int n = 0;
 	bool data_dirs = false;
 	for (int i = 0; i < envc; i++) {
-		if (!strncmp(envp[i], "BIONIC_LD_LIBRARY_PATH=", 23))
+		if (!strncmp(envp[i], "BIONIC_LD_", 10))
 			continue;
 		data_dirs |= !strncmp(envp[i], "XDG_DATA_DIRS=", 14);
-		if (!strncmp(envp[i], "LD_LIBRARY_PATH=", 16)) {
+		if (!strncmp(envp[i], "LD_LIBRARY_PATH=", 16) || !strncmp(envp[i], "LD_PRELOAD=", 11)) {
 			new_envp[n] = alloca(strlen(envp[i]) + sizeof("BIONIC_"));
 			strcpy(new_envp[n], "BIONIC_");
 			strcat(new_envp[n++], envp[i]);

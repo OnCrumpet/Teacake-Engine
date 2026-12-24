@@ -60,6 +60,11 @@ int main(int argc, char **argv)
 		setenv("LD_LIBRARY_PATH", library_path, 1);
 		unsetenv("BIONIC_LD_LIBRARY_PATH");
 	}
+	const char *preload = getenv("BIONIC_LD_PRELOAD");
+	if (preload) {
+		setenv("LD_PRELOAD", preload, 1);
+		unsetenv("BIONIC_LD_PRELOAD");
+	}
 	/* AOSP finds the libraries next to it with an rpath of $ORIGIN or LD_LIBRARY_PATH; here also without */
 	char *path = realpath(file, NULL);
 	char *folder = dirname(strdup(path));

@@ -165,6 +165,22 @@ stdcpp_bio = shared_library('stdc++_bio',
 	]
 )
 
+# the interpreter of programs for Android, see main_executable/linker64.c (64-bit processors)
+if host_machine.cpu_family() in ['x86_64', 'aarch64']
+	executable('linker64',
+		sources: 'main_executable/linker64.c',
+		c_args: [
+			'-ffreestanding', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-U_FORTIFY_SOURCE',
+			'-DBIONIC_EXEC="@0@"'.format(get_option('prefix') / get_option('bindir') / 'bionic_exec'),
+			'-DBIONIC_DATA_DIR="@0@"'.format(get_option('prefix') / get_option('datadir')),
+		],
+		link_args: ['-nostdlib', '-static-pie'],
+		pie: true,
+		install: true,
+		install_dir: get_option('libexecdir') / 'bionic'
+	)
+endif
+
 executable('bionic_exec',
 	sources: [
 		'main_executable/bionic_compat.c',
