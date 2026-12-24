@@ -193,8 +193,25 @@ public class EditText extends TextView {
 	@Override
 	public void setFilters(InputFilter[] filters) {
 		super.setFilters(filters);
-		gtk(() -> native_setFiltered(widget, filters.length > 0));
+		updateFiltered();
 	}
+
+	@Override
+	void setKeyFilter(InputFilter filter) {
+		super.setKeyFilter(filter);
+		updateFiltered();
+	}
+
+	private void updateFiltered() {
+		final boolean filtered = getFilters().length > 0 || getKeyFilter() != null;
+		gtk(() -> native_setFiltered(widget, filtered));
+	}
+
+	@Override
+	void onEditableChanged(boolean editable) {
+		gtk(() -> native_setEditable(widget, editable));
+	}
+	private native void native_setEditable(long widget, boolean editable);
 	private native void native_setFiltered(long widget, boolean filtered);
 
 	/* called from native code before source is inserted at position (in characters): the filtered
@@ -208,6 +225,13 @@ public class EditText extends TextView {
 		boolean filtered = false;
 		for (InputFilter filter : getFilters()) {
 			CharSequence out = filter.filter(result, 0, result.length(), dest, offset, offset);
+			if (out != null) {
+				result = out;
+				filtered = true;
+			}
+		}
+		if (getKeyFilter() != null && settingText == null) { // it stops keys, not what the app sets
+			CharSequence out = getKeyFilter().filter(result, 0, result.length(), dest, offset, offset);
 			if (out != null) {
 				result = out;
 				filtered = true;

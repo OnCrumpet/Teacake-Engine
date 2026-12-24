@@ -188,6 +188,11 @@ JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setFiltered(JNIEnv *
 		g_signal_handlers_disconnect_by_func(editable, insert_text_cb, NULL);
 }
 
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setEditable(JNIEnv *env, jobject this, jlong widget_ptr, jboolean editable)
+{
+	gtk_editable_set_editable(GTK_EDITABLE(_PTR(widget_ptr)), editable);
+}
+
 /* GtkText takes Enter as its activate signal (unless the input method took it). On AOSP a hardware Enter goes down
  * and up through View.dispatchKeyEvent() of the focused EditText: the OnKeyListener, then TextView.onKeyDown() and
  * onKeyUp(), which run the editor action (EditText.sendEnterKey()) */

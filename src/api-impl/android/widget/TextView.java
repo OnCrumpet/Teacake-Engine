@@ -31,6 +31,8 @@ import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.method.DialerKeyListener;
+import android.text.method.DigitsKeyListener;
 import android.text.method.KeyListener;
 import android.text.method.LinkMovementMethod;
 import android.text.method.MovementMethod;
@@ -163,10 +165,17 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			/* AOSP: an input type makes the Editor (here mInputType) and overrides the deprecated singleLine; without
 			 * one an editable view (EditText) gets TYPE_CLASS_TEXT. The IME options go with the Editor's
 			 * InputContentType (getImeOptions(), the action of Enter). ATL leaves out the key listeners of
-			 * inputMethod, digits, phoneNumber, numeric, autoText and capitalize. */
+			 * inputMethod, phoneNumber, numeric, autoText and capitalize. */
 			int inputType = a.getInt(com.android.internal.R.styleable.TextView_inputType, EditorInfo.TYPE_NULL);
-			if (inputType != EditorInfo.TYPE_NULL) {
+			CharSequence digits = a.getText(com.android.internal.R.styleable.TextView_digits);
+			if (digits != null) {
+				KeyListener listener = DigitsKeyListener.getInstance(digits.toString());
+				setKeyListener(listener);
+				setRawInputType(inputType != EditorInfo.TYPE_NULL ? inputType : EditorInfo.TYPE_CLASS_TEXT);
+				singleLine |= inputType != EditorInfo.TYPE_NULL && !isMultilineInputType(inputType);
+			} else if (inputType != EditorInfo.TYPE_NULL) {
 				setRawInputType(inputType);
+				setKeyFilter(keyFilterFor(inputType));
 				singleLine = !isMultilineInputType(inputType);
 			} else if (a.getBoolean(com.android.internal.R.styleable.TextView_editable, getDefaultEditable())) {
 				setRawInputType(EditorInfo.TYPE_CLASS_TEXT);
@@ -287,6 +296,14 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			// AOSP attribute loop: TextView_textIsSelectable -> setTextIsSelectable()
 			if (a.getBoolean(com.android.internal.R.styleable.TextView_textIsSelectable, false))
 				setTextIsSelectable(true);
+			setEnabled(a.getBoolean(com.android.internal.R.styleable.TextView_enabled, isEnabled()));
+			setCursorVisible(a.getBoolean(com.android.internal.R.styleable.TextView_cursorVisible, true));
+			setTextScaleX(a.getFloat(com.android.internal.R.styleable.TextView_textScaleX, 1.0f));
+			setMarqueeRepeatLimit(a.getInt(com.android.internal.R.styleable.TextView_marqueeRepeatLimit, mMarqueeRepeatLimit));
+			if (a.hasValue(com.android.internal.R.styleable.TextView_privateImeOptions))
+				setPrivateImeOptions(a.getString(com.android.internal.R.styleable.TextView_privateImeOptions));
+			if (a.getBoolean(com.android.internal.R.styleable.TextView_scrollHorizontally, false))
+				setHorizontallyScrolling(true);
 		} catch (java.lang.Exception e) {
 			System.out.println("exception while inflating TextView:");
 			e.printStackTrace();
@@ -901,8 +918,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	/* AOSP keeps the input type in Editor.mInputType, which only exists once an input type is set (mEditor != null). ATL has no
-	 * Editor: the type is kept here, 0 (TYPE_NULL) stands for "no Editor". The key listener, IME hints and password handling
-	 * of TextView.setInputType(type, direct) are not reproduced. */
+	 * Editor: the type is kept here, 0 (TYPE_NULL) stands for "no Editor". */
 	private int mInputType;
 
 	/* AOSP TextView.setInputType(): a password type shows the text through the password transformation, and the
@@ -911,6 +927,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		final boolean wasPassword = isPasswordInputType(getInputType());
 		final boolean wasVisiblePassword = isVisiblePasswordInputType(getInputType());
 		setRawInputType(type);
+		setKeyFilter(keyFilterFor(type));
 		final boolean isPassword = isPasswordInputType(type);
 		boolean forceUpdate = false;
 		if (isPassword) {
@@ -3652,8 +3669,42 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	private KeyListener mKeyListener;
 
+	/* AOSP TextView.setKeyListener(): without a key listener the text cannot be edited, else it decides the input type
+	 * and, as a filter, which characters can be typed */
 	public void setKeyListener(KeyListener input) {
 		mKeyListener = input;
+		if (input != null)
+			setRawInputType(input.getInputType());
+		setKeyFilter(input instanceof InputFilter ? (InputFilter)input : null);
+		onEditableChanged(input != null);
+	}
+
+	/* what the key listener of the input type lets through: AOSP's setInputType(type, direct) makes one, ATL's only
+	 * filters */
+	private InputFilter mKeyFilter;
+
+	void setKeyFilter(InputFilter filter) {
+		mKeyFilter = filter;
+	}
+
+	InputFilter getKeyFilter() {
+		return mKeyFilter;
+	}
+
+	void onEditableChanged(boolean editable) {}
+
+	/* AOSP setInputType(type, direct): numbers and phone numbers take only their own characters. A desktop's keyboard
+	 * has the others too, and apps parse such a field without checking it. */
+	private static InputFilter keyFilterFor(int type) {
+		switch (type & EditorInfo.TYPE_MASK_CLASS) {
+			case EditorInfo.TYPE_CLASS_NUMBER:
+				return DigitsKeyListener.getInstance((Locale)null, (type & EditorInfo.TYPE_NUMBER_FLAG_SIGNED) != 0,
+				                                     (type & EditorInfo.TYPE_NUMBER_FLAG_DECIMAL) != 0);
+			case EditorInfo.TYPE_CLASS_PHONE:
+				return DialerKeyListener.getInstance();
+			default:
+				return null;
+		}
 	}
 
 	public KeyListener getKeyListener() {
