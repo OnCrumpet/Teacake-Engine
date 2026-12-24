@@ -853,13 +853,17 @@ public class Environment {
 		return Environment.MEDIA_UNKNOWN;
 	}
 
-	/*
-	 * Some applications (i.e. file managers) want to be sure they have a
-	 * permission to access external storage. ATL doesn't really restrict
-	 * file access of the apps at this time so we always report true here.
-	 */
-	public static boolean isExternalStorageManager() { return true; }
-	public static boolean isExternalStorageManager(File path) { return true; }
+	/* As on Android, only an app whose manifest names the permission can be one (a file manager); it has it without
+	 * the settings page. The others then ask for the folders they need (ACTION_OPEN_DOCUMENT_TREE). */
+	public static boolean isExternalStorageManager() {
+		final String permission = android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
+		return android.atl.ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permission)
+		    && !android.content.pm.PackageManager.deniedByUser(permission);
+	}
+
+	public static boolean isExternalStorageManager(File path) {
+		return isExternalStorageManager();
+	}
 
 	public static boolean isExternalStorageEmulated(File path) { return false; }
 }

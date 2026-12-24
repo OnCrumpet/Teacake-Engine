@@ -630,8 +630,12 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 
 			@Override
 			public void onAnimationEnd(Animation animation) {
-				if (!shown && !showPending)
-					closeWindow();
+				/* called while the window draws: removing it now would end the drawing of the app's window, and a
+				 * dialog shown above this one would stay invisible */
+				new Handler(Looper.getMainLooper()).post(() -> {
+					if (!shown && !showPending)
+						closeWindow();
+				});
 			}
 		});
 		decor.startAnimation(animation);

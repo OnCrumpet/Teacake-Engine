@@ -1,5 +1,6 @@
 package android.app;
 
+import android.atl.ATLExternalStorageProvider;
 import android.atl.ATLRawDocumentsProvider;
 import android.content.ClipData;
 import android.content.Intent;
@@ -85,6 +86,22 @@ class DocumentsPicker {
 		return file.isDirectory() ? file.getPath() : file.getParent();
 	}
 
+	/* OPEN_DOCUMENT_TREE that starts in a folder of the app's shared storage: since Android 11 an app that knows the
+	 * path of a folder has to have the user confirm it there. In ATL that storage is the app's own, and the desktop's
+	 * dialog shows other folders, so the app gets its folder; null for all other requests */
+	static Intent ownFolder(Intent request) {
+		if (!Intent.ACTION_OPEN_DOCUMENT_TREE.equals(request.getAction()))
+			return null;
+		File folder = ATLExternalStorageProvider.folderOf((Uri)request.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI));
+		if (folder == null)
+			return null;
+		try {
+			return result(request, new Uri[] {ATLExternalStorageProvider.treeUri(folder)});
+		} catch (FileNotFoundException e) {
+			return null;
+		}
+	}
+
 	/* the document of a file the dialog chose; for CREATE_DOCUMENT a new file is created like the provider's
 	 * createDocument() (an existing one the user chose to replace stays as it is, ActionHandler.saveDocument()) */
 	private static Uri documentFor(Intent request, File file) throws IOException {
@@ -107,7 +124,10 @@ class DocumentsPicker {
 				return null;
 			}
 		}
+		return result(request, uris);
+	}
 
+	private static Intent result(Intent request, Uri[] uris) {
 		final Intent intent = new Intent();
 		if (uris.length == 1) {
 			intent.setData(uris[0]);

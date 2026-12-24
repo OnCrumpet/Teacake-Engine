@@ -780,6 +780,9 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		} else if (MediaStore.ACTION_PICK_IMAGES.equals(intent.getAction())
 		           || (Intent.ACTION_GET_CONTENT.equals(intent.getAction()) && PhotoPicker.handlesGetContent(intent))) {
 			startPhotoPicker(intent, requestCode);
+		} else if (DocumentsPicker.ownFolder(intent) != null) {
+			Intent data = DocumentsPicker.ownFolder(intent);
+			new android.os.Handler().post(() -> dispatchActivityResult(null, requestCode, RESULT_OK, data, "fileChooserResult"));
 		} else if (DocumentsPicker.ACTIONS.contains(intent.getAction())) {
 			/* on Android, DocumentsUI answers them; ATL shows the file dialog */
 			fileChooserRequests.put(requestCode, intent);

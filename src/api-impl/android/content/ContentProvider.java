@@ -3,6 +3,7 @@ package android.content;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
 import android.atl.ATLMediaContentProvider;
+import android.atl.ATLExternalStorageProvider;
 import android.atl.ATLRawDocumentsProvider;
 import android.atl.ATLProcess;
 import android.atl.ATLProvider;
@@ -54,6 +55,7 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 	static void createContentProviders() {
 		atl_providers.put("media", new ATLProvider(new ATLMediaContentProvider()));
 		atl_providers.put(ATLRawDocumentsProvider.AUTHORITY, new ATLProvider(ATLRawDocumentsProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
+		atl_providers.put(ATLExternalStorageProvider.AUTHORITY, new ATLProvider(ATLExternalStorageProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
 		/* the SMS/MMS providers of AOSP's com.android.providers.telephony, created with the other built-in ones (ATLProvider
 		 * does not create a given instance lazily); their onCreate() only creates the database helper, the database
 		 * file is opened on first use */

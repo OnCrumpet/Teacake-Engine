@@ -444,6 +444,7 @@ srcs = [
 	'android/atl/ATLProcess.java',
 	'android/atl/ScreenLock.java',
 	'android/atl/ATLProvider.java',
+	'android/atl/ATLExternalStorageProvider.java',
 	'android/atl/ATLRawDocumentsProvider.java',
 	'android/atl/ATLSecrets.java',
 	'android/atl/MicrophonePermission.java',
