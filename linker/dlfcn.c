@@ -70,7 +70,7 @@ static void set_dlerror(int err)
 	dl_err_str = (const char *)&dl_err_buf[0];
 }
 
-void *bionic_dlopen(const char *filename, int flag)
+static void *do_dlopen(const char *filename, int flag)
 {
 //	verbose("%s (%d)", filename, flag);
 	soinfo *ret;
@@ -89,6 +89,31 @@ void *bionic_dlopen(const char *filename, int flag)
 	pthread_mutex_unlock(&apkenv_dl_lock);
 	return ret;
 }
+
+#ifdef __aarch64__
+/* The code of this function is read by apps: linkernsbypass, part of adrenotools in Dolphin and most other emulators,
+ * takes the target of the first bl instruction of dlopen() for __loader_dlopen() and calls it. So it has to be what
+ * bionic's libdl has: __loader_dlopen(filename, flags, the caller's address) and nothing else. */
+__asm__(
+	".text\n"
+	".balign 16\n"
+	".globl bionic_dlopen\n"
+	".type bionic_dlopen, %function\n"
+	"bionic_dlopen:\n"
+	"	hint #34\n" /* bti c */
+	"	stp x29, x30, [sp, #-16]!\n"
+	"	mov x29, sp\n"
+	"	mov x2, x30\n"
+	"	bl bionic___loader_dlopen\n"
+	"	ldp x29, x30, [sp], #16\n"
+	"	ret\n"
+	".size bionic_dlopen, .-bionic_dlopen\n");
+#else
+void *bionic_dlopen(const char *filename, int flag)
+{
+	return do_dlopen(filename, flag);
+}
+#endif
 
 struct android_dlextinfo {
 	uint64_t flags;
@@ -386,7 +411,7 @@ int bionic_dlclose(void *handle)
  * (Facebook's libraries: dlsym(libdl.so, "__loader_dlopen")). There are no linker namespaces here. */
 void *bionic___loader_dlopen(const char *filename, int flags, const void *caller_addr)
 {
-	return bionic_dlopen(filename, flags);
+	return do_dlopen(filename, flags);
 }
 
 void *bionic___loader_android_dlopen_ext(const char *filename, int flags, const struct android_dlextinfo *extinfo,
