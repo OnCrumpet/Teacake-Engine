@@ -84,6 +84,10 @@ public class CairoCanvas extends GskCanvas {
 	@Override protected native void native_drawPath(long canvas, long path, int fill_rule, boolean inverse, long paint);
 	@Override protected native void native_fillBitmapShader(long canvas, long surface, float left, float top, float right, float bottom, int tile_x, int tile_y, long paint);
 	@Override protected native void native_drawLinearGradient(long canvas, float left, float top, float right, float bottom, float x0, float y0, float x1, float y1, int[] colors, float[] positions, int tile_mode, long paint);
+	@Override protected native void native_drawRadialGradient(long canvas, float left, float top, float right, float bottom, float start_x, float start_y, float start_radius, float end_x, float end_y, float end_radius, int[] colors, float[] positions, int tile_mode, long paint);
+	@Override protected native void native_drawSweepGradient(long canvas, float left, float top, float right, float bottom, float cx, float cy, int[] colors, float[] positions, long paint);
+	@Override protected native void native_pushMask(long canvas, boolean inverted);
+	@Override protected native void native_pushBlur(long canvas, float sigma);
 	@Override protected native void native_translate(long canvas, float dx, float dy);
 	@Override protected native void native_rotate(long canvas, float degrees);
 	@Override protected native void native_save(long canvas);

@@ -16,7 +16,7 @@
 extern GThread *main_thread_id;
 
 /* what GskCanvas pushed and pops (native_pop()): clips end with the cairo_restore() of their save level */
-enum push_kind { PUSH_CLIP, PUSH_OPACITY, PUSH_COLOR_FILTER, PUSH_ISOLATION, PUSH_COMPOSITE_MASK, PUSH_COMPOSITE_CHILD };
+enum push_kind { PUSH_CLIP, PUSH_OPACITY, PUSH_COLOR_FILTER, PUSH_ISOLATION, PUSH_COMPOSITE_MASK, PUSH_COMPOSITE_CHILD, PUSH_MASK, PUSH_MASKED, PUSH_INVERTED_MASK, PUSH_INVERTED_MASKED, PUSH_BLUR };
 
 /* a color filter: the matrix works on colors that are not premultiplied, like Skia's and GSK's */
 struct color_filter {
@@ -660,33 +660,88 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1fillBitmapShader(JNI
 	cairo_surface_destroy(image);
 }
 
-JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawLinearGradient(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+static void add_color_stops(JNIEnv *env, cairo_pattern_t *pattern, jintArray colors_arr, jfloatArray positions_arr)
 {
-	struct canvas *c = _PTR(canvas_ptr);
-	cairo_t *cr = c->cr;
-	struct AndroidPaint *paint = _PTR(paint_ptr);
 	jsize n_stops = (*env)->GetArrayLength(env, colors_arr);
 	jint *colors = (*env)->GetIntArrayElements(env, colors_arr, NULL);
 	jfloat *positions = positions_arr ? (*env)->GetFloatArrayElements(env, positions_arr, NULL) : NULL;
-	cairo_pattern_t *pattern;
-	if (x0 == x1 && y0 == y1) { /* degenerate gradient: the last color, like Skia does for CLAMP */
-		uint32_t last = colors[n_stops - 1];
-		pattern = cairo_pattern_create_rgba(((last >> 16) & 0xff) / 255., ((last >> 8) & 0xff) / 255., (last & 0xff) / 255., (last >> 24) / 255.);
-	} else {
-		pattern = cairo_pattern_create_linear(x0, y0, x1, y1);
-		float previous = 0;
-		for (int i = 0; i < n_stops; i++) {
-			float offset = positions ? positions[i] : i / (float)(n_stops - 1);
-			offset = CLAMP(offset, previous, 1.f); /* increasing offsets in [0, 1] */
-			previous = offset;
-			uint32_t color = colors[i];
-			cairo_pattern_add_color_stop_rgba(pattern, offset, ((color >> 16) & 0xff) / 255., ((color >> 8) & 0xff) / 255., (color & 0xff) / 255., (color >> 24) / 255.);
-		}
-		cairo_pattern_set_extend(pattern, extend_of(tile_mode));
+	float previous = 0;
+	for (int i = 0; i < n_stops; i++) {
+		float offset = positions ? positions[i] : i / (float)(n_stops - 1);
+		offset = CLAMP(offset, previous, 1.f); /* increasing offsets in [0, 1] */
+		previous = offset;
+		uint32_t color = colors[i];
+		cairo_pattern_add_color_stop_rgba(pattern, offset, ((color >> 16) & 0xff) / 255., ((color >> 8) & 0xff) / 255., (color & 0xff) / 255., (color >> 24) / 255.);
 	}
 	(*env)->ReleaseIntArrayElements(env, colors_arr, colors, JNI_ABORT);
 	if (positions)
 		(*env)->ReleaseFloatArrayElements(env, positions_arr, positions, JNI_ABORT);
+}
+
+cairo_pattern_t *android_radial_pattern(JNIEnv *env, float start_x, float start_y, float start_radius, float end_x, float end_y, float end_radius, jintArray colors_arr, jfloatArray positions_arr, int tile_mode)
+{
+	cairo_pattern_t *pattern = cairo_pattern_create_radial(start_x, start_y, start_radius, end_x, end_y, end_radius);
+	add_color_stops(env, pattern, colors_arr, positions_arr);
+	cairo_pattern_set_extend(pattern, extend_of(tile_mode));
+	return pattern;
+}
+
+/* a slice of the sweep from one angle to another, with their colors; radius: to beyond the area */
+static void add_slice(cairo_pattern_t *pattern, double cx, double cy, double radius, double from, double to, const double from_color[4], const double to_color[4])
+{
+	/* cairo's arc: the control points are 4/3 * tan(angle / 4) of the radius away */
+	double h = 4. / 3 * tan((to - from) / 4) * radius;
+	double x0 = cx + radius * cos(from), y0 = cy + radius * sin(from), x1 = cx + radius * cos(to), y1 = cy + radius * sin(to);
+	cairo_mesh_pattern_begin_patch(pattern);
+	cairo_mesh_pattern_move_to(pattern, cx, cy);
+	cairo_mesh_pattern_line_to(pattern, x0, y0);
+	cairo_mesh_pattern_curve_to(pattern, x0 - h * sin(from), y0 + h * cos(from), x1 + h * sin(to), y1 - h * cos(to), x1, y1);
+	cairo_mesh_pattern_line_to(pattern, cx, cy);
+	cairo_mesh_pattern_set_corner_color_rgba(pattern, 0, from_color[0], from_color[1], from_color[2], from_color[3]);
+	cairo_mesh_pattern_set_corner_color_rgba(pattern, 1, from_color[0], from_color[1], from_color[2], from_color[3]);
+	cairo_mesh_pattern_set_corner_color_rgba(pattern, 2, to_color[0], to_color[1], to_color[2], to_color[3]);
+	cairo_mesh_pattern_set_corner_color_rgba(pattern, 3, to_color[0], to_color[1], to_color[2], to_color[3]);
+	cairo_mesh_pattern_end_patch(pattern);
+}
+
+/* cairo has no conic gradient: a mesh of slices of at most 1/16 of the circle */
+static cairo_pattern_t *sweep_pattern(JNIEnv *env, float cx, float cy, double radius, jintArray colors_arr, jfloatArray positions_arr)
+{
+	cairo_pattern_t *pattern = cairo_pattern_create_mesh();
+	jsize n_stops = (*env)->GetArrayLength(env, colors_arr);
+	jint *colors = (*env)->GetIntArrayElements(env, colors_arr, NULL);
+	jfloat *positions = positions_arr ? (*env)->GetFloatArrayElements(env, positions_arr, NULL) : NULL;
+	double previous = 0, previous_color[4] = {0};
+	/* from 0 with the first color to the first stop, and after the last one with its color to 1 */
+	for (int i = 0; i <= n_stops; i++) {
+		uint32_t color = colors[MIN(i, n_stops - 1)];
+		double rgba[4] = {((color >> 16) & 0xff) / 255., ((color >> 8) & 0xff) / 255., (color & 0xff) / 255., (color >> 24) / 255.};
+		if (i == 0)
+			memcpy(previous_color, rgba, sizeof(rgba));
+		double offset = i == n_stops ? 1 : positions ? positions[i] : i / (double)(n_stops - 1);
+		offset = CLAMP(offset, previous, 1);
+		int slices = ceil((offset - previous) * 16);
+		double from_color[4];
+		memcpy(from_color, previous_color, sizeof(from_color));
+		for (int s = 0; s < slices; s++) {
+			double to_color[4], part = (s + 1.) / slices;
+			for (int k = 0; k < 4; k++)
+				to_color[k] = previous_color[k] + (rgba[k] - previous_color[k]) * part;
+			add_slice(pattern, cx, cy, radius, 2 * G_PI * (previous + (offset - previous) * s / slices), 2 * G_PI * (previous + (offset - previous) * part), from_color, to_color);
+			memcpy(from_color, to_color, sizeof(from_color));
+		}
+		previous = offset;
+		memcpy(previous_color, rgba, sizeof(rgba));
+	}
+	(*env)->ReleaseIntArrayElements(env, colors_arr, colors, JNI_ABORT);
+	if (positions)
+		(*env)->ReleaseFloatArrayElements(env, positions_arr, positions, JNI_ABORT);
+	return pattern;
+}
+
+static void fill_with_pattern(struct canvas *c, cairo_pattern_t *pattern, float left, float top, float right, float bottom, struct AndroidPaint *paint)
+{
+	cairo_t *cr = c->cr;
 	bool group = begin_draw(c, paint, false);
 	cairo_save(cr);
 	cairo_rectangle(cr, left, top, right - left, bottom - top);
@@ -697,6 +752,34 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawLinearGradient(J
 	cairo_restore(cr);
 	end_draw(c, paint, group, false);
 	cairo_pattern_destroy(pattern);
+}
+
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawLinearGradient(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+{
+	cairo_pattern_t *pattern;
+	if (x0 == x1 && y0 == y1) { /* degenerate gradient: the last color, like Skia does for CLAMP */
+		jint color;
+		(*env)->GetIntArrayRegion(env, colors_arr, (*env)->GetArrayLength(env, colors_arr) - 1, 1, &color);
+		uint32_t last = color;
+		pattern = cairo_pattern_create_rgba(((last >> 16) & 0xff) / 255., ((last >> 8) & 0xff) / 255., (last & 0xff) / 255., (last >> 24) / 255.);
+	} else {
+		pattern = cairo_pattern_create_linear(x0, y0, x1, y1);
+		add_color_stops(env, pattern, colors_arr, positions_arr);
+		cairo_pattern_set_extend(pattern, extend_of(tile_mode));
+	}
+	fill_with_pattern(_PTR(canvas_ptr), pattern, left, top, right, bottom, _PTR(paint_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawRadialGradient(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat start_x, jfloat start_y, jfloat start_radius, jfloat end_x, jfloat end_y, jfloat end_radius, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+{
+	cairo_pattern_t *pattern = android_radial_pattern(env, start_x, start_y, start_radius, end_x, end_y, end_radius, colors_arr, positions_arr, tile_mode);
+	fill_with_pattern(_PTR(canvas_ptr), pattern, left, top, right, bottom, _PTR(paint_ptr));
+}
+
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawSweepGradient(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat cx, jfloat cy, jintArray colors_arr, jfloatArray positions_arr, jlong paint_ptr)
+{
+	double radius = hypot(MAX(fabsf(left - cx), fabsf(right - cx)), MAX(fabsf(top - cy), fabsf(bottom - cy))) * 1.1 + 1;
+	fill_with_pattern(_PTR(canvas_ptr), sweep_pattern(env, cx, cy, radius, colors_arr, positions_arr), left, top, right, bottom, _PTR(paint_ptr));
 }
 
 /* ---- matrix, clip, save/restore, layers ---- */
@@ -819,6 +902,22 @@ JNIEXPORT jboolean JNICALL Java_android_atl_CairoCanvas_native_1pushComposite(JN
 	return JNI_TRUE;
 }
 
+/* GskCanvas.drawShaded(): the mask goes into one group, the drawing into the next */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushMask(JNIEnv *env, jobject this, jlong canvas_ptr, jboolean inverted)
+{
+	struct canvas *c = _PTR(canvas_ptr);
+	cairo_push_group(c->cr);
+	push(c, inverted ? PUSH_INVERTED_MASK : PUSH_MASK, 1, c->op);
+}
+
+/* the alpha of the drawing up to the pop, blurred */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushBlur(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat sigma)
+{
+	struct canvas *c = _PTR(canvas_ptr);
+	cairo_push_group(c->cr);
+	push(c, PUSH_BLUR, sigma, 0);
+}
+
 struct pixel {
 	float r, g, b, a;
 };
@@ -931,6 +1030,50 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pop(JNIEnv *env, job
 				p->kind = PUSH_COMPOSITE_CHILD;
 				cairo_push_group(cr);
 				continue;
+			case PUSH_MASK:
+			case PUSH_INVERTED_MASK:
+				p->mask = cairo_pop_group(cr);
+				p->kind = p->kind == PUSH_MASK ? PUSH_MASKED : PUSH_INVERTED_MASKED;
+				cairo_push_group(cr);
+				continue;
+			case PUSH_BLUR: {
+				cairo_pattern_t *content = cairo_pop_group(cr);
+				cairo_surface_t *surface;
+				if (cairo_pattern_get_surface(content, &surface) == CAIRO_STATUS_SUCCESS) {
+					cairo_matrix_t matrix;
+					cairo_get_matrix(cr, &matrix);
+					cairo_surface_t *blurred = blurred_alpha(surface, p->opacity * sqrt(fabs(matrix.xx * matrix.yy - matrix.xy * matrix.yx)));
+					if (blurred) {
+						cairo_save(cr);
+						cairo_identity_matrix(cr);
+						cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+						cairo_set_source_rgb(cr, 1, 1, 1);
+						cairo_mask_surface(cr, blurred, 0, 0);
+						cairo_restore(cr);
+						cairo_surface_destroy(blurred);
+					}
+				}
+				cairo_pattern_destroy(content);
+				break;
+			}
+			case PUSH_INVERTED_MASKED:
+				cairo_set_source_rgb(cr, 0, 0, 0);
+				cairo_set_operator(cr, CAIRO_OPERATOR_DEST_OUT);
+				cairo_mask(cr, p->mask);
+				cairo_pop_group_to_source(cr);
+				cairo_set_operator(cr, p->op);
+				cairo_paint(cr);
+				cairo_pattern_destroy(p->mask);
+				break;
+			case PUSH_MASKED: {
+				cairo_pattern_t *content = cairo_pop_group(cr);
+				cairo_set_source(cr, content);
+				cairo_set_operator(cr, p->op);
+				cairo_mask(cr, p->mask);
+				cairo_pattern_destroy(content);
+				cairo_pattern_destroy(p->mask);
+				break;
+			}
 			case PUSH_COMPOSITE_CHILD: {
 				cairo_pattern_t *child = cairo_pop_group(cr);
 				composite(cr, p->op, p->mask, child);

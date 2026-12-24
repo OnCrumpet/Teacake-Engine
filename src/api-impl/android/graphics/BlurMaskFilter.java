@@ -11,5 +11,12 @@ public class BlurMaskFilter extends MaskFilter {
 	}
 	;
 
-	public BlurMaskFilter(float radius, Blur blur) {}
+	/* android.atl.GskCanvas draws with them; hwui makes a blur of this sigma from the radius (Blur::convertRadiusToSigma()) */
+	public final float sigma;
+	public final Blur blur;
+
+	public BlurMaskFilter(float radius, Blur blur) {
+		this.sigma = radius > 0 ? 0.57735f * radius + 0.5f : 0;
+		this.blur = blur;
+	}
 }

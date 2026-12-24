@@ -247,6 +247,38 @@ JNIEXPORT jboolean JNICALL Java_android_atl_CairoCanvas_native_1pushComposite
 JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawRenderNode
   (JNIEnv *, jobject, jlong, jlong);
 
+/*
+ * Class:     android_atl_CairoCanvas
+ * Method:    native_drawRadialGradient
+ * Signature: (JFFFFFFFFFF[I[FIJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawRadialGradient
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jint, jlong);
+
+/*
+ * Class:     android_atl_CairoCanvas
+ * Method:    native_drawSweepGradient
+ * Signature: (JFFFFFF[I[FJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawSweepGradient
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jlong);
+
+/*
+ * Class:     android_atl_CairoCanvas
+ * Method:    native_pushMask
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushMask
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_atl_CairoCanvas
+ * Method:    native_pushBlur
+ * Signature: (JF)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pushBlur
+  (JNIEnv *, jobject, jlong, jfloat);
+
 #ifdef __cplusplus
 }
 #endif

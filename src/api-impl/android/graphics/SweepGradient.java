@@ -28,10 +28,11 @@ public class SweepGradient extends Shader {
 	 */
 	private int mType;
 
-	private float mCx;
-	private float mCy;
-	private int[] mColors;
-	private float[] mPositions;
+	/* android.atl.GskCanvas draws it with these */
+	public float mCx;
+	public float mCy;
+	public int[] mColors;
+	public float[] mPositions;
 	private int mColor0;
 	private int mColor1;
 
@@ -96,6 +97,7 @@ public class SweepGradient extends Shader {
 		mType = TYPE_COLOR_START_AND_COLOR_END;
 		mCx = cx;
 		mCy = cy;
+		mColors = new int[] {color0, color1};
 		mColor0 = color0;
 		mColor1 = color1;
 	}

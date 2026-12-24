@@ -902,8 +902,8 @@ public final class Bitmap implements Parcelable {
 		return requestPremultiplied && config != Config.RGB_565 && hasAlpha;
 	}
 
-	/* AOSP Bitmap.extractAlpha(): a mutable ALPHA_8 bitmap of the alpha channel. A paint's MaskFilter (the blur
-	 * that makes the offset non-zero) is not applied in ATL, so offsetXY is 0, 0 */
+	/* AOSP Bitmap.extractAlpha(): a mutable ALPHA_8 bitmap of the alpha channel. With a paint that has a
+	 * BlurMaskFilter it is blurred and that much larger, and offsetXY is where it starts */
 	public Bitmap extractAlpha() {
 		return extractAlpha(null, null);
 	}
@@ -916,10 +916,19 @@ public final class Bitmap implements Parcelable {
 			colors[i] &= 0xff000000;
 		Bitmap bm = createBitmap(w, h, Config.ALPHA_8);
 		bm.setPixels(colors, 0, w, 0, 0, w, h);
+		int margin = 0;
+		if (paint != null && paint.getMaskFilter() instanceof BlurMaskFilter) {
+			margin = (int)Math.ceil(3 * ((BlurMaskFilter)paint.getMaskFilter()).sigma);
+			Bitmap blurred = createBitmap(w + 2 * margin, h + 2 * margin, Config.ALPHA_8);
+			Paint blur = new Paint();
+			blur.setMaskFilter(paint.getMaskFilter());
+			new Canvas(blurred).drawBitmap(bm, margin, margin, blur);
+			bm = blurred;
+		}
 		bm.setDensity(getDensity());
 		if (offsetXY != null) {
-			offsetXY[0] = 0;
-			offsetXY[1] = 0;
+			offsetXY[0] = -margin;
+			offsetXY[1] = -margin;
 		}
 		return bm;
 	}

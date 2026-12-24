@@ -82,6 +82,14 @@ public class Paint {
 		shadow_layer_dy = paint.shadow_layer_dy;
 		shadow_layer_color = paint.shadow_layer_color;
 		text_skew_x = paint.text_skew_x;
+		align = paint.align;
+		shader = paint.shader;
+		xfermode = paint.xfermode;
+		color_filter = paint.color_filter;
+		mask_filter = paint.mask_filter;
+		start_hyphen_edit = paint.start_hyphen_edit;
+		end_hyphen_edit = paint.end_hyphen_edit;
+		font_variation_override = paint.font_variation_override;
 	}
 
 	private void setFlag(int flag, boolean on) {
@@ -1062,6 +1070,8 @@ public class Paint {
 	}
 
 	public void set(Paint paint) {
+		if (paint == this)
+			return;
 		native_recycle(this.paint);
 		this.paint = native_clone(paint.paint);
 		copyJavaState(paint);

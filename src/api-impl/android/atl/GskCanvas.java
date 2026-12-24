@@ -20,6 +20,8 @@ public class GskCanvas extends DisplayListCanvas {
 	private BitSet layer_levels = new BitSet();
 	private int layers = 0;
 	protected boolean compositing = false;
+	/* whether drawBitmap() draws an alpha-only bitmap as the mask of itself */
+	private boolean drawing_mask;
 	/* the snapshot is drawn into a bitmap (android.graphics.Canvas): it starts transparent, like a layer */
 	public boolean offscreen = false;
 	/* AOSP RecordingCanvas: the size of what is recorded (the view or render node), set before drawing */
@@ -207,7 +209,7 @@ public class GskCanvas extends DisplayListCanvas {
 	protected boolean drawComposited(Paint paint, Drawing coverage, Drawing drawing) {
 		int op;
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
-			return false;
+			return drawBlurred(paint, coverage);
 		Paint coverage_paint = new Paint(paint);
 		coverage_paint.setShader(null);
 		coverage_paint.setColorFilter(null);
@@ -223,6 +225,49 @@ public class GskCanvas extends DisplayListCanvas {
 			compositing = false;
 		}
 		return true;
+	}
+
+	/* AOSP Paint.setMaskFilter(BlurMaskFilter): the coverage of the drawing is blurred, then filled with the paint's
+	 * color or shader; SOLID keeps the drawing itself on it, INNER only what is within the drawing, OUTER only what is
+	 * outside of it */
+	private boolean drawBlurred(Paint paint, Drawing coverage) {
+		if (paint == null || !(paint.getMaskFilter() instanceof BlurMaskFilter) || ((BlurMaskFilter)paint.getMaskFilter()).sigma <= 0)
+			return false;
+		BlurMaskFilter filter = (BlurMaskFilter)paint.getMaskFilter();
+		Paint coverage_paint = coverageOf(paint);
+		Paint fill = new Paint(paint);
+		fill.setMaskFilter(null);
+		fill.setXfermode(null);
+		fill.setStyle(Paint.Style.FILL);
+		fill.clearShadowLayer();
+		boolean cut = filter.blur == BlurMaskFilter.Blur.INNER || filter.blur == BlurMaskFilter.Blur.OUTER;
+		if (cut) {
+			native_pushMask(snapshot, filter.blur == BlurMaskFilter.Blur.OUTER);
+			coverage.draw(coverage_paint);
+			native_pop(snapshot, 1);
+		}
+		native_pushMask(snapshot, false);
+		native_pushBlur(snapshot, filter.sigma);
+		coverage.draw(coverage_paint);
+		native_pop(snapshot, 1);
+		if (filter.blur == BlurMaskFilter.Blur.SOLID)
+			coverage.draw(coverage_paint);
+		native_pop(snapshot, 1);
+		drawRect(-100000, -100000, 100000, 100000, fill);
+		native_pop(snapshot, cut ? 2 : 1);
+		return true;
+	}
+
+	/* the paint that draws the shape alone, opaque */
+	private static Paint coverageOf(Paint paint) {
+		Paint coverage_paint = new Paint(paint);
+		coverage_paint.setShader(null);
+		coverage_paint.setColorFilter(null);
+		coverage_paint.setXfermode(null);
+		coverage_paint.setMaskFilter(null);
+		coverage_paint.clearShadowLayer();
+		coverage_paint.setColor(Color.WHITE);
+		return coverage_paint;
 	}
 
 	@Override
@@ -308,8 +353,33 @@ public class GskCanvas extends DisplayListCanvas {
 		 * bitmaps it has recycled internally) */
 		if (!bitmap.isPremultiplied() && bitmap.getConfig() == Bitmap.Config.ARGB_8888 && bitmap.hasAlpha())
 			throw new RuntimeException("Canvas: trying to use a non-premultiplied bitmap " + bitmap);
-		if (drawComposited(paint, p -> native_drawRect(snapshot, dst.left, dst.top, dst.right, dst.bottom, p.paint), p -> drawBitmap(bitmap, src, dst, p)))
+		/* Skia draws an alpha-only bitmap as a mask, any other one as its rectangle with the bitmap as shader */
+		if (drawComposited(paint, p -> {
+			if (bitmap.getConfig() == Bitmap.Config.ALPHA_8)
+				drawBitmap(bitmap, src, dst, p);
+			else
+				native_drawRect(snapshot, dst.left, dst.top, dst.right, dst.bottom, p.paint);
+		}, p -> drawBitmap(bitmap, src, dst, p)))
 			return;
+		/* an alpha-only bitmap is a mask for the paint's color or shader (the native cairo drawing does the color itself) */
+		if (bitmap.getConfig() == Bitmap.Config.ALPHA_8 && paint != null && !drawing_mask && (draws(paint.getShader()) || !drawsBlendMode())) {
+			Paint fill = new Paint(paint);
+			fill.setStyle(Paint.Style.FILL);
+			fill.setXfermode(null);
+			fill.clearShadowLayer();
+			native_pushMask(snapshot, false);
+			drawing_mask = true;
+			try {
+				drawBitmap(bitmap, src, dst, coverageOf(paint));
+			} finally {
+				drawing_mask = false;
+			}
+			native_pop(snapshot, 1);
+			if (!fillWithShader(dst.left, dst.top, dst.right, dst.bottom, fill))
+				native_drawRect(snapshot, dst.left, dst.top, dst.right, dst.bottom, fill.paint);
+			native_pop(snapshot, 1);
+			return;
+		}
 		/* under the bitmap's lock: another thread may change its pixels meanwhile (see Bitmap) */
 		synchronized (bitmap) {
 			if (src == null)
@@ -324,53 +394,118 @@ public class GskCanvas extends DisplayListCanvas {
 	 * has no shader or the shader is not supported.
 	 */
 	private boolean fillWithShader(float left, float top, float right, float bottom, Paint paint) {
-		if (paint != null && paint.getStyle() == Paint.Style.FILL && paint.getShader() instanceof BitmapShader) {
-			/* the bitmap, mapped by the shader's local matrix (AOSP SkBitmapProcShader); outside the bitmap
-			 * each axis follows its TileMode. The area is mapped back into the shader's coordinates */
-			BitmapShader shader = (BitmapShader)paint.getShader();
-			if (shader.bitmap == null)
-				return false;
-			Matrix local = new Matrix();
-			RectF area = new RectF(left, top, right, bottom);
-			save();
-			clipRect(left, top, right, bottom);
-			if (shader.getLocalMatrix(local)) {
-				Matrix inverse = new Matrix();
-				if (!local.invert(inverse)) {
-					restore();
-					return true;
-				}
-				inverse.mapRect(area);
-				concat(local);
-			}
-			synchronized (shader.bitmap) {
-				native_fillBitmapShader(snapshot, imageOf(shader.bitmap), area.left, area.top, area.right, area.bottom,
-				                        tileModeInt(shader.tileX), tileModeInt(shader.tileY), paint.paint);
-			}
-			restore();
-			return true;
-		}
-		if (paint == null || paint.getStyle() != Paint.Style.FILL || !(paint.getShader() instanceof LinearGradient))
+		if (paint == null || paint.getStyle() != Paint.Style.FILL || !draws(paint.getShader()))
 			return false;
-		LinearGradient gradient = (LinearGradient)paint.getShader();
-		/* AOSP Shader.setLocalMatrix(): the gradient is defined in the coordinates the local matrix maps
-		 * to the canvas; the area is mapped back into them. A local matrix that cannot be inverted draws nothing */
+		Shader shader = paint.getShader();
+		/* AOSP Shader.setLocalMatrix(): the shader is defined in the coordinates the local matrix maps to the
+		 * canvas; the area is mapped back into them. A local matrix that cannot be inverted draws nothing */
 		Matrix local = new Matrix();
-		boolean has_local = gradient.getLocalMatrix(local);
 		RectF area = new RectF(left, top, right, bottom);
-		if (has_local) {
+		int count = save();
+		if (shader.getLocalMatrix(local)) {
 			Matrix inverse = new Matrix();
-			if (!local.invert(inverse))
+			if (!local.invert(inverse)) {
+				restoreToCount(count);
 				return true;
+			}
+			clipRect(left, top, right, bottom);
 			inverse.mapRect(area);
-			save();
 			concat(local);
+		} else if (shader instanceof BitmapShader) {
+			clipRect(left, top, right, bottom);
 		}
-		native_drawLinearGradient(snapshot, area.left, area.top, area.right, area.bottom, gradient.x0, gradient.y0, gradient.x1, gradient.y1,
-		                          gradient.colors, gradient.positions, tileModeInt(gradient.tileMode), paint.paint);
-		if (has_local)
-			restore();
+		if (shader instanceof BitmapShader) {
+			/* outside the bitmap each axis follows its TileMode */
+			BitmapShader bitmap = (BitmapShader)shader;
+			synchronized (bitmap.bitmap) {
+				native_fillBitmapShader(snapshot, imageOf(bitmap.bitmap), area.left, area.top, area.right, area.bottom,
+				                        tileModeInt(bitmap.tileX), tileModeInt(bitmap.tileY), paint.paint);
+			}
+		} else if (shader instanceof LinearGradient) {
+			LinearGradient gradient = (LinearGradient)shader;
+			native_drawLinearGradient(snapshot, area.left, area.top, area.right, area.bottom, gradient.x0, gradient.y0, gradient.x1, gradient.y1,
+			                          gradient.colors, gradient.positions, tileModeInt(gradient.tileMode), paint.paint);
+		} else if (shader instanceof RadialGradient) {
+			RadialGradient gradient = (RadialGradient)shader;
+			native_drawRadialGradient(snapshot, area.left, area.top, area.right, area.bottom, gradient.startX, gradient.startY, gradient.startRadius,
+			                          gradient.endX, gradient.endY, gradient.endRadius, gradient.colors, gradient.positions,
+			                          tileModeInt(gradient.tileMode), paint.paint);
+		} else if (shader instanceof SweepGradient) {
+			SweepGradient gradient = (SweepGradient)shader;
+			native_drawSweepGradient(snapshot, area.left, area.top, area.right, area.bottom, gradient.mCx, gradient.mCy,
+			                         gradient.mColors, gradient.mPositions, paint.paint);
+		} else {
+			fillWithComposeShader(area, (ComposeShader)shader, paint);
+		}
+		restoreToCount(count);
 		return true;
+	}
+
+	/* the shaders fillWithShader() draws; a paint with another one (RuntimeShader) draws its color */
+	private static boolean draws(Shader shader) {
+		if (shader instanceof ComposeShader)
+			return draws(((ComposeShader)shader).shaderA) && draws(((ComposeShader)shader).shaderB);
+		return shader instanceof BitmapShader || shader instanceof LinearGradient || shader instanceof RadialGradient || shader instanceof SweepGradient;
+	}
+
+	/* the first shader, and the second on it with the mode, in a layer with the paint's alpha and color filter */
+	private void fillWithComposeShader(RectF area, ComposeShader shader, Paint paint) {
+		boolean was_compositing = compositing;
+		compositing = false;
+		Paint layer = new Paint();
+		layer.setAlpha(paint.getAlpha());
+		layer.setColorFilter(paint.getColorFilter());
+		int count = saveLayer(area, layer);
+		Paint a = new Paint();
+		a.setShader(shader.shaderA);
+		Paint b = new Paint();
+		b.setShader(shader.shaderB);
+		shader.applyMode(b);
+		BlendMode mode = b.getBlendMode();
+		if (!drawsBlendMode() && mode != null && native_pushBlend(snapshot, mode.ordinal())) {
+			b.setXfermode(null);
+			drawRect(area, a);
+			native_pop(snapshot, 1);
+			drawRect(area, b);
+			native_pop(snapshot, 1);
+		} else {
+			drawRect(area, a);
+			drawRect(area, b);
+		}
+		restoreToCount(count);
+		compositing = was_compositing;
+	}
+
+	/* An outline, a line or a text with a shader: the drawing itself, opaque, is the mask for its bounds filled with
+	 * the shader. False if the paint has no shader that is drawn. */
+	private boolean drawShaded(Paint paint, RectF bounds, Drawing drawing) {
+		if (paint == null || !draws(paint.getShader()))
+			return false;
+		Paint coverage_paint = coverageOf(paint);
+		Paint fill = new Paint(paint);
+		fill.setStyle(Paint.Style.FILL);
+		fill.setXfermode(null);
+		native_pushMask(snapshot, false);
+		drawing.draw(coverage_paint);
+		native_pop(snapshot, 1);
+		fillWithShader(bounds.left, bounds.top, bounds.right, bounds.bottom, fill);
+		native_pop(snapshot, 1);
+		return true;
+	}
+
+	/* the bounds of the points (x, y, x, y, ...) with an outline of the paint, or with glyphs at them */
+	private static RectF boundsOf(float[] points, int offset, int count, Paint paint, float margin) {
+		RectF bounds = new RectF(points[offset], points[offset + 1], points[offset], points[offset + 1]);
+		for (int i = offset + 2; i + 1 < offset + count; i += 2)
+			bounds.union(points[i], points[i + 1]);
+		bounds.inset(-margin, -margin);
+		return bounds;
+	}
+
+	/* how far an outline can reach out of the path */
+	private static float outlineMargin(Paint paint) {
+		float half = Math.max(paint.getStrokeWidth(), 1) / 2;
+		return paint.getStrokeJoin() == Paint.Join.MITER ? half * Math.max(paint.getStrokeMiter(), 1.5f) : half * 1.5f;
 	}
 
 	/* the image the native drawing draws a bitmap from: here its GdkTexture */
@@ -414,6 +549,9 @@ public class GskCanvas extends DisplayListCanvas {
 			restore();
 			if (drawn)
 				return;
+			bounds.inset(-outlineMargin(paint), -outlineMargin(paint));
+			if (drawShaded(paint, bounds, p -> drawPath(path, p)))
+				return;
 		}
 		if (path != null)
 			native_drawPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, path.isInverseFillType(), paint != null ? paint.paint : default_paint.paint);
@@ -446,6 +584,11 @@ public class GskCanvas extends DisplayListCanvas {
 		}
 		if (drawComposited(paint, p -> drawText(text, x, y, p), p -> drawText(text, x, y, p)))
 			return;
+		if (paint != null && paint.getShader() != null) {
+			float margin = paint.getTextSize() * 2, width = paint.measureText(text);
+			if (drawShaded(paint, new RectF(x - width - margin, y - margin, x + width + margin, y + margin), p -> drawText(text, x, y, p)))
+				return;
+		}
 		native_drawText(snapshot, text, x, y, paint != null ? paint.paint : default_paint.paint);
 	}
 
@@ -454,6 +597,9 @@ public class GskCanvas extends DisplayListCanvas {
 		checkGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, paint);
 		if (drawComposited(paint, p -> drawGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, p), p -> drawGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, p)))
 			return;
+		if (glyphCount > 0 && drawShaded(paint, boundsOf(positions, positionOffset, glyphCount * 2, paint, paint.getTextSize() * 2),
+		                                 p -> drawGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, p)))
+			return;
 		native_drawGlyphs(snapshot, glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font.getFamilyName(), font.getStyle().getWeight(), font.getStyle().getSlant(), paint.paint);
 	}
 
@@ -461,6 +607,10 @@ public class GskCanvas extends DisplayListCanvas {
 	public void drawLine(float startX, float startY, float stopX, float stopY, Paint paint) {
 		if (drawComposited(paint, p -> drawLine(startX, startY, stopX, stopY, p), p -> drawLine(startX, startY, stopX, stopY, p)))
 			return;
+		if (paint != null && paint.getShader() != null) {
+			drawLines(new float[] {startX, startY, stopX, stopY}, 0, 4, paint);
+			return;
+		}
 		native_drawLine(snapshot, startX, startY, stopX, stopY, paint != null ? paint.paint : default_paint.paint);
 	}
 
@@ -470,6 +620,10 @@ public class GskCanvas extends DisplayListCanvas {
 			throw new ArrayIndexOutOfBoundsException();
 		if (drawComposited(paint, p -> drawLines(points, offset, count, p), p -> drawLines(points, offset, count, p)))
 			return;
+		if (count >= 4 && paint != null && paint.getShader() != null) {
+			if (drawShaded(paint, boundsOf(points, offset, count, paint, outlineMargin(paint)), p -> drawLines(points, offset, count, p)))
+				return;
+		}
 		native_drawLines(snapshot, points, offset, count, paint != null ? paint.paint : default_paint.paint);
 	}
 
@@ -580,6 +734,11 @@ public class GskCanvas extends DisplayListCanvas {
 	protected native void native_drawPath(long snapshot, long path, int fill_rule, boolean inverse, long paint);
 	protected native void native_fillBitmapShader(long snapshot, long texture, float left, float top, float right, float bottom, int tile_x, int tile_y, long paint);
 	protected native void native_drawLinearGradient(long snapshot, float left, float top, float right, float bottom, float x0, float y0, float x1, float y1, int[] colors, float[] positions, int tile_mode, long paint);
+	protected native void native_drawRadialGradient(long snapshot, float left, float top, float right, float bottom, float start_x, float start_y, float start_radius, float end_x, float end_y, float end_radius, int[] colors, float[] positions, int tile_mode, long paint);
+	protected native void native_drawSweepGradient(long snapshot, float left, float top, float right, float bottom, float cx, float cy, int[] colors, float[] positions, long paint);
+	protected native void native_pushMask(long snapshot, boolean inverted);
+	protected native void native_pushBlur(long snapshot, float sigma);
+	private static native boolean native_pushBlend(long snapshot, int mode);
 	protected native void native_translate(long snapshot, float dx, float dy);
 	protected native void native_rotate(long snapshot, float degrees);
 	protected native void native_save(long snapshot);

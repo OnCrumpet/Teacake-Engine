@@ -241,23 +241,22 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, 
 		gtk_snapshot_pop(snapshot);
 }
 
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLinearGradient(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+/* The color stops of a gradient. GSK repeats a gradient but has no other tile modes: MIRROR is the stops there and
+ * back, to be repeated over twice the length; DECAL ends in transparent on both sides (inner: whether there is an
+ * outside before the first stop). */
+static GskColorStop *color_stops(JNIEnv *env, jintArray colors_arr, jfloatArray positions_arr, int tile_mode, bool inner, int *n_stops)
 {
-	/* TileMode.MIRROR is not supported by GSK and falls back to CLAMP */
-	bool repeat = tile_mode == TILE_REPEAT;
-	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
-	struct AndroidPaint *paint = _PTR(paint_ptr);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
-	jsize n_stops = (*env)->GetArrayLength(env, colors_arr);
+	jsize n = (*env)->GetArrayLength(env, colors_arr);
 	jint *colors = (*env)->GetIntArrayElements(env, colors_arr, NULL);
 	jfloat *positions = positions_arr ? (*env)->GetFloatArrayElements(env, positions_arr, NULL) : NULL;
-	GskColorStop *stops = g_new(GskColorStop, n_stops);
-	for (int i = 0; i < n_stops; i++) {
-		float offset = positions ? positions[i] : i / (float)(n_stops - 1);
+	GskColorStop *stops = g_new0(GskColorStop, 2 * n + 2); /* [0] stays transparent, at 0 */
+	GskColorStop *first = stops + 1;
+	for (int i = 0; i < n; i++) {
+		float offset = positions ? positions[i] : i / (float)(n - 1);
 		/* GSK requires increasing offsets in [0, 1] */
-		offset = CLAMP(offset, i > 0 ? stops[i - 1].offset : 0.f, 1.f);
-		stops[i].offset = offset;
-		stops[i].color = (GdkRGBA){
+		offset = CLAMP(offset, i > 0 ? first[i - 1].offset : 0.f, 1.f);
+		first[i].offset = offset;
+		first[i].color = (GdkRGBA){
 			.red = ((colors[i] >> 16) & 0xFF) / 255.f,
 			.green = ((colors[i] >> 8) & 0xFF) / 255.f,
 			.blue = (colors[i] & 0xFF) / 255.f,
@@ -267,21 +266,130 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLinearGradient(JNI
 	(*env)->ReleaseIntArrayElements(env, colors_arr, colors, JNI_ABORT);
 	if (positions)
 		(*env)->ReleaseFloatArrayElements(env, positions_arr, positions, JNI_ABORT);
+	if (tile_mode == TILE_MIRROR) {
+		for (int i = 0; i < n; i++) {
+			first[i].offset /= 2;
+			first[2 * n - 1 - i] = (GskColorStop){.offset = 1 - first[i].offset, .color = first[i].color};
+		}
+		n *= 2;
+	} else if (tile_mode == TILE_DECAL) {
+		first[n++] = (GskColorStop){.offset = 1};
+		if (inner)
+			n++;
+	}
+	if (!(tile_mode == TILE_DECAL && inner))
+		memmove(stops, first, n * sizeof(*stops));
+	*n_stops = n;
+	return stops;
+}
 
+/* the shader output is modulated by the paint's alpha */
+static void push_shader_paint(GdkSnapshot *snapshot, struct AndroidPaint *paint)
+{
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	/* the shader output is modulated by the paint's alpha */
-	gtk_snapshot_push_opacity(snapshot, paint->color.alpha);
-	if (x0 == x1 && y0 == y1) /* degenerate gradient: use the last color, like Skia does for CLAMP */
+	push_paint_alpha(snapshot, paint);
+}
+
+static void pop_shader_paint(GdkSnapshot *snapshot, struct AndroidPaint *paint)
+{
+	pop_paint_alpha(snapshot, paint);
+	if (paint->use_color_filter)
+		gtk_snapshot_pop(snapshot);
+}
+
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLinearGradient(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat x0, jfloat y0, jfloat x1, jfloat y1, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+{
+	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	int n_stops;
+	bool degenerate = x0 == x1 && y0 == y1;
+	GskColorStop *stops = color_stops(env, colors_arr, positions_arr, degenerate ? TILE_CLAMP : tile_mode, true, &n_stops);
+	if (tile_mode == TILE_MIRROR) {
+		x1 += x1 - x0;
+		y1 += y1 - y0;
+	}
+	push_shader_paint(snapshot, paint);
+	if (degenerate) /* use the last color, like Skia does for CLAMP */
 		gtk_snapshot_append_color(snapshot, &stops[n_stops - 1].color, &bounds);
-	else if (repeat)
+	else if (tile_mode == TILE_REPEAT || tile_mode == TILE_MIRROR)
 		gtk_snapshot_append_repeating_linear_gradient(snapshot, &bounds, &GRAPHENE_POINT_INIT(x0, y0), &GRAPHENE_POINT_INIT(x1, y1), stops, n_stops);
 	else
 		gtk_snapshot_append_linear_gradient(snapshot, &bounds, &GRAPHENE_POINT_INIT(x0, y0), &GRAPHENE_POINT_INIT(x1, y1), stops, n_stops);
-	gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	pop_shader_paint(snapshot, paint);
 	g_free(stops);
+}
+
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRadialGradient(JNIEnv *env, jobject this, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat start_x, jfloat start_y, jfloat start_radius, jfloat end_x, jfloat end_y, jfloat end_radius, jintArray colors_arr, jfloatArray positions_arr, jint tile_mode, jlong paint_ptr)
+{
+	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	push_shader_paint(snapshot, paint);
+	if (start_x != end_x || start_y != end_y || start_radius >= end_radius) {
+		/* GSK only has concentric circles */
+		cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+		cairo_pattern_t *pattern = android_radial_pattern(env, start_x, start_y, start_radius, end_x, end_y, end_radius, colors_arr, positions_arr, tile_mode);
+		cairo_set_source(cr, pattern);
+		cairo_paint(cr);
+		cairo_pattern_destroy(pattern);
+		cairo_destroy(cr);
+	} else {
+		int n_stops;
+		GskColorStop *stops = color_stops(env, colors_arr, positions_arr, tile_mode, start_radius > 0, &n_stops);
+		float start = start_radius / end_radius;
+		graphene_point_t center = GRAPHENE_POINT_INIT(end_x, end_y);
+		if (tile_mode == TILE_REPEAT || tile_mode == TILE_MIRROR)
+			gtk_snapshot_append_repeating_radial_gradient(snapshot, &bounds, &center, end_radius, end_radius, start, tile_mode == TILE_MIRROR ? 2 - start : 1, stops, n_stops);
+		else
+			gtk_snapshot_append_radial_gradient(snapshot, &bounds, &center, end_radius, end_radius, start, 1, stops, n_stops);
+		g_free(stops);
+	}
+	pop_shader_paint(snapshot, paint);
+}
+
+/* Android's sweep starts to the right of the center, GSK's above it; both go clockwise */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawSweepGradient(JNIEnv *env, jobject this, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat cx, jfloat cy, jintArray colors_arr, jfloatArray positions_arr, jlong paint_ptr)
+{
+	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	int n_stops;
+	GskColorStop *stops = color_stops(env, colors_arr, positions_arr, TILE_CLAMP, false, &n_stops);
+	push_shader_paint(snapshot, paint);
+	gtk_snapshot_append_conic_gradient(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &GRAPHENE_POINT_INIT(cx, cy), 90, stops, n_stops);
+	pop_shader_paint(snapshot, paint);
+	g_free(stops);
+}
+
+/* the drawing up to the first pop is the mask for the drawing up to the second */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushMask(JNIEnv *env, jobject this, jlong snapshot_ptr, jboolean inverted)
+{
+	gtk_snapshot_push_mask(GTK_SNAPSHOT(_PTR(snapshot_ptr)), inverted ? GSK_MASK_MODE_INVERTED_ALPHA : GSK_MASK_MODE_ALPHA);
+}
+
+/* GSK's blur radius is twice the sigma */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushBlur(JNIEnv *env, jobject this, jlong snapshot_ptr, jfloat sigma)
+{
+	gtk_snapshot_push_blur(GTK_SNAPSHOT(_PTR(snapshot_ptr)), 2 * sigma);
+}
+
+/* the drawing up to the second pop is blended onto the one up to the first, with the mode of this BlendMode ordinal;
+ * false for the Porter-Duff modes, which are composited */
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushBlend(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jint mode)
+{
+	static const int modes[] = {
+		[3] = GSK_BLEND_MODE_DEFAULT + 1, [13] = GSK_BLEND_MODE_MULTIPLY + 1, [14] = GSK_BLEND_MODE_SCREEN + 1,
+		[15] = GSK_BLEND_MODE_OVERLAY + 1, [16] = GSK_BLEND_MODE_DARKEN + 1, [17] = GSK_BLEND_MODE_LIGHTEN + 1,
+		[18] = GSK_BLEND_MODE_COLOR_DODGE + 1, [19] = GSK_BLEND_MODE_COLOR_BURN + 1, [20] = GSK_BLEND_MODE_HARD_LIGHT + 1,
+		[21] = GSK_BLEND_MODE_SOFT_LIGHT + 1, [22] = GSK_BLEND_MODE_DIFFERENCE + 1, [23] = GSK_BLEND_MODE_EXCLUSION + 1,
+		[24] = GSK_BLEND_MODE_MULTIPLY + 1, [25] = GSK_BLEND_MODE_HUE + 1, [26] = GSK_BLEND_MODE_SATURATION + 1,
+		[27] = GSK_BLEND_MODE_COLOR + 1, [28] = GSK_BLEND_MODE_LUMINOSITY + 1,
+	};
+	if (mode < 0 || mode >= G_N_ELEMENTS(modes) || !modes[mode])
+		return JNI_FALSE;
+	gtk_snapshot_push_blend(GTK_SNAPSHOT(_PTR(snapshot_ptr)), modes[mode] - 1);
+	return JNI_TRUE;
 }
 
 /* extent of an inverse fill, as Canvas.drawPaint() */
