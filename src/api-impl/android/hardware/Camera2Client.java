@@ -85,8 +85,8 @@ final class Camera2Client implements ExternalCameraDevice.FrameListener {
 	private boolean mPlayShutterSound = true;
 	private int mPreviewTransform;
 	private boolean mFocusFixed;
-	/* API 1 facing FRONT (an external camera is reported so): the preview transform mirrors */
-	private final boolean mMirror = ExternalCameraDevice.getLensFacing() != CameraMetadata.LENS_FACING_BACK;
+	/* API 1 facing FRONT (also of an external camera): the preview transform mirrors */
+	private final boolean mMirror;
 	/* takePicture(): a still capture waits for the next frame of the picture size */
 	private boolean mCapturePending;
 	private boolean mCaptureRestartsStream;
@@ -99,6 +99,7 @@ final class Camera2Client implements ExternalCameraDevice.FrameListener {
 	Camera2Client(ExternalCameraDevice hal, Callbacks callbacks) {
 		mHal = hal;
 		mInfo = hal.getCharacteristics();
+		mMirror = ExternalCameraDevice.getLensFacing(hal.getId()) != CameraMetadata.LENS_FACING_BACK;
 		mCallbacks = callbacks;
 	}
 

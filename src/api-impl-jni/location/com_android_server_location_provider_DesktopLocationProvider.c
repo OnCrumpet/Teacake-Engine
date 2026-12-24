@@ -5,6 +5,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../app/android_app_Activity.h"
 #include "../generated_headers/com_android_server_location_provider_DesktopLocationProvider.h"
 
 /*
@@ -66,10 +67,14 @@ static void portal_location_updated(XdpPortal *self, gdouble latitude, gdouble l
 		deliver(latitude, longitude, altitude, accuracy, speed, heading, timestamp_s, timestamp_us);
 }
 
+static gboolean allowed; /* the portal gave the position before: it asks nothing any more */
+
 static void portal_started(GObject *source, GAsyncResult *result, gpointer data)
 {
 	g_autoptr(GError) error = NULL;
+	atl_drop_portal_identity();
 	if (xdp_portal_location_monitor_start_finish(XDP_PORTAL(source), result, &error)) {
+		allowed = TRUE;
 		started(TRUE);
 		return;
 	}
@@ -183,6 +188,17 @@ static void geoclue_got_client(GObject *source, GAsyncResult *result, gpointer d
 
 /* ---- one session at a time ---- */
 
+static gboolean start_portal(gpointer data)
+{
+	static int tries;
+	/* the portal may ask the user, which needs a focused window: wait for one, for up to 10 seconds */
+	if (!allowed && !atl_take_portal_identity() && ++tries < 100)
+		return G_SOURCE_CONTINUE;
+	xdp_portal_location_monitor_start(portal, NULL, 0, 0, session_accuracy, XDP_LOCATION_MONITOR_FLAG_NONE, NULL,
+	                                  portal_started, NULL);
+	return G_SOURCE_REMOVE;
+}
+
 static void apply(void)
 {
 	if (starting || (running && wanted == session_accuracy) || (!running && wanted >= 0 && wanted == failed))
@@ -203,8 +219,8 @@ static void apply(void)
 			portal = xdp_portal_new();
 			g_signal_connect(portal, "location-updated", G_CALLBACK(portal_location_updated), NULL);
 		}
-		xdp_portal_location_monitor_start(portal, NULL, 0, 0, session_accuracy, XDP_LOCATION_MONITOR_FLAG_NONE, NULL,
-		                                  portal_started, NULL);
+		if (start_portal(NULL) == G_SOURCE_CONTINUE)
+			g_timeout_add(100, start_portal, NULL);
 	} else {
 		g_dbus_connection_call(system_bus, GEOCLUE_NAME, "/org/freedesktop/GeoClue2/Manager",
 		                       "org.freedesktop.GeoClue2.Manager", "GetClient", NULL, G_VARIANT_TYPE("(o)"),

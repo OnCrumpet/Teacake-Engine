@@ -2564,6 +2564,15 @@ public class PackageManager {
 		return permName != null && deniedByUser.contains(permName);
 	}
 
+	/** @hide the desktop still has to ask the user for the camera, and the app is one that asks for permissions; the
+	 * camera of older apps asks when it is opened */
+	public static boolean canAskForCamera(String pkgName) {
+		return !deniedByUser(android.Manifest.permission.CAMERA)
+		    && ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.targetSdkVersion >= 23
+		    && requestedPermissions(pkgName).contains(android.Manifest.permission.CAMERA)
+		    && android.hardware.camera2.impl.ExternalCameraDevice.needsQuestion();
+	}
+
 	public int checkPermission(String permName, String pkgName) {
 		if (deniedByUser(permName))
 			return PERMISSION_DENIED;
@@ -2635,6 +2644,9 @@ public class PackageManager {
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			// the camera of PipeWire; in a Flatpak the camera portal asks the user
 			case "android.permission.CAMERA":
+				/* a runtime permission: not granted until the app asked for it and the user agreed */
+				if (canAskForCamera(pkgName))
+					return PERMISSION_DENIED;
 				if (android.hardware.camera2.impl.ExternalCameraDevice.available())
 					return PERMISSION_GRANTED;
 				else
@@ -2986,7 +2998,7 @@ public class PackageManager {
 		 * offers no app to a device without them (android.hardware.touchscreen is implied by most apps) */
 		String[] names = {FEATURE_TOUCHSCREEN, "android.hardware.touchscreen.multitouch.distinct", FEATURE_FAKETOUCH, FEATURE_SCREEN_PORTRAIT,
 		                  FEATURE_SCREEN_LANDSCAPE, FEATURE_AUDIO_OUTPUT, FEATURE_MICROPHONE, FEATURE_LOCATION,
-		                  FEATURE_LOCATION_NETWORK, FEATURE_WIFI, FEATURE_AUTOMOTIVE,
+		                  FEATURE_LOCATION_GPS, FEATURE_LOCATION_NETWORK, FEATURE_WIFI, FEATURE_AUTOMOTIVE,
 		                  FEATURE_LEANBACK, FEATURE_TELEVISION, FEATURE_WATCH, FEATURE_PICTURE_IN_PICTURE,
 		                  FEATURE_BLUETOOTH, FEATURE_BLUETOOTH_LE,
 		                  FEATURE_TELEPHONY, FEATURE_TELEPHONY_RADIO_ACCESS, FEATURE_TELEPHONY_SUBSCRIPTION, FEATURE_TELEPHONY_GSM,
@@ -3031,6 +3043,7 @@ public class PackageManager {
 			/* LocationManager (the desktop's position as network provider, no GNSS hardware); Google Play implies
 			 * android.hardware.location from ACCESS_COARSE_LOCATION */
 			case FEATURE_LOCATION:
+			case FEATURE_LOCATION_GPS:
 			case FEATURE_LOCATION_NETWORK:
 				return true;
 			/* WifiManager over the desktop's NetworkManager. Without a Wi-Fi device (or without NetworkManager, in a
@@ -3075,8 +3088,10 @@ public class PackageManager {
 			/* the fprintd fingerprint sensor (com.android.server.biometrics.FprintdSensor) */
 			case FEATURE_FINGERPRINT:
 				return com.android.server.biometrics.FprintdSensor.isPresent();
-			/* a PipeWire camera is an external camera (AOSP external camera HAL: LENS_FACING_EXTERNAL); AOSP
-			 * devices with one declare android.hardware.camera.external, and camera.any for any camera */
+			/* a PipeWire camera is an external camera, and stands for the back and the front camera
+			 * (ExternalCameraDevice.getLensFacing()) */
+			case FEATURE_CAMERA:
+			case FEATURE_CAMERA_FRONT:
 			case FEATURE_CAMERA_ANY:
 			case FEATURE_CAMERA_EXTERNAL:
 				return android.hardware.camera2.impl.ExternalCameraDevice.available();

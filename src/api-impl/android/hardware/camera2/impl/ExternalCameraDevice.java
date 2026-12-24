@@ -128,20 +128,22 @@ public final class ExternalCameraDevice {
 					if (!formats.isEmpty())
 						sDevices.add(new ExternalCameraDevice(i, sDevices.size(), formats));
 				}
+				if (sDevices.size() == 1) // the only camera is the back and the front one, see getLensFacing()
+					sDevices.add(new ExternalCameraDevice(sDevices.get(0).mIndex, 1, sDevices.get(0).mSupportedFormats));
 			}
 		}
 		return sDevices != null ? sDevices : java.util.Collections.<ExternalCameraDevice>emptyList();
 	}
 
 	/** the camera ids without asking the user: the cameras if PipeWire is connected, else, inside a Flatpak, one
-	 * camera (the first id) if the portal's IsCameraPresent says there is one and the user did not refuse */
+	 * camera (the back and the front id) if the portal's IsCameraPresent says there is one and the user did not refuse */
 	public static synchronized String[] getCameraIds() {
 		List<ExternalCameraDevice> devices = getDevices(false);
 		if (sDevices == null && !sDenied && new java.io.File("/.flatpak-info").exists()) {
 			if (sPresent == null)
 				sPresent = nativeIsCameraPresent();
 			if (sPresent)
-				return new String[] {String.valueOf(CAMERA_ID_OFFSET)};
+				return new String[] {String.valueOf(CAMERA_ID_OFFSET), String.valueOf(CAMERA_ID_OFFSET + 1)};
 		}
 		String[] ids = new String[devices.size()];
 		for (int i = 0; i < ids.length; i++)
@@ -152,6 +154,30 @@ public final class ExternalCameraDevice {
 	/** the user refused the camera portal (inside a Flatpak) */
 	public static synchronized boolean accessDenied() {
 		return sDenied;
+	}
+
+	private static volatile boolean sAsking; /* the desktop's question is on the screen */
+
+	/** whether the user has to be asked before the camera works: inside a Flatpak with a camera, until they answered */
+	public static boolean needsQuestion() {
+		if (sAsking)
+			return true;
+		synchronized (ExternalCameraDevice.class) {
+			return getCameraIds().length > 0 && sDevices == null;
+		}
+	}
+
+	/** asks the user for the camera (Activity.requestPermissions()), not on the main thread: waits for the answer */
+	public static void askUser() {
+		sAsking = true;
+		try {
+			synchronized (ExternalCameraDevice.class) {
+				sDenied = false; // asked again: the portal remembers a "no" itself
+				getDevices(true);
+			}
+		} finally {
+			sAsking = false;
+		}
 	}
 
 	/** a camera can be used: one is present and the user did not switch the camera off for the app */
@@ -167,11 +193,15 @@ public final class ExternalCameraDevice {
 		return null;
 	}
 
-	/** android.lens.facing and android.sensor.orientation of every camera of the HAL (initDefaultCharsKeys()) */
-	public static int getLensFacing() {
-		return CameraMetadata.LENS_FACING_EXTERNAL;
+	/** android.lens.facing. AOSP's HAL calls all its cameras external, but most apps ask for the back camera (scanners)
+	 * or the front camera (video calls) only: the first camera is the back one and the second the front one, and a
+	 * single camera is there as both */
+	public static int getLensFacing(String cameraId) {
+		int number = Integer.parseInt(cameraId) - CAMERA_ID_OFFSET;
+		return number == 0 ? CameraMetadata.LENS_FACING_BACK : number == 1 ? CameraMetadata.LENS_FACING_FRONT : CameraMetadata.LENS_FACING_EXTERNAL;
 	}
 
+	/** android.sensor.orientation of every camera of the HAL (initDefaultCharsKeys()) */
 	public static int getSensorOrientation() {
 		return ORIENTATION;
 	}
@@ -310,7 +340,7 @@ public final class ExternalCameraDevice {
 		md.put(CameraCharacteristics.JPEG_AVAILABLE_THUMBNAIL_SIZES, new Size[] {new Size(0, 0), new Size(176, 144), new Size(240, 144), new Size(256, 144), new Size(240, 160), new Size(256, 154), new Size(240, 180)});
 		md.put(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION, CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED);
 		md.put(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION, new int[] {CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF});
-		md.put(CameraCharacteristics.LENS_FACING, getLensFacing());
+		md.put(CameraCharacteristics.LENS_FACING, getLensFacing(mId));
 		md.put(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES, new int[] {CameraMetadata.NOISE_REDUCTION_MODE_OFF});
 		md.put(CameraCharacteristics.REQUEST_PARTIAL_RESULT_COUNT, 1);
 		md.put(CameraCharacteristics.REQUEST_PIPELINE_MAX_DEPTH, (byte)4);

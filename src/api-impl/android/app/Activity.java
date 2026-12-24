@@ -2964,17 +2964,29 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public void requestPermissions(String[] permissions, final int requestCode, final int deviceId) {
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
-		// ATL has no permission dialog: like AOSP, the answer always arrives later on the main thread,
-		// here with the current grant state of each permission
+		// ATL has no permission dialog: like AOSP, the answer always arrives later on the main thread, here with the
+		// current grant state of each permission. The camera is the exception: the desktop asks for it
 		final String[] requested = permissions.clone();
-		final int[] results = new int[requested.length];
-		for (int i = 0; i < requested.length; i++)
-			results[i] = checkSelfPermission(requested[i]);
-		new Handler(Looper.getMainLooper()).post(new Runnable() {
+		final Runnable answer = new Runnable() {
 			public void run() {
+				int[] results = new int[requested.length];
+				for (int i = 0; i < requested.length; i++)
+					results[i] = checkSelfPermission(requested[i]);
 				onRequestPermissionsResult(requestCode, requested, results, deviceId);
 			}
-		});
+		};
+		final Handler handler = new Handler(Looper.getMainLooper());
+		if (java.util.Arrays.asList(requested).contains(android.Manifest.permission.CAMERA)
+		    && PackageManager.canAskForCamera(getPackageName())) {
+			new Thread("camera permission") {
+				public void run() {
+					android.hardware.camera2.impl.ExternalCameraDevice.askUser();
+					handler.post(answer);
+				}
+			}.start();
+		} else {
+			handler.post(answer);
+		}
 	}
 
 	public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {}

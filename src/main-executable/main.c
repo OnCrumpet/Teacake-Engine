@@ -1325,8 +1325,12 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	const char *app_id = g_application_get_application_id(G_APPLICATION(app));
 	GdkToplevel *toplevel = GDK_TOPLEVEL(gtk_native_get_surface(GTK_NATIVE(window)));
 	if (GDK_IS_WAYLAND_TOPLEVEL(toplevel) && !d->apk_instrumentation_class && !strcmp(app_id, "com.example.demo_application")) {
+		atl_set_window_app_id(package_name);
 		gdk_wayland_toplevel_set_application_id(GDK_WAYLAND_TOPLEVEL(toplevel), package_name);
 	}
+
+	if (!atl_process_name && getenv("ATL_NEW_MENU_ENTRY"))
+		atl_new_menu_entry();
 
 	if (!atl_process_name) // in another process, once its window shows (Activity.nativeShowWindowFor())
 		update_config_for_window(GTK_WINDOW(window));

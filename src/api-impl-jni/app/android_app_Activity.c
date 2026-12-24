@@ -1463,6 +1463,77 @@ static gboolean window_ready_when_sized(gpointer user_data)
 static char *starter_handle = NULL;
 static char *child_app_id = NULL;
 
+const char *atl_window_app_id(void)
+{
+	return child_app_id ? child_app_id : g_application_get_application_id(g_application_get_default());
+}
+
+void atl_set_window_app_id(const char *app_id)
+{
+	g_free(child_app_id);
+	child_app_id = g_strdup(app_id);
+}
+
+/* GNOME Shell shows a portal's question only while an app is focused whose id is the Flatpak's (accessDialog.js), and
+ * the windows of the apps have ids of their own, for their icons and menu entries. So the focused window carries the
+ * Flatpak's id while the question is asked. */
+static GtkWindow *asking_window;
+
+static GtkWindow *focused_window(void)
+{
+	GListModel *toplevels = gtk_window_get_toplevels();
+	for (guint i = 0; i < g_list_model_get_n_items(toplevels); i++) {
+		g_autoptr(GtkWindow) window = g_list_model_get_item(toplevels, i);
+		if (gtk_window_is_active(window))
+			return window;
+	}
+	return NULL;
+}
+
+gboolean atl_take_portal_identity(void)
+{
+	GtkWindow *window = focused_window();
+	if (!window)
+		return FALSE;
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+	if (GDK_IS_WAYLAND_TOPLEVEL(surface)) {
+		g_autoptr(GKeyFile) info = g_key_file_new();
+		g_autofree char *id = NULL;
+		if (g_key_file_load_from_file(info, "/.flatpak-info", G_KEY_FILE_NONE, NULL))
+			id = g_key_file_get_string(info, "Application", "name", NULL);
+		if (id) {
+			gdk_wayland_toplevel_set_application_id(GDK_TOPLEVEL(surface), id);
+			gdk_display_sync(gdk_surface_get_display(surface));
+			g_set_weak_pointer(&asking_window, window);
+		}
+	}
+	return TRUE;
+}
+
+void atl_drop_portal_identity(void)
+{
+	if (asking_window) {
+		GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(asking_window));
+		if (surface && GDK_IS_WAYLAND_TOPLEVEL(surface))
+			gdk_wayland_toplevel_set_application_id(GDK_TOPLEVEL(surface), atl_window_app_id());
+		g_clear_weak_pointer(&asking_window);
+	}
+}
+
+/* GNOME Shell takes some seconds to notice a menu entry made just before the app opened, and finds the entry of a
+ * window, with its name and icon, only when its id is set: so set it anew */
+static gboolean find_menu_entry_again(gpointer unused)
+{
+	if (!asking_window && atl_take_portal_identity())
+		atl_drop_portal_identity();
+	return G_SOURCE_REMOVE;
+}
+
+void atl_new_menu_entry(void)
+{
+	g_timeout_add_seconds(6, find_menu_entry_again, NULL);
+}
+
 /* the window of another process (starter_below()): shown transient for the starter's window */
 static void child_window_show(void)
 {

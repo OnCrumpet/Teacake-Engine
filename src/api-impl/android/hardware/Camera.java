@@ -116,7 +116,7 @@ public class Camera {
 	public static void getCameraInfo(int cameraId, CameraInfo cameraInfo) {
 		if (cameraId < 0 || cameraId >= getNumberOfCameras())
 			throw new RuntimeException("Unknown camera ID");
-		int facing = android.hardware.camera2.impl.ExternalCameraDevice.getLensFacing();
+		int facing = android.hardware.camera2.impl.ExternalCameraDevice.getLensFacing(android.hardware.camera2.impl.ExternalCameraDevice.getCameraIds()[cameraId]);
 		cameraInfo.facing = facing == android.hardware.camera2.CameraMetadata.LENS_FACING_BACK ? CameraInfo.CAMERA_FACING_BACK : CameraInfo.CAMERA_FACING_FRONT;
 		cameraInfo.orientation = android.hardware.camera2.impl.ExternalCameraDevice.getSensorOrientation();
 		cameraInfo.canDisableShutterSound = true;

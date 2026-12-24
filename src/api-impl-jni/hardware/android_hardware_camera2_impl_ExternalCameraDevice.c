@@ -28,6 +28,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../app/android_app_Activity.h"
 #include "../graphics/surface_target.h"
 #include "../media/sws_cache.h"
 #include "../media/video_rotate.h"
@@ -272,6 +273,66 @@ static void camera_access_done(GObject *source, GAsyncResult *result, gpointer d
 	}
 }
 
+/* atl_take_portal_identity() for a thread that is not the main one */
+struct portal_identity {
+	GMutex lock;
+	GCond cond;
+	gboolean done;
+	gboolean focused;
+	int refs;
+};
+
+static void portal_identity_unref(struct portal_identity *identity)
+{
+	if (g_atomic_int_dec_and_test(&identity->refs)) {
+		g_mutex_clear(&identity->lock);
+		g_cond_clear(&identity->cond);
+		g_free(identity);
+	}
+}
+
+static gboolean take_portal_identity_idle(gpointer data)
+{
+	struct portal_identity *identity = data;
+	g_mutex_lock(&identity->lock);
+	if (!identity->done) { /* else nobody waits any more */
+		identity->focused = atl_take_portal_identity();
+		identity->done = TRUE;
+		g_cond_signal(&identity->cond);
+	}
+	g_mutex_unlock(&identity->lock);
+	portal_identity_unref(identity);
+	return G_SOURCE_REMOVE;
+}
+
+/* waits until a window of the app is focused, for up to 10 seconds, and gives it the Flatpak's id. On the main thread
+ * nothing can be waited for */
+static void prepare_portal_question(void)
+{
+	if (g_main_context_is_owner(g_main_context_default())) {
+		atl_take_portal_identity();
+		return;
+	}
+	gint64 end = g_get_monotonic_time() + 10 * G_TIME_SPAN_SECOND;
+	gboolean focused = FALSE;
+	while (!focused && g_get_monotonic_time() < end) {
+		struct portal_identity *identity = g_new0(struct portal_identity, 1);
+		g_mutex_init(&identity->lock);
+		g_cond_init(&identity->cond);
+		identity->refs = 2;
+		g_idle_add(take_portal_identity_idle, identity);
+		g_mutex_lock(&identity->lock);
+		while (!identity->done && g_cond_wait_until(&identity->cond, &identity->lock, end))
+			;
+		identity->done = TRUE;
+		focused = identity->focused;
+		g_mutex_unlock(&identity->lock);
+		portal_identity_unref(identity);
+		if (!focused)
+			g_usleep(100000);
+	}
+}
+
 /* the PipeWire remote of the camera portal (org.freedesktop.portal.Camera). OpenPipeWireRemote succeeds without a
  * dialog once the user has allowed the app (the portal's permission store says yes) and fails otherwise; only
  * with request_access, ATL asks with AccessCamera first, which shows the desktop's dialog if the user has not
@@ -286,9 +347,11 @@ static int portal_camera_remote(gboolean request_access, gboolean *denied)
 		fd = xdp_portal_open_pipewire_remote_for_camera(portal);
 		if (fd < 0 && request_access) {
 			int state = 0;
+			prepare_portal_question();
 			xdp_portal_access_camera(portal, NULL, XDP_CAMERA_FLAG_NONE, NULL, camera_access_done, &state);
 			while (!state)
 				g_main_context_iteration(ctx, TRUE);
+			g_idle_add_once((GSourceOnceFunc)atl_drop_portal_identity, NULL);
 			if (state == 1)
 				fd = xdp_portal_open_pipewire_remote_for_camera(portal);
 			else

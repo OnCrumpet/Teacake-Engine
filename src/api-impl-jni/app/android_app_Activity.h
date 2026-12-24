@@ -1,6 +1,14 @@
 #include <gtk/gtk.h>
 #include <jni.h>
 
+/* the application ID of the app's windows on Wayland, and main.c's setting of one that GApplication does not have */
+const char *atl_window_app_id(void);
+void atl_set_window_app_id(const char *app_id);
+/* on the main thread, around a question of the desktop's portals (camera, location): FALSE while no window is focused */
+gboolean atl_take_portal_identity(void);
+void atl_drop_portal_identity(void);
+/* the menu entry of the app is new */
+void atl_new_menu_entry(void);
 void activity_start(JNIEnv *env, jobject activity_object);
 void activity_window_ready(void);
 void activity_close_all(void);
