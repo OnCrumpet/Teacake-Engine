@@ -21,6 +21,9 @@ import android.atl.annotation.Export;
 import android.util.Log;
 import android.util.PrefixPrinter;
 import android.util.Printer;
+import android.view.View;
+
+import java.util.ArrayList;
 
 /**
  * Class used to run a message loop for a thread.  Threads by default do
@@ -123,6 +126,38 @@ public final class Looper {
 		loop(myLooper(), false);
 	}
 
+	/* views of windows that were attached and not laid out yet, and how long messages may still wait for them */
+	private static final ArrayList<View> sUnlaid = new ArrayList<>();
+	private static long sUnlaidDeadline;
+	private static final int LAYOUT_TIMEOUT_MILLIS = 500; // for a window that is not shown
+
+	/** @hide AOSP attaches, measures and lays out a new window in one call (ViewRootImpl.performTraversals()), so no
+	 * message runs in between. Here GTK lays it out with its next frame; until then the messages wait. Compose apps
+	 * rely on it: an effect of the first composition may use what only the first layout sets up. */
+	public static void waitForLayout(View root) {
+		sUnlaid.add(root);
+		sUnlaidDeadline = 0;
+	}
+
+	private static boolean waitsForLayout() {
+		for (int i = sUnlaid.size() - 1; i >= 0; i--) {
+			View root = sUnlaid.get(i);
+			if (root.isLaidOut() || !root.isAttachedToWindow())
+				sUnlaid.remove(i);
+		}
+		if (sUnlaid.isEmpty())
+			return false;
+		long now = SystemClock.uptimeMillis();
+		if (sUnlaidDeadline == 0)
+			sUnlaidDeadline = now + LAYOUT_TIMEOUT_MILLIS;
+		if (now >= sUnlaidDeadline) {
+			sUnlaid.clear();
+			return false;
+		}
+		sMainLooper.mQueue.pollAgainIn(4);
+		return true;
+	}
+
 	/**
 	 * Run the message queue in this thread. Be sure to call
 	 * {@link #quit()} to end the loop.
@@ -156,6 +191,8 @@ public final class Looper {
 		//final long ident = Binder.clearCallingIdentity();
 
 		for (;;) {
+			if (me == sMainLooper && !nested && waitsForLayout())
+				return;
 			Message msg = queue.next(nested); // might block
 			if (msg == null) {
 				// No message indicates that the message queue is quitting.

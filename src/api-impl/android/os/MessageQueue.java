@@ -148,6 +148,12 @@ public final class MessageQueue {
 		return next(main != null && main.mQueue == this);
 	}
 
+	/* of the main thread: GLib asks again after the time, or when a message comes */
+	void pollAgainIn(int millis) {
+		if (mPtr != 0)
+			nativePollOnce(mPtr, millis);
+	}
+
 	/* nested: a loop of the app on the main thread (Looper.loop()), which waits in GLib's main loop instead of
 	 * returning to it */
 	Message next(boolean nested) {

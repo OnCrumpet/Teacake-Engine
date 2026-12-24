@@ -181,6 +181,7 @@ public class Window {
 				if (Window.this.callback != null)
 					Window.this.callback.onAttachedToWindow();
 				Window.this.requestApplyInsets();
+				Looper.waitForLayout(this);
 			}
 
 			@Override
