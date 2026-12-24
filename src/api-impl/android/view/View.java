@@ -3104,6 +3104,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		int oldH = bottom - top;
 		this.layouted = true;
 		setFrame(l, t, r, b);
+		/* a native container (ScrollView) has no layoutInternal() that would tell it; React Native's scroll views
+		 * show only the rows that are inside of the size they have heard of */
+		if (sizeChanged && this instanceof ViewGroup && gtkReady() && !native_hasAndroidLayout(widget))
+			onSizeChanged(r - l, b - t, oldW, oldH);
 		if (!gtkReady())                      // a view off the main thread is not shown: only the Java frame
 			;
 		else if (this.in_layout)              // check re-entrancy
