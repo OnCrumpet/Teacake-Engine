@@ -500,12 +500,24 @@ static void post_set_stage(WebKitWebView *web_view, int stage)
 	g_object_set_data(G_OBJECT(web_view), "atl-post", GINT_TO_POINTER(stage));
 }
 
+/* loadUrl("about:blank"): apps empty a WebView that way right before the load they want (react-native-webview does for
+ * every new WebView). Chromium's second navigation then cancels the first, but WebKit has the empty page finish in
+ * between, and what the app puts into the page from onPageFinished() is lost with it. So the empty page is loaded once the
+ * app is done with its turn of the main loop, unless it started another load ("atl-blank-load", the source). */
+static void blank_load_cancel(WebKitWebView *web_view)
+{
+	guint source = GPOINTER_TO_UINT(g_object_steal_data(G_OBJECT(web_view), "atl-blank-load"));
+	if (source)
+		g_source_remove(source);
+}
+
 /* A load of the app (loadUrl(), loadData*(), reload(), postUrl()): Chromium (AwContentBrowserClient::
  * ShouldOverrideUrlLoading()) does not offer application-initiated navigations to shouldOverrideUrlLoading()
  * unless they are a redirect. WebKit's navigation action does not say who started it, so the app's load is marked
  * until its own policy decision (or its start, if WebKit asks none) */
 static void app_load_begin(WebKitWebView *web_view)
 {
+	blank_load_cancel(web_view);
 	g_object_set_data(G_OBJECT(web_view), "atl-app-load", GINT_TO_POINTER(1));
 	g_object_set_data(G_OBJECT(web_view), "atl-data-pending", NULL);
 }
@@ -515,6 +527,15 @@ static gboolean app_load_take(WebKitWebView *web_view)
 	gboolean app_load = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load"));
 	g_object_set_data(G_OBJECT(web_view), "atl-app-load", NULL);
 	return app_load;
+}
+
+static gboolean blank_load_start(gpointer user_data)
+{
+	WebKitWebView *web_view = user_data;
+	g_object_steal_data(G_OBJECT(web_view), "atl-blank-load");
+	app_load_begin(web_view);
+	webkit_web_view_load_uri(web_view, "about:blank");
+	return G_SOURCE_REMOVE;
 }
 
 /* The app's load of a main frame document: as Chromium does for any request, the app's WebViewClient is asked first
@@ -598,6 +619,14 @@ static void main_frame_answered(GObject *source, GAsyncResult *result, gpointer 
 static void load_request(JNIEnv *env, jobject this, WebKitWebView *web_view, WebKitURIRequest *request)
 {
 	const char *uri = webkit_uri_request_get_uri(request);
+	blank_load_cancel(web_view);
+	if (strcmp(uri, "about:blank") == 0) {
+		// a main frame load that still waits for the app's answer is replaced too
+		g_object_set_data(G_OBJECT(web_view), "atl-main-frame-load", GUINT_TO_POINTER(GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(web_view), "atl-main-frame-load")) + 1));
+		guint source = g_idle_add_full(G_PRIORITY_DEFAULT, blank_load_start, g_object_ref(web_view), g_object_unref);
+		g_object_set_data(G_OBJECT(web_view), "atl-blank-load", GUINT_TO_POINTER(source));
+		return;
+	}
 	if (!intercept_pages || !(g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:"))) {
 		app_load_begin(web_view);
 		webkit_web_view_load_request(web_view, request);
@@ -705,6 +734,9 @@ static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_
 /* same-document navigations (e.g. only the fragment changed) don't emit load-changed, but Android still calls onPageFinished */
 static void web_view_uri_changed(WebKitWebView *web_view, GParamSpec *pspec, gpointer user_data)
 {
+	// the URI of a load that the app just asked for is not a page that finished
+	if (g_object_get_data(G_OBJECT(web_view), "atl-app-load"))
+		return;
 	if (!webkit_web_view_is_loading(web_view))
 		web_view_load_changed(web_view, WEBKIT_LOAD_FINISHED, user_data);
 }
@@ -902,6 +934,7 @@ static void park_web_view(WebKitWebView *webview, gpointer wrapper)
 	if (g_object_get_data(G_OBJECT(webview), "atl-parked"))
 		return;
 	g_object_set_data(G_OBJECT(webview), "atl-parked", GINT_TO_POINTER(1));
+	blank_load_cancel(webview);
 	webkit_web_view_stop_loading(webview);
 	WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(webview);
 	g_signal_handlers_disconnect_by_data(content_manager, wrapper);
@@ -1671,8 +1704,10 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadUrlWithHeaders(JN
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1stopLoading(JNIEnv *env, jobject this, jlong widget_ptr)
 {
 	GtkWidget *webview = _PTR(widget_ptr);
-	if (WEBKIT_IS_WEB_VIEW(webview))
+	if (WEBKIT_IS_WEB_VIEW(webview)) {
+		blank_load_cancel(WEBKIT_WEB_VIEW(webview));
 		webkit_web_view_stop_loading(WEBKIT_WEB_VIEW(webview));
+	}
 }
 
 JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1canGoBackOrForward(JNIEnv *env, jobject this, jlong widget_ptr, jint steps)
@@ -1727,7 +1762,7 @@ JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1getUrl(JNIEnv *env
 	GtkWidget *webview = _PTR(widget_ptr);
 	if (!WEBKIT_IS_WEB_VIEW(webview))
 		return NULL;
-	const char *uri = webkit_web_view_get_uri(WEBKIT_WEB_VIEW(webview));
+	const char *uri = g_object_get_data(G_OBJECT(webview), "atl-blank-load") ? "about:blank" : webkit_web_view_get_uri(WEBKIT_WEB_VIEW(webview));
 	return uri ? _JSTRING(uri) : NULL;
 }
 
