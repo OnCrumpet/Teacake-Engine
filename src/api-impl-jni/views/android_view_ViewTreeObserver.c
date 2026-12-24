@@ -4,9 +4,25 @@
 #include "../util.h"
 #include "../generated_headers/android_view_ViewTreeObserver.h"
 
+static gboolean request_layout_phase(GtkWidget *window, GdkFrameClock *clock, gpointer user_data)
+{
+	gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_LAYOUT);
+	return G_SOURCE_REMOVE;
+}
+
 static void on_global_layout_callback(GdkFrameClock *clock, jobject view_tree_observer)
 {
 	JNIEnv *env = get_jni_env();
+	/* On AOSP a layout that a listener requests is done in the next frame, after this one is drawn. GTK does it
+	 * right away and tells the listeners again: one that requests a layout each time (SuperTuxKart, for its
+	 * SurfaceView) would keep the window from being drawn at all. So they are told once in each frame, and the
+	 * next time in the next one. */
+	jlong frame = gdk_frame_clock_get_frame_counter(clock);
+	if (_GET_LONG_FIELD(view_tree_observer, "onGlobalLayout_frame") == frame) {
+		gtk_widget_add_tick_callback(_PTR(_GET_LONG_FIELD(view_tree_observer, "window")), request_layout_phase, NULL, NULL);
+		return;
+	}
+	_SET_LONG_FIELD(view_tree_observer, "onGlobalLayout_frame", frame);
 	J__ViewTreeObserver__dispatchOnGlobalLayout(env, view_tree_observer);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);

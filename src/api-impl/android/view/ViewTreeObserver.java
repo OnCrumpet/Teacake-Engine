@@ -60,6 +60,7 @@ public final class ViewTreeObserver {
 
 	// accessed from native code
 	private long onGlobalLayout_signal_handle = 0;
+	private long onGlobalLayout_frame = -1; // the frame in which the listeners were told last
 	private long onPreDraw_signal_handle = 0;
 
 	private long window;
