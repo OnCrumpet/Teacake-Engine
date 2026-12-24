@@ -83,7 +83,8 @@
 #include "linker_sleb128.h"
 
 #define ALLOW_SYMBOLS_FROM_MAIN 1
-#define SO_MAX 128
+/* Krita alone has 280 libraries; the table is only backed by memory where it is used */
+#define SO_MAX 2048
 
 /* the app's lib dir and data dirs, "<apk>!/lib/<abi>" of the APK and each split APK (LoadedApk.makePaths()), the
  * lib dirs of other packages whose code the app loads */
