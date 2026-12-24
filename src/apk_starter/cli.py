@@ -38,7 +38,8 @@ if re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,15}", _SUFFIX):
 RUN_REF = f"{APP_ID}//{_PROFILE}" if PROFILE_RE.fullmatch(_PROFILE) else APP_ID     # its Flatpak branch
 # The portal's menu entries run the current branch (no --branch), so a test build makes none: its apps start from
 # its own window.
-MENU_ENTRIES = RUN_REF == APP_ID
+# Another launcher that makes the entries itself says so with APK_STARTER_MENU_ENTRIES=0.
+MENU_ENTRIES = RUN_REF == APP_ID and os.environ.get("APK_STARTER_MENU_ENTRIES") != "0"
 VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details")
 DISPLAY_VARS = ("WAYLAND_DISPLAY", "DISPLAY")
 
