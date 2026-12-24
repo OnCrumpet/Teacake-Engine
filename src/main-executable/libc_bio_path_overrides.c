@@ -100,7 +100,7 @@ bool apply_path_overrides(char **path)
 
 	/* TODO: read the overrides from a config file */
 	/* TODO: compare with canonicalized path */
-	if (!strcmp(*path, "/system/etc/fonts.xml")) {
+	if (!strcmp(*path, "/system/etc/fonts.xml") && !file_exists(*path)) {
 		for (char **override = fonts_overrides(); *override; override++) {
 			if (file_exists(*override)) {
 				*path = *override;
@@ -112,7 +112,7 @@ bool apply_path_overrides(char **path)
 	/* AOSP seems to put all the fonts in `/system/fonts`. On a standard Linux distro, the font
 	 * could be anywhere, so we need to get all the fonts fontconfig knows about and check
 	 * if the filename matches. */
-	if (starts_with(*path, "/system/fonts/")) {
+	if (starts_with(*path, "/system/fonts/") && !file_exists(*path)) {
 		char *font_filename = strchr(*path + 8, '/'); // after /fonts
 		char *new_path = get_font_path(font_filename);
 		if (new_path)
@@ -132,7 +132,7 @@ bool apply_path_overrides(char **path)
 		free_path = true;
 	}
 
-	if (starts_with(*path, "/system/") || starts_with(*path, "/data/")) {
+	if ((starts_with(*path, "/system/") || starts_with(*path, "/data/")) && !file_exists(*path)) {
 		fprintf(stderr, "%s: !!! app trying to access >%s<, which will certainly fail\n", __func__, *path);
 		fflush(stderr);
 	}

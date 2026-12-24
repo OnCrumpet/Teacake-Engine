@@ -877,7 +877,19 @@ static void init_native_bridge(JNIEnv *env)
 	if (NativeBridgeInitialized())
 		return;
 	const char *instruction_set = pre_initialize_native_bridge();
-	if (instruction_set && !InitializeNativeBridge(env, instruction_set))
+	if (!instruction_set)
+		return;
+	/* The bridged code's C library takes the environment as it is now. It finds there what bionic_getenv() tells
+	 * native code of this processor; the host's libraries (ART looks for its files in ANDROID_ROOT) do not. */
+	char *home = g_strdup(g_getenv("HOME"));
+	g_unsetenv("HOME");
+	g_setenv("ANDROID_ROOT", "/system", TRUE);
+	bool ok = InitializeNativeBridge(env, instruction_set);
+	g_unsetenv("ANDROID_ROOT");
+	if (home)
+		g_setenv("HOME", home, TRUE);
+	g_free(home);
+	if (!ok)
 		fprintf(stderr, "native bridge: initialization for %s failed\n", instruction_set);
 }
 
