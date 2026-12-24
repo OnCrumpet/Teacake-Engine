@@ -7,6 +7,15 @@ import java.util.Objects;
 import java.util.concurrent.Executor;
 
 public class UiModeManager {
+	public static String ACTION_ENTER_CAR_MODE = "android.app.action.ENTER_CAR_MODE";
+	public static String ACTION_EXIT_CAR_MODE = "android.app.action.EXIT_CAR_MODE";
+	public static String ACTION_ENTER_DESK_MODE = "android.app.action.ENTER_DESK_MODE";
+	public static String ACTION_EXIT_DESK_MODE = "android.app.action.EXIT_DESK_MODE";
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DISABLE_CAR_MODE_GO_HOME = 1;
+	public static final int ENABLE_CAR_MODE_ALLOW_SLEEP = 2;
+	public static final int ENABLE_CAR_MODE_GO_CAR_HOME = 1;
+
 
 	public int getCurrentModeType() {
 		return Context.sys_config.uiMode & Configuration.UI_MODE_TYPE_MASK;

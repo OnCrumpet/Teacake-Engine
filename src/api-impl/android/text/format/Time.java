@@ -6,6 +6,25 @@ import android.util.TimeFormatException;
 import java.util.TimeZone;
 
 public class Time {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FRIDAY = 5;
+	public static final int HOUR = 3;
+	public static final int MINUTE = 2;
+	public static final int MONDAY = 1;
+	public static final int MONDAY_BEFORE_JULIAN_EPOCH = 0x00253d89;
+	public static final int MONTH = 5;
+	public static final int MONTH_DAY = 4;
+	public static final int SATURDAY = 6;
+	public static final int SECOND = 1;
+	public static final int SUNDAY = 0;
+	public static final int THURSDAY = 4;
+	public static final int TUESDAY = 2;
+	public static final int WEDNESDAY = 3;
+	public static final int WEEK_DAY = 7;
+	public static final int WEEK_NUM = 9;
+	public static final int YEAR = 6;
+	public static final int YEAR_DAY = 8;
+
 
 	public static final int EPOCH_JULIAN_DAY = 2440588;
 

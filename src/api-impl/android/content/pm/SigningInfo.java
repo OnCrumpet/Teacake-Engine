@@ -10,6 +10,12 @@ import android.os.Parcelable;
  * (ATL knows no key rotation, so there are no past signing certificates).
  */
 public final class SigningInfo implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int VERSION_JAR = 1;
+	public static final int VERSION_SIGNING_BLOCK_V2 = 2;
+	public static final int VERSION_SIGNING_BLOCK_V3 = 3;
+	public static final int VERSION_SIGNING_BLOCK_V4 = 4;
+
 	private final Signature[] signatures;
 
 	/* AOSP SigningInfo(Parcel) / writeToParcel() / CREATOR: the wire format of android-14's SigningDetails (unknown flag,

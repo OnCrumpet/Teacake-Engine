@@ -24,6 +24,22 @@ import android.text.TextUtils;
  * AndroidManifest.xml's &lt;permission&gt; tags.
  */
 public class PermissionInfo extends PackageItemInfo implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FLAG_HARD_RESTRICTED = 4;
+	public static final int FLAG_IMMUTABLY_RESTRICTED = 16;
+	public static final int FLAG_INSTALLED = 0x40000000;
+	public static final int FLAG_SOFT_RESTRICTED = 8;
+	public static final int PROTECTION_FLAG_APPOP = 64;
+	public static final int PROTECTION_FLAG_INSTALLER = 256;
+	public static final int PROTECTION_FLAG_INSTANT = 4096;
+	public static final int PROTECTION_FLAG_PRE23 = 128;
+	public static final int PROTECTION_FLAG_PREINSTALLED = 1024;
+	public static final int PROTECTION_FLAG_PRIVILEGED = 16;
+	public static final int PROTECTION_FLAG_RUNTIME_ONLY = 8192;
+	public static final int PROTECTION_FLAG_SETUP = 2048;
+	public static final int PROTECTION_FLAG_VERIFIER = 512;
+	public static final int PROTECTION_INTERNAL = 4;
+
 	/**
 	 * A normal application value for {@link #protectionLevel}, corresponding
 	 * to the <code>normal</code> value of

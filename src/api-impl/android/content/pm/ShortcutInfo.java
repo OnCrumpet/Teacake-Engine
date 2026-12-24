@@ -16,6 +16,17 @@ import java.util.Set;
 
 /* AOSP ShortcutInfo: what the builder was given; ShortcutManager marks the dynamic ones */
 public class ShortcutInfo implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DISABLED_REASON_APP_CHANGED = 2;
+	public static final int DISABLED_REASON_BACKUP_NOT_SUPPORTED = 101;
+	public static final int DISABLED_REASON_BY_APP = 1;
+	public static final int DISABLED_REASON_OTHER_RESTORE_ISSUE = 103;
+	public static final int DISABLED_REASON_SIGNATURE_MISMATCH = 102;
+	public static final int DISABLED_REASON_UNKNOWN = 3;
+	public static final int DISABLED_REASON_VERSION_LOWER = 100;
+	public static final String SHORTCUT_CATEGORY_CONVERSATION = "android.shortcut.conversation";
+	public static final int SURFACE_LAUNCHER = 1;
+
 	public static final Creator<ShortcutInfo> CREATOR = null;
 
 	public static final int DISABLED_REASON_NOT_DISABLED = 0;

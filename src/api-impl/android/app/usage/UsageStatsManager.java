@@ -4,6 +4,10 @@ import java.util.Collections;
 import java.util.List;
 
 public class UsageStatsManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_EVENT_ACTION = "android.app.usage.extra.EVENT_ACTION";
+	public static final String EXTRA_EVENT_CATEGORY = "android.app.usage.extra.EVENT_CATEGORY";
+
 	/* AOSP UsageStatsManager standby buckets */
 	public static final int STANDBY_BUCKET_EXEMPTED = 5;
 	public static final int STANDBY_BUCKET_ACTIVE = 10;

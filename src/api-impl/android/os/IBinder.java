@@ -3,6 +3,12 @@ package android.os;
 import java.io.FileDescriptor;
 
 public interface IBinder {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DUMP_TRANSACTION = 0x5f444d50;
+	public static final int LIKE_TRANSACTION = 0x5f4c494b;
+	public static final int PING_TRANSACTION = 0x5f504e47;
+	public static final int TWEET_TRANSACTION = 0x5f545754;
+
 	/** AOSP IBinder.MAX_IPC_SIZE: the size of a transaction that is safe; ATL has no binder transactions */
 	int MAX_IPC_SIZE = 64 * 1024;
 

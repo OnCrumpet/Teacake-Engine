@@ -12,6 +12,9 @@ import java.util.UUID;
 /* AOSP StorageVolume with the fields StorageManagerService fills in for the primary emulated volume,
  * the only volume ATL has (external storage, always mounted) */
 public class StorageVolume implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_STORAGE_VOLUME = "android.os.storage.extra.STORAGE_VOLUME";
+
 	private File mPath = Environment.getExternalStorageDirectory();
 	private String mDescription = "Internal shared storage"; // AOSP R.string.storage_internal
 	private boolean mPrimary = true;

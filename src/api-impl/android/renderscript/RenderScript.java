@@ -7,6 +7,11 @@ import android.content.Context;
  * ScriptIntrinsicBlur) are plain Java, computing like AOSP's CPU reference implementation (frameworks/rs/cpu_ref).
  * Not provided: custom scripts (ScriptC), the other intrinsics, 2D/3D/cubemap and mipmaps. */
 public class RenderScript {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int CREATE_FLAG_LOW_LATENCY = 2;
+	public static final int CREATE_FLAG_LOW_POWER = 4;
+	public static final int CREATE_FLAG_NONE = 0;
+
 	private boolean mDestroyed;
 	private RSMessageHandler mMessageHandler;
 

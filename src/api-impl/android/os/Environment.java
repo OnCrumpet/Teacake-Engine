@@ -31,6 +31,9 @@ class StorageVolume {}
  * Provides access to environment variables.
  */
 public class Environment {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String MEDIA_EJECTING = "ejecting";
+
 	private static final String TAG = "Environment";
 
 	private static File app_data_dir_file = null;

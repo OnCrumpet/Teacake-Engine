@@ -22,6 +22,14 @@ import android.window.OnBackInvokedDispatcher;
 import android.window.WindowOnBackInvokedDispatcher;
 
 public class Window {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DECOR_CAPTION_SHADE_AUTO = 0;
+	public static final int DECOR_CAPTION_SHADE_DARK = 2;
+	public static final int DECOR_CAPTION_SHADE_LIGHT = 1;
+	public static final int ID_ANDROID_CONTENT = 0x01020002;
+	public static final String NAVIGATION_BAR_BACKGROUND_TRANSITION_NAME = "android:navigation:background";
+	public static final String STATUS_BAR_BACKGROUND_TRANSITION_NAME = "android:status:background";
+
 	public static final int FEATURE_OPTIONS_PANEL = 0;
 	public static final int FEATURE_NO_TITLE = 1;
 	public static final int FEATURE_PROGRESS = 2;

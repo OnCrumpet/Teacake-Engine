@@ -1,6 +1,15 @@
 package android.net;
 
 public final class NetworkCapabilities implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int NET_CAPABILITY_LOCAL_NETWORK = 36;
+	public static final int NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED = 37;
+	public static final int NET_ENTERPRISE_ID_1 = 1;
+	public static final int NET_ENTERPRISE_ID_2 = 2;
+	public static final int NET_ENTERPRISE_ID_3 = 3;
+	public static final int NET_ENTERPRISE_ID_4 = 4;
+	public static final int NET_ENTERPRISE_ID_5 = 5;
+
 	/* ATL: AOSP NetworkCapabilities redaction constants (@hide), values as in modules_Connectivity */
 	public static final long REDACT_NONE = 0;
 	public static final long REDACT_FOR_ACCESS_FINE_LOCATION = 1 << 0;

@@ -2,6 +2,14 @@ package android.app.usage;
 
 /* AOSP StorageStats without the Parcelable part */
 public final class StorageStats implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int APP_DATA_TYPE_FILE_TYPE_APK = 3;
+	public static final int APP_DATA_TYPE_FILE_TYPE_CURRENT_PROFILE = 2;
+	public static final int APP_DATA_TYPE_FILE_TYPE_DEXOPT_ARTIFACT = 0;
+	public static final int APP_DATA_TYPE_FILE_TYPE_DM = 4;
+	public static final int APP_DATA_TYPE_FILE_TYPE_REFERENCE_PROFILE = 1;
+	public static final int APP_DATA_TYPE_LIB = 5;
+
 	/** {@hide} */ public long codeBytes;
 	/** {@hide} */ public long dataBytes;
 	/** {@hide} */ public long cacheBytes;

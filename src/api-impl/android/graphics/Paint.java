@@ -5,6 +5,20 @@ import android.os.LocaleList;
 import java.util.Locale;
 
 public class Paint {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int END_HYPHEN_EDIT_INSERT_ARMENIAN_HYPHEN = 3;
+	public static final int END_HYPHEN_EDIT_INSERT_HYPHEN = 2;
+	public static final int END_HYPHEN_EDIT_INSERT_MAQAF = 4;
+	public static final int END_HYPHEN_EDIT_INSERT_UCAS_HYPHEN = 5;
+	public static final int END_HYPHEN_EDIT_INSERT_ZWJ_AND_HYPHEN = 6;
+	public static final int END_HYPHEN_EDIT_NO_EDIT = 0;
+	public static final int END_HYPHEN_EDIT_REPLACE_WITH_HYPHEN = 1;
+	public static final int START_HYPHEN_EDIT_INSERT_HYPHEN = 1;
+	public static final int START_HYPHEN_EDIT_INSERT_ZWJ = 2;
+	public static final int START_HYPHEN_EDIT_NO_EDIT = 0;
+	public static final int TEXT_RUN_FLAG_LEFT_EDGE = 8192;
+	public static final int TEXT_RUN_FLAG_RIGHT_EDGE = 16384;
+
 	public static final int ANTI_ALIAS_FLAG = (1 << 0);
 	public static final int FILTER_BITMAP_FLAG = (1 << 1);
 	public static final int DITHER_FLAG = (1 << 2);

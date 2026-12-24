@@ -9,6 +9,9 @@ import android.os.Looper;
 import android.util.Slog;
 
 public abstract class JobService extends Service {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String PERMISSION_BIND = "android.permission.BIND_JOB_SERVICE";
+
 	private static final String TAG = "JobService";
 
 	public static final int JOB_END_NOTIFICATION_POLICY_DETACH = 0;

@@ -10,6 +10,17 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 public class DateUtils {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ABBREV_MONTH_FORMAT = "%b";
+	public static final String ABBREV_WEEKDAY_FORMAT = "%a";
+	public static final String HOUR_MINUTE_24 = "%H:%M";
+	public static final String MONTH_DAY_FORMAT = "%-d";
+	public static final String MONTH_FORMAT = "%B";
+	public static final String NUMERIC_MONTH_FORMAT = "%m";
+	public static final String WEEKDAY_FORMAT = "%A";
+	public static final String YEAR_FORMAT = "%Y";
+	public static final String YEAR_FORMAT_TWO_DIGITS = "%g";
+
 	public static final long SECOND_IN_MILLIS = 1000;
 	public static final long MINUTE_IN_MILLIS = SECOND_IN_MILLIS * 60;
 	public static final long HOUR_IN_MILLIS = MINUTE_IN_MILLIS * 60;

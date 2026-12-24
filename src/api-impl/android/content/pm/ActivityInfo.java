@@ -26,6 +26,25 @@ import android.util.Printer;
  * &lt;receiver&gt; tags.
  */
 public class ActivityInfo extends ComponentInfo implements android.os.Parcelable {
+	public String requiredDisplayCategory;
+	// constants of API 36 that native code and reflection look up by name
+	public static final int CONFIG_FONT_WEIGHT_ADJUSTMENT = 0x10000000;
+	public static final int CONFIG_RESOURCES_UNUSED = 0x08000000;
+	public static final int DOCUMENT_LAUNCH_ALWAYS = 2;
+	public static final int DOCUMENT_LAUNCH_INTO_EXISTING = 1;
+	public static final int DOCUMENT_LAUNCH_NEVER = 3;
+	public static final int DOCUMENT_LAUNCH_NONE = 0;
+	public static final int FLAG_ALLOW_UNTRUSTED_ACTIVITY_EMBEDDING = 0x10000000;
+	public static final int FLAG_AUTO_REMOVE_FROM_RECENTS = 8192;
+	public static final int FLAG_ENABLE_VR_MODE = 32768;
+	public static final int FLAG_PREFER_MINIMAL_POST_PROCESSING = 0x02000000;
+	public static final int FLAG_RELINQUISH_TASK_IDENTITY = 4096;
+	public static final int FLAG_RESUME_WHILE_PAUSING = 16384;
+	public static final int LAUNCH_SINGLE_INSTANCE_PER_TASK = 4;
+	public static final int PERSIST_ACROSS_REBOOTS = 2;
+	public static final int PERSIST_NEVER = 1;
+	public static final int PERSIST_ROOT_ONLY = 0;
+
 	/** Marks an int as a CONFIG_* bit mask (annotation only, as in AOSP's ActivityInfo). */
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.SOURCE)
 	public @interface Config {}

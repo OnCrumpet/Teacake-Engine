@@ -6,6 +6,12 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class Debug {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int SHOW_CLASSLOADER = 2;
+	public static final int SHOW_FULL_DETAIL = 1;
+	public static final int SHOW_INITIALIZED = 4;
+	public static final int TRACE_COUNT_ALLOCS = 1;
+
 	/* AOSP fills it from /proc/<pid>/smaps; ATL fills nothing (getMemoryInfo()), so all values are 0 */
 	public static class MemoryInfo implements Parcelable {
 		/** The proportional set size for dalvik heap.  (Doesn't include other Dalvik overhead.) */

@@ -427,6 +427,11 @@ import java.util.List;
  * @see AccessibilityNodeInfo
  */
 public final class AccessibilityEvent extends AccessibilityRecord implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int CONTENT_CHANGE_TYPE_CHECKED = 8192;
+	public static final int CONTENT_CHANGE_TYPE_EXPANDED = 16384;
+	public static final int CONTENT_CHANGE_TYPE_SUPPLEMENTAL_DESCRIPTION = 32768;
+
 	private static final String LOG_TAG = "AccessibilityEvent";
 
 	private static final boolean DEBUG = false; // AOSP: Log.isLoggable(LOG_TAG, Log.DEBUG) && Build.IS_DEBUGGABLE

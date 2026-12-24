@@ -6,6 +6,9 @@ import android.os.Bundle;
 import android.os.IBinder;
 
 public abstract class AbstractThreadedSyncAdapter {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int LOG_SYNC_DETAILS = 2743;
+
 	private final Context context;
 	private final SyncAdapterBinder binder = new SyncAdapterBinder();
 

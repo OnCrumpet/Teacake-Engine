@@ -55,6 +55,11 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 public class TextUtils {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int SAFE_STRING_FLAG_FIRST_LINE = 4;
+	public static final int SAFE_STRING_FLAG_SINGLE_LINE = 2;
+	public static final int SAFE_STRING_FLAG_TRIM = 1;
+
 
 	public static final int LINE_FEED_CODE_POINT = 10;
 	private static final int NBSP_CODE_POINT = 160;

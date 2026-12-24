@@ -9,6 +9,26 @@ public class CallLog {
 	public static final Uri CONTENT_URI = Uri.parse("content://" + AUTHORITY);
 
 	public static class Calls implements BaseColumns {
+		// constants of API 36 that native code and reflection look up by name
+		public static final long AUTO_MISSED_EMERGENCY_CALL = 1L;
+		public static final long AUTO_MISSED_MAXIMUM_DIALING = 4L;
+		public static final long AUTO_MISSED_MAXIMUM_RINGING = 2L;
+		public static final String COMPOSER_PHOTO_URI = "composer_photo_uri";
+		public static final String LOCATION = "location";
+		public static final String MISSED_REASON = "missed_reason";
+		public static final long MISSED_REASON_NOT_MISSED = 0L;
+		public static final String PRIORITY = "priority";
+		public static final int PRIORITY_NORMAL = 0;
+		public static final int PRIORITY_URGENT = 1;
+		public static final String SUBJECT = "subject";
+		public static final long USER_MISSED_CALL_FILTERS_TIMEOUT = 4194304L;
+		public static final long USER_MISSED_CALL_SCREENING_SERVICE_SILENCED = 2097152L;
+		public static final long USER_MISSED_DND_MODE = 262144L;
+		public static final long USER_MISSED_LOW_RING_VOLUME = 524288L;
+		public static final long USER_MISSED_NO_ANSWER = 65536L;
+		public static final long USER_MISSED_NO_VIBRATE = 1048576L;
+		public static final long USER_MISSED_SHORT_RING = 131072L;
+
 		public static final Uri CONTENT_URI = Uri.parse("content://call_log/calls");
 		public static final Uri SHADOW_CONTENT_URI = Uri.parse("content://call_log_shadow/calls");
 		public static final Uri CONTENT_FILTER_URI = Uri.parse("content://call_log/calls/filter");

@@ -17,6 +17,14 @@ import java.io.IOException;
  * that AOSP's native nativeCreate throws for an unreadable document. Callers handle this already.
  */
 public final class PdfRenderer implements AutoCloseable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DOCUMENT_LINEARIZED_TYPE_LINEARIZED = 1;
+	public static final int DOCUMENT_LINEARIZED_TYPE_NON_LINEARIZED = 0;
+	public static final int PDF_FORM_TYPE_ACRO_FORM = 1;
+	public static final int PDF_FORM_TYPE_NONE = 0;
+	public static final int PDF_FORM_TYPE_XFA_FOREGROUND = 3;
+	public static final int PDF_FORM_TYPE_XFA_FULL = 2;
+
 	private final int mPageCount;
 	private ParcelFileDescriptor mInput;
 	private Page mCurrentPage;

@@ -20,6 +20,14 @@ import java.util.Set;
 
 /* AOSP media/java/android/media/MediaRoute2Info.java */
 public final class MediaRoute2Info implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int TYPE_AUX_LINE = 19;
+	public static final int TYPE_HDMI_ARC = 10;
+	public static final int TYPE_HDMI_EARC = 29;
+	public static final int TYPE_LINE_ANALOG = 5;
+	public static final int TYPE_LINE_DIGITAL = 6;
+	public static final int TYPE_MULTICHANNEL_SPEAKER_GROUP = 32;
+
 	public static final Creator<MediaRoute2Info> CREATOR = new Creator<MediaRoute2Info>() {
 		@Override
 		public MediaRoute2Info createFromParcel(Parcel in) {

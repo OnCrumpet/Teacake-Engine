@@ -92,6 +92,39 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public class View implements Drawable.Callback, KeyEvent.Callback {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DATE = "creditCardExpirationDate";
+	public static final String AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_DAY = "creditCardExpirationDay";
+	public static final String AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_MONTH = "creditCardExpirationMonth";
+	public static final String AUTOFILL_HINT_CREDIT_CARD_EXPIRATION_YEAR = "creditCardExpirationYear";
+	public static final String AUTOFILL_HINT_CREDIT_CARD_NUMBER = "creditCardNumber";
+	public static final String AUTOFILL_HINT_CREDIT_CARD_SECURITY_CODE = "creditCardSecurityCode";
+	public static final String AUTOFILL_HINT_EMAIL_ADDRESS = "emailAddress";
+	public static final String AUTOFILL_HINT_NAME = "name";
+	public static final String AUTOFILL_HINT_PASSWORD = "password";
+	public static final String AUTOFILL_HINT_PHONE = "phone";
+	public static final String AUTOFILL_HINT_POSTAL_ADDRESS = "postalAddress";
+	public static final String AUTOFILL_HINT_POSTAL_CODE = "postalCode";
+	public static final String AUTOFILL_HINT_USERNAME = "username";
+	public static final int DRAG_FLAG_ACCESSIBILITY_ACTION = 1024;
+	public static final int DRAG_FLAG_GLOBAL = 256;
+	public static final int DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION = 64;
+	public static final int DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION = 128;
+	public static final int DRAG_FLAG_GLOBAL_SAME_APPLICATION = 4096;
+	public static final int DRAG_FLAG_GLOBAL_URI_READ = 1;
+	public static final int DRAG_FLAG_GLOBAL_URI_WRITE = 2;
+	public static final int DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START = 16384;
+	public static final int DRAG_FLAG_OPAQUE = 512;
+	public static final int DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG = 8192;
+	public static final int SCROLLBAR_POSITION_DEFAULT = 0;
+	public static final int SCROLLBAR_POSITION_LEFT = 1;
+	public static final int SCROLLBAR_POSITION_RIGHT = 2;
+	public static final int SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR = 16;
+	public static final int SYSTEM_UI_FLAG_LIGHT_STATUS_BAR = 8192;
+	public static final int TEXT_DIRECTION_FIRST_STRONG_LTR = 6;
+	public static final int TEXT_DIRECTION_FIRST_STRONG_RTL = 7;
+	protected static final String VIEW_LOG_TAG = "View";
+
 
 	// --- constants from android source
 
@@ -1235,6 +1268,18 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		}
 	};
 
+
+	public static final Property<View, Float> Z = new Property<View, Float>(Float.class, "z") {
+		@Override
+		public void set(View object, Float value) {
+			object.setZ(value);
+		}
+
+		@Override
+		public Float get(View object) {
+			return object.getZ();
+		}
+	};
 
 	public static final Property<View, Float> TRANSLATION_X = new Property<View, Float>(Float.class, "translationX") {
 		@Override
@@ -3223,6 +3268,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	/* the layout passes under way (AOSP: ViewRootImpl.mInLayout of the root the view is in) */
 	private static int sLayoutDepth;
 
+	/* laid out only so that GTK can place it, see layoutInternalImpl() */
+	private boolean onlyAllocated;
+
 	private void layoutInternalImpl(int width, int height) {
 		in_layout = true;
 		// if the layout is triggered from a native widget, we might not have measured yet
@@ -3247,12 +3295,21 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			for (View child : ((ViewGroup)this).children)
 				child.layouted = false;
 		}
-		onLayout(changed, 0, 0, width, height);
+		if (!onlyAllocated)
+			onLayout(changed, 0, 0, width, height);
 		// ReactViewGroup has onLayout implemented as no-op, so we need to walk children ourself in such cases
 		if (this instanceof ViewGroup) {
 			for (View child : ((ViewGroup)this).children) {
-				if (!child.layouted && child.visibility != GONE)
+				if (!child.layouted && child.visibility != GONE) {
+					/* AOSP does not lay out such a child. One that waits for a measure (a React Native screen, which
+					 * measures itself in the next frame) must not take this for its layout: its children have no size yet */
+					child.onlyAllocated = (child.mPrivateFlags & (PFLAG_FORCE_LAYOUT | PFLAG_LAYOUT_REQUIRED)) == PFLAG_FORCE_LAYOUT
+							&& child.oldWidth != 0 && child.oldWidth == child.right - child.left && child.oldHeight == child.bottom - child.top;
 					child.layout(child.left, child.top, child.right, child.bottom);
+					if (child.onlyAllocated)
+						child.mPrivateFlags |= PFLAG_FORCE_LAYOUT;
+					child.onlyAllocated = false;
+				}
 			}
 		}
 		if (!layoutCall)
@@ -6769,6 +6826,31 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/** AOSP: ENABLED_FOCUSED_STATE_SET and the others of the combinations of the state sets */
 	protected static final int[] ENABLED_FOCUSED_STATE_SET = new int[] {R.attr.state_enabled, R.attr.state_focused};
+	protected static final int[] ENABLED_FOCUSED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] ENABLED_FOCUSED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] ENABLED_FOCUSED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] ENABLED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] ENABLED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] ENABLED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_ENABLED);
+	protected static final int[] FOCUSED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] FOCUSED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] FOCUSED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_ENABLED_FOCUSED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_ENABLED_FOCUSED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_ENABLED_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_ENABLED_FOCUSED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_ENABLED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] PRESSED_ENABLED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] PRESSED_ENABLED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_ENABLED);
+	protected static final int[] PRESSED_FOCUSED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_FOCUSED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_SELECTED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_FOCUSED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_FOCUSED);
+	protected static final int[] PRESSED_SELECTED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] PRESSED_SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] PRESSED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_PRESSED);
+	protected static final int[] SELECTED_WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED | StateSet.VIEW_STATE_SELECTED);
+	protected static final int[] WINDOW_FOCUSED_STATE_SET = StateSet.get(StateSet.VIEW_STATE_WINDOW_FOCUSED);
 
 	private int mAccessibilityViewId = NO_ID;
 	private int mLabelForId = NO_ID;

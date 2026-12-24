@@ -19,6 +19,59 @@ import android.hardware.HardwareBuffer;
  * ATL has no accessibility manager that binds such a service, so onServiceConnected()/onAccessibilityEvent() are
  * never called and the calls that need the connection answer with null, false or an empty list, as the AOSP code does. */
 public abstract class AccessibilityService extends Service {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int GESTURE_2_FINGER_DOUBLE_TAP = 20;
+	public static final int GESTURE_2_FINGER_DOUBLE_TAP_AND_HOLD = 40;
+	public static final int GESTURE_2_FINGER_SINGLE_TAP = 19;
+	public static final int GESTURE_2_FINGER_SWIPE_DOWN = 26;
+	public static final int GESTURE_2_FINGER_SWIPE_LEFT = 27;
+	public static final int GESTURE_2_FINGER_SWIPE_RIGHT = 28;
+	public static final int GESTURE_2_FINGER_SWIPE_UP = 25;
+	public static final int GESTURE_2_FINGER_TRIPLE_TAP = 21;
+	public static final int GESTURE_2_FINGER_TRIPLE_TAP_AND_HOLD = 43;
+	public static final int GESTURE_3_FINGER_DOUBLE_TAP = 23;
+	public static final int GESTURE_3_FINGER_DOUBLE_TAP_AND_HOLD = 41;
+	public static final int GESTURE_3_FINGER_SINGLE_TAP = 22;
+	public static final int GESTURE_3_FINGER_SINGLE_TAP_AND_HOLD = 44;
+	public static final int GESTURE_3_FINGER_SWIPE_DOWN = 30;
+	public static final int GESTURE_3_FINGER_SWIPE_LEFT = 31;
+	public static final int GESTURE_3_FINGER_SWIPE_RIGHT = 32;
+	public static final int GESTURE_3_FINGER_SWIPE_UP = 29;
+	public static final int GESTURE_3_FINGER_TRIPLE_TAP = 24;
+	public static final int GESTURE_3_FINGER_TRIPLE_TAP_AND_HOLD = 45;
+	public static final int GESTURE_4_FINGER_DOUBLE_TAP = 38;
+	public static final int GESTURE_4_FINGER_DOUBLE_TAP_AND_HOLD = 42;
+	public static final int GESTURE_4_FINGER_SINGLE_TAP = 37;
+	public static final int GESTURE_4_FINGER_SWIPE_DOWN = 34;
+	public static final int GESTURE_4_FINGER_SWIPE_LEFT = 35;
+	public static final int GESTURE_4_FINGER_SWIPE_RIGHT = 36;
+	public static final int GESTURE_4_FINGER_SWIPE_UP = 33;
+	public static final int GESTURE_4_FINGER_TRIPLE_TAP = 39;
+	public static final int GESTURE_DOUBLE_TAP = 17;
+	public static final int GESTURE_DOUBLE_TAP_AND_HOLD = 18;
+	public static final int GESTURE_SWIPE_DOWN = 2;
+	public static final int GESTURE_SWIPE_DOWN_AND_LEFT = 15;
+	public static final int GESTURE_SWIPE_DOWN_AND_RIGHT = 16;
+	public static final int GESTURE_SWIPE_DOWN_AND_UP = 8;
+	public static final int GESTURE_SWIPE_LEFT = 3;
+	public static final int GESTURE_SWIPE_LEFT_AND_DOWN = 10;
+	public static final int GESTURE_SWIPE_LEFT_AND_RIGHT = 5;
+	public static final int GESTURE_SWIPE_LEFT_AND_UP = 9;
+	public static final int GESTURE_SWIPE_RIGHT = 4;
+	public static final int GESTURE_SWIPE_RIGHT_AND_DOWN = 12;
+	public static final int GESTURE_SWIPE_RIGHT_AND_LEFT = 6;
+	public static final int GESTURE_SWIPE_RIGHT_AND_UP = 11;
+	public static final int GESTURE_SWIPE_UP = 1;
+	public static final int GESTURE_SWIPE_UP_AND_DOWN = 7;
+	public static final int GESTURE_SWIPE_UP_AND_LEFT = 13;
+	public static final int GESTURE_SWIPE_UP_AND_RIGHT = 14;
+	public static final int GESTURE_UNKNOWN = 0;
+	public static final int GLOBAL_ACTION_MEDIA_PLAY_PAUSE = 22;
+	public static final int GLOBAL_ACTION_MENU = 21;
+	public static final int SHOW_MODE_AUTO = 0;
+	public static final int SHOW_MODE_HIDDEN = 1;
+	public static final int SHOW_MODE_IGNORE_HARD_KEYBOARD = 2;
+
 	public static final String SERVICE_INTERFACE = "android.accessibilityservice.AccessibilityService";
 	public static final String SERVICE_META_DATA = "android.accessibilityservice";
 

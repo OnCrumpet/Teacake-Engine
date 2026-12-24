@@ -8,6 +8,10 @@ import android.content.ComponentName;
  * is only what an app builds itself with the constructor AOSP offers for tests.
  */
 public final class InputMethodInfo {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_IME_LANGUAGE_SETTINGS = "android.view.inputmethod.action.IME_LANGUAGE_SETTINGS";
+	public static final String ACTION_STYLUS_HANDWRITING_SETTINGS = "android.view.inputmethod.action.STYLUS_HANDWRITING_SETTINGS";
+
 	private final String mPackageName;
 	private final String mServiceName;
 	private final CharSequence mLabel;

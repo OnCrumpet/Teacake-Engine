@@ -72,6 +72,11 @@ import java.util.List;
 import java.util.Map;
 
 public class Activity extends ContextThemeWrapper implements Window.Callback, KeyEvent.Callback, LayoutInflater.Factory2, android.content.ComponentCallbacks2 {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FULLSCREEN_MODE_REQUEST_ENTER = 1;
+	public static final int FULLSCREEN_MODE_REQUEST_EXIT = 0;
+	public static final int RESULT_FIRST_USER = 1;
+
 	private final static String TAG = "Activity";
 
 	public static final int RESULT_CANCELED = 0;

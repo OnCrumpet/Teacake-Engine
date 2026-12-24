@@ -16,6 +16,9 @@ import com.android.internal.util.XmlUtils;
  * (create(), load()) keep their bitmap and hot spot as in AOSP android-16.0.0_r4 PointerIcon.
  */
 public final class PointerIcon implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int TYPE_HANDWRITING = 1022;
+
 	public static final int TYPE_CUSTOM = -1;
 	public static final int TYPE_NOT_SPECIFIED = 1;
 	public static final int TYPE_NULL = 0;

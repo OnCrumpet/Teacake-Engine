@@ -37,6 +37,10 @@ import java.util.Locale;
  * TtsSpan type.
  */
 public class TtsSpan implements ParcelableSpan {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ARG_SECONDS = "android.arg.seconds";
+	public static final String TYPE_DURATION = "android.type.duration";
+
 	private final String mType;
 	private final PersistableBundle mArgs;
 

@@ -21,6 +21,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 public class ImageFormat {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int YCBCR_P210 = 60;
+
 	/**
 	 * @hide
 	 */

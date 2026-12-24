@@ -6,6 +6,9 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 public class Surface implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FRAME_RATE_COMPATIBILITY_AT_LEAST = 2;
+
 
 	/** @hide */
 	@IntDef(prefix = {"ROTATION_"}, value = {ROTATION_0, ROTATION_90, ROTATION_180, ROTATION_270})

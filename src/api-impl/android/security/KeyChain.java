@@ -15,6 +15,9 @@ import javax.security.auth.x500.X500Principal;
  * getCertificate() of the service return null, the chooser has nothing to offer and reports no alias). The
  * argument checks and the main-thread check of bind() are kept. */
 public final class KeyChain {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String KEY_ALIAS_SELECTION_DENIED = "android:alias-selection-denied";
+
 	public static final String LOG = "KeyChain";
 	public static final String ACCOUNT_TYPE = "com.android.keychain";
 	private static final String KEYCHAIN_PACKAGE = "com.android.keychain";

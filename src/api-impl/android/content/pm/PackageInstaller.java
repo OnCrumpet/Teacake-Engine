@@ -41,6 +41,24 @@ import java.util.Random;
  *
  * Without ATL_INSTALL_COMMAND a single APK goes to "android-translation-layer --install" (as ACTION_INSTALL_PACKAGE). */
 public class PackageInstaller {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_INSTALL_CONSTRAINTS = "android.content.pm.extra.INSTALL_CONSTRAINTS";
+	public static final String EXTRA_INSTALL_CONSTRAINTS_RESULT = "android.content.pm.extra.INSTALL_CONSTRAINTS_RESULT";
+	public static final String EXTRA_OTHER_PACKAGE_NAME = "android.content.pm.extra.OTHER_PACKAGE_NAME";
+	public static final String EXTRA_PRE_APPROVAL = "android.content.pm.extra.PRE_APPROVAL";
+	public static final String EXTRA_STORAGE_PATH = "android.content.pm.extra.STORAGE_PATH";
+	public static final String EXTRA_UNARCHIVE_ALL_USERS = "android.content.pm.extra.UNARCHIVE_ALL_USERS";
+	public static final String EXTRA_UNARCHIVE_ID = "android.content.pm.extra.UNARCHIVE_ID";
+	public static final String EXTRA_UNARCHIVE_PACKAGE_NAME = "android.content.pm.extra.UNARCHIVE_PACKAGE_NAME";
+	public static final String EXTRA_UNARCHIVE_STATUS = "android.content.pm.extra.UNARCHIVE_STATUS";
+	public static final int UNARCHIVAL_ERROR_INSTALLER_DISABLED = 4;
+	public static final int UNARCHIVAL_ERROR_INSTALLER_UNINSTALLED = 5;
+	public static final int UNARCHIVAL_ERROR_INSUFFICIENT_STORAGE = 2;
+	public static final int UNARCHIVAL_ERROR_NO_CONNECTIVITY = 3;
+	public static final int UNARCHIVAL_ERROR_USER_ACTION_NEEDED = 1;
+	public static final int UNARCHIVAL_GENERIC_ERROR = 100;
+	public static final int UNARCHIVAL_OK = 0;
+
 	private static final String TAG = "PackageInstaller";
 
 	public static final String ACTION_SESSION_DETAILS = "android.content.pm.action.SESSION_DETAILS";
@@ -659,6 +677,11 @@ public class PackageInstaller {
 	}
 
 	public static class SessionParams {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int PERMISSION_STATE_DEFAULT = 0;
+		public static final int PERMISSION_STATE_DENIED = 2;
+		public static final int PERMISSION_STATE_GRANTED = 1;
+
 		public static final int MODE_INVALID = -1;
 		public static final int MODE_FULL_INSTALL = 1;
 		public static final int MODE_INHERIT_EXISTING = 2;
@@ -738,6 +761,13 @@ public class PackageInstaller {
 	}
 
 	public static class SessionInfo {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int SESSION_ACTIVATION_FAILED = 2;
+		public static final int SESSION_CONFLICT = 4;
+		public static final int SESSION_NO_ERROR = 0;
+		public static final int SESSION_UNKNOWN_ERROR = 3;
+		public static final int SESSION_VERIFICATION_FAILED = 1;
+
 		public static final int INVALID_ID = -1;
 
 		public int sessionId;

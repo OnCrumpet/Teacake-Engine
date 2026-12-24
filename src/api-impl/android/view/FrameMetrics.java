@@ -30,6 +30,9 @@ import java.lang.annotation.RetentionPolicy;
  * </p>
  */
 public final class FrameMetrics {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FRAME_TIMELINE_VSYNC_ID = 14;
+
     /* AOSP android.graphics.FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED (ATL has no FrameInfo) */
     private static final long FLAG_WINDOW_VISIBILITY_CHANGED = 1;
 

@@ -5,6 +5,14 @@ import android.os.Looper;
 import android.view.Display;
 
 public final class DisplayManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String DISPLAY_CATEGORY_PRESENTATION = "android.hardware.display.category.PRESENTATION";
+	public static final int VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR = 16;
+	public static final int VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY = 8;
+	public static final int VIRTUAL_DISPLAY_FLAG_PRESENTATION = 2;
+	public static final int VIRTUAL_DISPLAY_FLAG_PUBLIC = 1;
+	public static final int VIRTUAL_DISPLAY_FLAG_SECURE = 4;
+
 	/* AOSP DisplayManager.DisplayListener */
 	public interface DisplayListener {
 		void onDisplayAdded(int displayId);

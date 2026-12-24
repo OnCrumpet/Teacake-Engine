@@ -11,6 +11,20 @@ import java.util.List;
  * needs an active admin throws SecurityException as documented in AOSP.
  */
 public class DevicePolicyManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int APP_FUNCTIONS_DISABLED = 1;
+	public static final int APP_FUNCTIONS_DISABLED_CROSS_PROFILE = 2;
+	public static final int APP_FUNCTIONS_NOT_CONTROLLED_BY_POLICY = 0;
+	public static final int AUTO_TIME_DISABLED = 1;
+	public static final int AUTO_TIME_ENABLED = 2;
+	public static final int AUTO_TIME_NOT_CONTROLLED_BY_POLICY = 0;
+	public static final int AUTO_TIME_ZONE_DISABLED = 1;
+	public static final int AUTO_TIME_ZONE_ENABLED = 2;
+	public static final int AUTO_TIME_ZONE_NOT_CONTROLLED_BY_POLICY = 0;
+	public static final int CONTENT_PROTECTION_DISABLED = 1;
+	public static final int CONTENT_PROTECTION_ENABLED = 2;
+	public static final int CONTENT_PROTECTION_NOT_CONTROLLED_BY_POLICY = 0;
+
 
     public static final String DEPRECATE_USERMANAGERINTERNAL_DEVICEPOLICY_FLAG =
             "deprecate_usermanagerinternal_devicepolicy";

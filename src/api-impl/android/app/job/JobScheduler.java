@@ -9,6 +9,29 @@ import android.util.Slog;
 import java.util.*;
 
 public class JobScheduler {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int PENDING_JOB_REASON_APP = 1;
+	public static final int PENDING_JOB_REASON_APP_STANDBY = 2;
+	public static final int PENDING_JOB_REASON_BACKGROUND_RESTRICTION = 3;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_BATTERY_NOT_LOW = 4;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_CHARGING = 5;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_CONNECTIVITY = 6;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_CONTENT_TRIGGER = 7;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_DEADLINE = 16;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_DEVICE_IDLE = 8;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_MINIMUM_LATENCY = 9;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_PREFETCH = 10;
+	public static final int PENDING_JOB_REASON_CONSTRAINT_STORAGE_NOT_LOW = 11;
+	public static final int PENDING_JOB_REASON_DEVICE_STATE = 12;
+	public static final int PENDING_JOB_REASON_EXECUTING = -1;
+	public static final int PENDING_JOB_REASON_INVALID_JOB_ID = -2;
+	public static final int PENDING_JOB_REASON_JOB_SCHEDULER_OPTIMIZATION = 13;
+	public static final int PENDING_JOB_REASON_QUOTA = 14;
+	public static final int PENDING_JOB_REASON_UNDEFINED = 0;
+	public static final int PENDING_JOB_REASON_USER = 15;
+	public static final int RESULT_FAILURE = 0;
+	public static final int RESULT_SUCCESS = 1;
+
 	private static final String TAG = "JobScheduler";
 
 	/* pending jobs per namespace, the default namespace is null like in AOSP */

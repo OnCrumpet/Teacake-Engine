@@ -29,6 +29,13 @@ import android.view.KeyEvent;
  * application does not break when new methods are added to the interface.
  */
 public interface InputConnection {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int CURSOR_UPDATE_FILTER_CHARACTER_BOUNDS = 8;
+	public static final int CURSOR_UPDATE_FILTER_EDITOR_BOUNDS = 4;
+	public static final int CURSOR_UPDATE_FILTER_INSERTION_MARKER = 16;
+	public static final int CURSOR_UPDATE_FILTER_TEXT_APPEARANCE = 64;
+	public static final int CURSOR_UPDATE_FILTER_VISIBLE_LINE_BOUNDS = 32;
+
 	/**
 	 * Flag for use with {@link #getTextAfterCursor} and
 	 * {@link #getTextBeforeCursor} to have style information returned along

@@ -29,6 +29,12 @@ import libcore.io.Libcore;
  * Tools for managing OS processes.
  */
 public class Process {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int INVALID_PID = -1;
+	public static final int INVALID_UID = -1;
+	public static final int ROOT_UID = 0;
+	public static final int THREAD_PRIORITY_VIDEO = -10;
+
 	private static final String LOG_TAG = "Process";
 
 	/**

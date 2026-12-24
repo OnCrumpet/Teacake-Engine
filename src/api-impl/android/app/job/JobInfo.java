@@ -9,6 +9,9 @@ import android.os.Bundle;
 import android.os.PersistableBundle;
 
 public class JobInfo implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final long MAX_BACKOFF_DELAY_MILLIS = 18000000L;
+
 	public static final int NETWORK_TYPE_NONE = 0;
 	public static final int NETWORK_TYPE_ANY = 1;
 

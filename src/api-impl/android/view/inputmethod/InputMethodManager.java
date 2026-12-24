@@ -8,6 +8,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class InputMethodManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int HANDWRITING_DELEGATE_FLAG_HOME_DELEGATOR_ALLOWED = 1;
+	public static final int HIDE_IMPLICIT_ONLY = 1;
+	public static final int HIDE_NOT_ALWAYS = 2;
+	public static final int SHOW_FORCED = 2;
+	public static final int SHOW_IMPLICIT = 1;
+
 
 	/* the GtkIMContext, made on first use: the class may be loaded on any thread (Chromium's thread pool did), GTK
 	 * objects are made on the main thread, which the View-bound calls below run on (doc/threading.md) */

@@ -83,6 +83,9 @@ import java.util.Locale;
 import java.util.TreeSet;
 
 public class TextView extends View implements android.view.ViewTreeObserver.OnPreDrawListener {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FOCUSED_SEARCH_RESULT_INDEX_NONE = -1;
+
 	/* AOSP: opaque black until a color is set; the color for the current drawable state is mCurTextColor */
 	private ColorStateList colors = ColorStateList.valueOf(0xFF000000);
 	private int mCurTextColor = 0xFF000000;

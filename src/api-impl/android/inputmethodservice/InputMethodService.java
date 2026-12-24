@@ -23,6 +23,12 @@ import android.view.inputmethod.InputConnection;
 import android.widget.LinearLayout;
 
 public class InputMethodService extends AbstractInputMethodService {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int BACK_DISPOSITION_ADJUST_NOTHING = 3;
+	public static final int BACK_DISPOSITION_DEFAULT = 0;
+	public static final int BACK_DISPOSITION_WILL_DISMISS = 2;
+	public static final int BACK_DISPOSITION_WILL_NOT_DISMISS = 1;
+
 	private LinearLayout kb_box;
 	private View kb_view;
 	private View candidates_view;

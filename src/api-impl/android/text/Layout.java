@@ -23,6 +23,21 @@ import android.text.style.UnderlineSpan;
 import java.util.ArrayList;
 
 public class Layout {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int BREAK_STRATEGY_BALANCED = 2;
+	public static final int BREAK_STRATEGY_HIGH_QUALITY = 1;
+	public static final int BREAK_STRATEGY_SIMPLE = 0;
+	public static final float DEFAULT_LINESPACING_ADDITION = 0.0f;
+	public static final float DEFAULT_LINESPACING_MULTIPLIER = 1.0f;
+	public static final int HYPHENATION_FREQUENCY_FULL = 2;
+	public static final int HYPHENATION_FREQUENCY_FULL_FAST = 4;
+	public static final int HYPHENATION_FREQUENCY_NONE = 0;
+	public static final int HYPHENATION_FREQUENCY_NORMAL = 1;
+	public static final int HYPHENATION_FREQUENCY_NORMAL_FAST = 3;
+	public static final int JUSTIFICATION_MODE_INTER_CHARACTER = 2;
+	public static final int JUSTIFICATION_MODE_INTER_WORD = 1;
+	public static final int JUSTIFICATION_MODE_NONE = 0;
+
 
 	public enum Alignment {
 		ALIGN_NORMAL,

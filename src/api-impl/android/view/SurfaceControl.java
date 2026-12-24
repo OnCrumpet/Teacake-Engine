@@ -10,6 +10,14 @@ import java.io.Closeable;
  * Parceled, it travels as the endpoint of its SurfaceView's widget, like a Surface (Surface.Endpoint).
  */
 public final class SurfaceControl implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int BUFFER_TRANSFORM_IDENTITY = 0;
+	public static final int BUFFER_TRANSFORM_MIRROR_HORIZONTAL = 1;
+	public static final int BUFFER_TRANSFORM_MIRROR_VERTICAL = 2;
+	public static final int BUFFER_TRANSFORM_ROTATE_180 = 3;
+	public static final int BUFFER_TRANSFORM_ROTATE_270 = 7;
+	public static final int BUFFER_TRANSFORM_ROTATE_90 = 4;
+
 	private final SurfaceView view;
 	private SurfaceControl parent;
 	private final String name;

@@ -44,6 +44,12 @@ public abstract class CallScreeningService extends Service {
 	public final void respondToCall(@NonNull Call.Details callDetails, @NonNull CallResponse response) {}
 
 	public static class CallResponse {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int CALL_COMPOSER_ATTACHMENT_LOCATION = 2;
+		public static final int CALL_COMPOSER_ATTACHMENT_PICTURE = 1;
+		public static final int CALL_COMPOSER_ATTACHMENT_PRIORITY = 8;
+		public static final int CALL_COMPOSER_ATTACHMENT_SUBJECT = 4;
+
 		private final Builder values;
 
 		private CallResponse(Builder values) {

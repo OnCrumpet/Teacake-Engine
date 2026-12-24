@@ -20,6 +20,39 @@ import java.util.Set;
 import org.xmlpull.v1.XmlPullParser;
 
 public class Intent implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int CAPTURE_CONTENT_FOR_NOTE_BLOCKED_BY_ADMIN = 4;
+	public static final int CAPTURE_CONTENT_FOR_NOTE_FAILED = 1;
+	public static final int CAPTURE_CONTENT_FOR_NOTE_SUCCESS = 0;
+	public static final int CAPTURE_CONTENT_FOR_NOTE_USER_CANCELED = 2;
+	public static final int CAPTURE_CONTENT_FOR_NOTE_WINDOW_MODE_UNSUPPORTED = 3;
+	public static final int CHOOSER_CONTENT_TYPE_ALBUM = 1;
+	public static final int EXTRA_DOCK_STATE_CAR = 2;
+	public static final int EXTRA_DOCK_STATE_DESK = 1;
+	public static final int EXTRA_DOCK_STATE_HE_DESK = 4;
+	public static final int EXTRA_DOCK_STATE_LE_DESK = 3;
+	public static final int EXTRA_DOCK_STATE_UNDOCKED = 0;
+	public static final int FLAG_ACTIVITY_BROUGHT_TO_FRONT = 0x00400000;
+	public static final int FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS = 0x00800000;
+	public static final int FLAG_ACTIVITY_FORWARD_RESULT = 0x02000000;
+	public static final int FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY = 0x00100000;
+	public static final int FLAG_ACTIVITY_LAUNCH_ADJACENT = 4096;
+	public static final int FLAG_ACTIVITY_MATCH_EXTERNAL = 2048;
+	public static final int FLAG_ACTIVITY_NO_ANIMATION = 65536;
+	public static final int FLAG_ACTIVITY_NO_HISTORY = 0x40000000;
+	public static final int FLAG_ACTIVITY_NO_USER_ACTION = 0x00040000;
+	public static final int FLAG_ACTIVITY_PREVIOUS_IS_TOP = 0x01000000;
+	public static final int FLAG_ACTIVITY_REORDER_TO_FRONT = 0x00020000;
+	public static final int FLAG_ACTIVITY_REQUIRE_DEFAULT = 512;
+	public static final int FLAG_ACTIVITY_REQUIRE_NON_BROWSER = 1024;
+	public static final int FLAG_ACTIVITY_RETAIN_IN_RECENTS = 8192;
+	public static final int FLAG_DEBUG_LOG_RESOLUTION = 8;
+	public static final int FLAG_DIRECT_BOOT_AUTO = 256;
+	public static final int FLAG_EXCLUDE_STOPPED_PACKAGES = 16;
+	public static final int FLAG_FROM_BACKGROUND = 4;
+	public static final int FLAG_INCLUDE_STOPPED_PACKAGES = 32;
+	public static final int FLAG_RECEIVER_VISIBLE_TO_INSTANT_APPS = 0x00200000;
+
 	public static final int FLAG_GRANT_READ_URI_PERMISSION = 0x00000001;
 	public static final int FLAG_GRANT_WRITE_URI_PERMISSION = 0x00000002;
 	public static final int FLAG_GRANT_PERSISTABLE_URI_PERMISSION = 0x00000040;

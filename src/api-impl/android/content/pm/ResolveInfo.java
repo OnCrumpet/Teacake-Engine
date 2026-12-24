@@ -4,6 +4,7 @@ import android.content.IntentFilter;
 import android.graphics.drawable.Drawable;
 
 public class ResolveInfo implements android.os.Parcelable {
+	public boolean isInstantAppAvailable;
 	public ActivityInfo activityInfo = new ActivityInfo();
 	public ServiceInfo serviceInfo = new ServiceInfo();
 	public IntentFilter filter = new IntentFilter();

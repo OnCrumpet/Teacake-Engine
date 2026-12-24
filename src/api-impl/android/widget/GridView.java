@@ -32,6 +32,9 @@ import android.view.ViewGroup;
  * grid come from the {@link ListAdapter} associated with this view.
  */
 public class GridView extends AbsListView {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int STRETCH_SPACING_UNIFORM = 3;
+
 	public static final int NO_STRETCH = 0;
 	public static final int STRETCH_SPACING = 1;
 	public static final int STRETCH_COLUMN_WIDTH = 2;

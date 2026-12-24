@@ -101,6 +101,9 @@ import java.util.Objects;
  * @see AccessibilityManager
  */
 public class AccessibilityNodeInfo implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_DATA_TEXT_CHARACTER_LOCATION_IN_WINDOW_KEY = "android.view.accessibility.extra.DATA_TEXT_CHARACTER_LOCATION_IN_WINDOW_KEY";
+
 
 	private static final String TAG = "AccessibilityNodeInfo";
 
@@ -6249,6 +6252,9 @@ public class AccessibilityNodeInfo implements Parcelable {
 	 * Class with information if a node is a range.
 	 */
 	public static final class RangeInfo {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int RANGE_TYPE_INDETERMINATE = 3;
+
 
 		/**
 		 * Range type: integer.

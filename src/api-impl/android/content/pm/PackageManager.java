@@ -57,6 +57,32 @@ class IPackageMoveObserver {}
  * You can find this class through {@link Context#getPackageManager}.
  */
 public class PackageManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DELETE_ARCHIVE = 16;
+	public static final int FLAG_PERMISSION_WHITELIST_INSTALLER = 2;
+	public static final int FLAG_PERMISSION_WHITELIST_SYSTEM = 1;
+	public static final int FLAG_PERMISSION_WHITELIST_UPGRADE = 4;
+	public static final int GET_ATTRIBUTIONS = Integer.MIN_VALUE;
+	public static final long GET_ATTRIBUTIONS_LONG = 2147483648L;
+	public static final int INSTALL_SCENARIO_BULK = 2;
+	public static final int INSTALL_SCENARIO_BULK_SECONDARY = 3;
+	public static final int INSTALL_SCENARIO_DEFAULT = 0;
+	public static final int INSTALL_SCENARIO_FAST = 1;
+	public static final int MATCH_APEX = 0x40000000;
+	public static final long MATCH_ARCHIVED_PACKAGES = 4294967296L;
+	public static final int MATCH_DIRECT_BOOT_AUTO = 0x10000000;
+	public static final int MATCH_DIRECT_BOOT_AWARE = 0x00080000;
+	public static final int MATCH_DIRECT_BOOT_UNAWARE = 0x00040000;
+	public static final int MATCH_DISABLED_COMPONENTS = 512;
+	public static final int MATCH_DISABLED_UNTIL_USED_COMPONENTS = 32768;
+	public static final int MATCH_UNINSTALLED_PACKAGES = 8192;
+	public static final String PROPERTY_COMPAT_OVERRIDE_LANDSCAPE_TO_PORTRAIT = "android.camera.PROPERTY_COMPAT_OVERRIDE_LANDSCAPE_TO_PORTRAIT";
+	public static final String PROPERTY_MEDIA_CAPABILITIES = "android.media.PROPERTY_MEDIA_CAPABILITIES";
+	public static final String PROPERTY_SELF_CERTIFIED_NETWORK_CAPABILITIES = "android.net.PROPERTY_SELF_CERTIFIED_NETWORK_CAPABILITIES";
+	public static final String PROPERTY_SPECIAL_USE_FGS_SUBTYPE = "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE";
+	public static final String PROPERTY_USE_RESTRICTED_BACKUP_MODE = "android.app.backup.PROPERTY_USE_RESTRICTED_BACKUP_MODE";
+	public static final int SYNCHRONOUS = 2;
+
 
 	/* AOSP PackageManager.Property (android-16.0.0_r4) */
 	public static final class Property implements android.os.Parcelable {

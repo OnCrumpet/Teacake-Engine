@@ -27,6 +27,9 @@ import java.util.Iterator;
 import java.util.Objects;
 
 public class ViewGroup extends View implements ViewParent, ViewManager {
+	// constants of API 36 that native code and reflection look up by name
+	protected static final int CLIP_TO_PADDING_MASK = 34;
+
 	/* clang-format off */
 	static final int FLAG_CLIP_CHILDREN        = (1 << 0);
 	static final int FLAG_INVALIDATE_REQUIRED  = (1 << 2);

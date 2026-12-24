@@ -184,6 +184,9 @@ public class LauncherApps {
     }
 
     public static class ShortcutQuery {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int FLAG_GET_KEY_FIELDS_ONLY = 4;
+
         public static final int FLAG_MATCH_DYNAMIC = 1 << 0;
         public static final int FLAG_MATCH_PINNED = 1 << 1;
         public static final int FLAG_KEY_FIELDS_ONLY = 1 << 2;

@@ -4,6 +4,11 @@ import android.atl.annotation.Export;
 import android.view.KeyEvent;
 
 public interface DialogInterface {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int BUTTON1 = -1;
+	public static final int BUTTON2 = -2;
+	public static final int BUTTON3 = -3;
+
 	/** The identifier for the positive button. */
 	int BUTTON_POSITIVE = -1;
 	/** The identifier for the negative button. */

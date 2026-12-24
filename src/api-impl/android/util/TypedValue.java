@@ -21,6 +21,7 @@ package android.util;
  * {@link android.content.res.Resources} for holding resource values.
  */
 public class TypedValue {
+	public int sourceResourceId;
 	/**
 	 * The value contains no data.
 	 */

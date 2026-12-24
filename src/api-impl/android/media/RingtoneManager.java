@@ -10,6 +10,9 @@ import android.provider.Settings;
 /* AOSP media/java/android/media/RingtoneManager.java. ATL's media store holds no ringtones, so the
  * ringtone list is empty; getRingtone() opens the URI with a local player (see Ringtone). */
 public class RingtoneManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_RINGTONE_INCLUDE_DRM = "android.intent.extra.ringtone.INCLUDE_DRM";
+
 	public static final int TYPE_RINGTONE = 1;
 	public static final int TYPE_NOTIFICATION = 2;
 	public static final int TYPE_ALARM = 4;

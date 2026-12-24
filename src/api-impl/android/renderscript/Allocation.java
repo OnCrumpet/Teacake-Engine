@@ -6,6 +6,13 @@ import android.graphics.Bitmap;
  * driver memory). Bitmaps are copied in and out: an ARGB_8888 bitmap is stored as the bytes R, G, B, A (AOSP's
  * RGBA_8888 memory order), an ALPHA_8 bitmap as one byte per pixel. */
 public class Allocation extends BaseObj {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int USAGE_GRAPHICS_CONSTANTS = 8;
+	public static final int USAGE_GRAPHICS_RENDER_TARGET = 16;
+	public static final int USAGE_GRAPHICS_VERTEX = 4;
+	public static final int USAGE_IO_INPUT = 32;
+	public static final int USAGE_IO_OUTPUT = 64;
+
 	public static final int USAGE_SCRIPT = 0x0001;
 	public static final int USAGE_GRAPHICS_TEXTURE = 0x0002;
 	public static final int USAGE_SHARED = 0x0020;

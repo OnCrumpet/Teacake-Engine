@@ -11,6 +11,15 @@ import java.io.IOException;
  * by FFmpeg (android_media_MediaRecorder.c). Video sources are not recorded yet.
  */
 public class MediaRecorder {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int MEDIA_ERROR_SERVER_DIED = 100;
+	public static final int MEDIA_RECORDER_ERROR_UNKNOWN = 1;
+	public static final int MEDIA_RECORDER_INFO_MAX_DURATION_REACHED = 800;
+	public static final int MEDIA_RECORDER_INFO_MAX_FILESIZE_APPROACHING = 802;
+	public static final int MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED = 801;
+	public static final int MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED = 803;
+	public static final int MEDIA_RECORDER_INFO_UNKNOWN = 1;
+
 	public final class AudioSource {
 		private AudioSource() {}
 		public static final int DEFAULT = 0;
@@ -74,7 +83,25 @@ public class MediaRecorder {
 		public static final int AV1 = 8;
 	}
 
-	public class MetricsConstants {}
+	public class MetricsConstants {
+		// constants of API 36 that native code and reflection look up by name
+		public static final String AUDIO_BITRATE = "android.media.mediarecorder.audio-bitrate";
+		public static final String AUDIO_CHANNELS = "android.media.mediarecorder.audio-channels";
+		public static final String AUDIO_SAMPLERATE = "android.media.mediarecorder.audio-samplerate";
+		public static final String AUDIO_TIMESCALE = "android.media.mediarecorder.audio-timescale";
+		public static final String CAPTURE_FPS = "android.media.mediarecorder.capture-fps";
+		public static final String CAPTURE_FPS_ENABLE = "android.media.mediarecorder.capture-fpsenable";
+		public static final String FRAMERATE = "android.media.mediarecorder.frame-rate";
+		public static final String HEIGHT = "android.media.mediarecorder.height";
+		public static final String MOVIE_TIMESCALE = "android.media.mediarecorder.movie-timescale";
+		public static final String ROTATION = "android.media.mediarecorder.rotation";
+		public static final String VIDEO_BITRATE = "android.media.mediarecorder.video-bitrate";
+		public static final String VIDEO_IFRAME_INTERVAL = "android.media.mediarecorder.video-iframe-interval";
+		public static final String VIDEO_LEVEL = "android.media.mediarecorder.video-encoder-level";
+		public static final String VIDEO_PROFILE = "android.media.mediarecorder.video-encoder-profile";
+		public static final String VIDEO_TIMESCALE = "android.media.mediarecorder.video-timescale";
+		public static final String WIDTH = "android.media.mediarecorder.width";
+}
 
 	public interface OnErrorListener {
 		void onError(MediaRecorder mr, int what, int extra);

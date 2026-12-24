@@ -1,6 +1,11 @@
 package android.media;
 
 public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioRecordingMonitor {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int ERROR_DEAD_OBJECT = -6;
+	public static final int STATE_INITIALIZED = 1;
+	public static final int STATE_UNINITIALIZED = 0;
+
 
 	public static final int RECORDSTATE_STOPPED = 1;
 	public static final int RECORDSTATE_RECORDING = 3;

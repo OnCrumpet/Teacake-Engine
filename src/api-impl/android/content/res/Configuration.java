@@ -35,6 +35,10 @@ import java.util.Locale;
  * <pre>Configuration config = getResources().getConfiguration();</pre>
  */
 public final class Configuration implements Parcelable, Comparable<Configuration> {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int UI_MODE_TYPE_VR_HEADSET = 7;
+	public static final int UI_MODE_TYPE_WATCH = 6;
+
 	/**
 	 * @hide
 	 */

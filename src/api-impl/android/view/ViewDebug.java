@@ -11,6 +11,10 @@ import java.lang.annotation.Target;
  * nothing in ATL asks for them.
  */
 public class ViewDebug {
+	// constants of API 36 that native code and reflection look up by name
+	public static final boolean TRACE_HIERARCHY = false;
+	public static final boolean TRACE_RECYCLER = false;
+
 
 	@Target({ElementType.FIELD, ElementType.METHOD})
 	@Retention(RetentionPolicy.RUNTIME)

@@ -7,6 +7,19 @@ import android.util.DisplayMetrics;
 
 @Export
 public final class Display {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int FLAG_PRESENTATION = 8;
+	public static final int FLAG_PRIVATE = 4;
+	public static final int FLAG_ROUND = 16;
+	public static final int FLAG_SECURE = 2;
+	public static final int FLAG_SUPPORTS_PROTECTED_BUFFERS = 1;
+	public static final int FRAME_RATE_CATEGORY_HIGH = 1;
+	public static final int FRAME_RATE_CATEGORY_NORMAL = 0;
+	public static final int STATE_DOZE = 3;
+	public static final int STATE_DOZE_SUSPEND = 4;
+	public static final int STATE_ON_SUSPEND = 6;
+	public static final int STATE_VR = 5;
+
 
 	/* AOSP Display.DEFAULT_DISPLAY */
 	public static final int DEFAULT_DISPLAY = 0;

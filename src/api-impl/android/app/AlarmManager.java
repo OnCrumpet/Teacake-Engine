@@ -9,6 +9,15 @@ import android.util.Slog;
 import java.util.HashMap;
 
 public class AlarmManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_NEXT_ALARM_CLOCK_CHANGED = "android.app.action.NEXT_ALARM_CLOCK_CHANGED";
+	public static final String ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED = "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED";
+	public static final long INTERVAL_DAY = 86400000L;
+	public static final long INTERVAL_FIFTEEN_MINUTES = 900000L;
+	public static final long INTERVAL_HALF_DAY = 43200000L;
+	public static final long INTERVAL_HALF_HOUR = 1800000L;
+	public static final long INTERVAL_HOUR = 3600000L;
+
 	private static final String TAG = "AlarmManager";
 
 	public static final int RTC = 1;

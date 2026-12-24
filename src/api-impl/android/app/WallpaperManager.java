@@ -4,6 +4,16 @@ import android.content.Context;
 import android.graphics.Bitmap;
 
 public class WallpaperManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_CHANGE_LIVE_WALLPAPER = "android.service.wallpaper.CHANGE_LIVE_WALLPAPER";
+	public static final String ACTION_CROP_AND_SET_WALLPAPER = "android.service.wallpaper.CROP_AND_SET_WALLPAPER";
+	public static final String ACTION_LIVE_WALLPAPER_CHOOSER = "android.service.wallpaper.LIVE_WALLPAPER_CHOOSER";
+	public static final String COMMAND_DROP = "android.home.drop";
+	public static final String COMMAND_SECONDARY_TAP = "android.wallpaper.secondaryTap";
+	public static final String COMMAND_TAP = "android.wallpaper.tap";
+	public static final String EXTRA_LIVE_WALLPAPER_COMPONENT = "android.service.wallpaper.extra.LIVE_WALLPAPER_COMPONENT";
+	public static final String WALLPAPER_PREVIEW_META_DATA = "android.wallpaper.preview";
+
 	public static final int FLAG_SYSTEM = 1 << 0;
 	public static final int FLAG_LOCK = 1 << 1;
 

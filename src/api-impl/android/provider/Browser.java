@@ -22,6 +22,10 @@ package android.provider;
  * stock browser's content provider and has no counterpart here.
  */
 public class Browser {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_CREATE_NEW_TAB = "create_new_tab";
+	public static final String INITIAL_ZOOM_LEVEL = "browser.initialZoomLevel";
+
 
     /**
      * The name of the extra in the VIEW intent. The value is the package name of the application

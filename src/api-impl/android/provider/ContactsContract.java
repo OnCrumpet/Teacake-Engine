@@ -1527,6 +1527,11 @@ public final class ContactsContract {
      */
     public static class Contacts implements BaseColumns, ContactsColumns,
             ContactOptionsColumns, ContactNameColumns, ContactStatusColumns, ContactCounts {
+		// constants of API 36 that native code and reflection look up by name
+		public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+		public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+		public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
         /**
          * This utility class cannot be instantiated
          */
@@ -4982,6 +4987,11 @@ public final class ContactsContract {
      * </table>
      */
     public final static class Data implements DataColumnsWithJoins, ContactCounts {
+		// constants of API 36 that native code and reflection look up by name
+		public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+		public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+		public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
         /**
          * This utility class cannot be instantiated
          */
@@ -6004,6 +6014,11 @@ public final class ContactsContract {
          * </table>
          */
         public static final class StructuredName implements DataColumnsWithJoins, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -6149,6 +6164,11 @@ public final class ContactsContract {
          */
         public static final class Nickname implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts{
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -6234,6 +6254,11 @@ public final class ContactsContract {
          */
         public static final class Phone implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -6477,6 +6502,11 @@ public final class ContactsContract {
          */
         public static final class Email implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /*
              * This utility class cannot be instantiated
              */
@@ -6730,6 +6760,11 @@ public final class ContactsContract {
          */
         public static final class StructuredPostal implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -6916,6 +6951,11 @@ public final class ContactsContract {
          */
         @Deprecated
         public static final class Im implements DataColumnsWithJoins, CommonColumns, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7136,6 +7176,11 @@ public final class ContactsContract {
          */
         public static final class Organization implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7279,6 +7324,11 @@ public final class ContactsContract {
          */
         public static final class Relation implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7395,6 +7445,11 @@ public final class ContactsContract {
          */
         public static final class Event implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7483,6 +7538,11 @@ public final class ContactsContract {
          * </table>
          */
         public static final class Photo implements DataColumnsWithJoins, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7531,6 +7591,11 @@ public final class ContactsContract {
          * </table>
          */
         public static final class Note implements DataColumnsWithJoins, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7586,6 +7651,11 @@ public final class ContactsContract {
          * </table>
          */
         public static final class GroupMembership implements DataColumnsWithJoins, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7659,6 +7729,11 @@ public final class ContactsContract {
          */
         public static final class Website implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7731,6 +7806,11 @@ public final class ContactsContract {
         @Deprecated
         public static final class SipAddress implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7789,6 +7869,11 @@ public final class ContactsContract {
          * </p>
          */
         public static final class Identity implements DataColumnsWithJoins, ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * This utility class cannot be instantiated
              */
@@ -7828,6 +7913,11 @@ public final class ContactsContract {
          */
         public static final class Callable implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * Similar to {@link Phone#CONTENT_URI}, but returns callable data instead of only
              * phone numbers.
@@ -7872,6 +7962,11 @@ public final class ContactsContract {
          */
         public static final class Contactables implements DataColumnsWithJoins, CommonColumns,
                 ContactCounts {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String EXTRA_ADDRESS_BOOK_INDEX = "android.provider.extra.ADDRESS_BOOK_INDEX";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_COUNTS = "android.provider.extra.ADDRESS_BOOK_INDEX_COUNTS";
+			public static final String EXTRA_ADDRESS_BOOK_INDEX_TITLES = "android.provider.extra.ADDRESS_BOOK_INDEX_TITLES";
+
             /**
              * The content:// style URI for these data items, which requests a directory of data
              * rows matching the selection criteria.

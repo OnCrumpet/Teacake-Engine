@@ -12,6 +12,9 @@ import android.os.UserHandle;
  * from the provider's <appwidget-provider> metadata; ATL has no widget host, so AppWidgetManager hands none out.
  * providerInfo is not parcelled (ATL's ActivityInfo has no CREATOR). */
 public class AppWidgetProviderInfo implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int WIDGET_CATEGORY_NOT_KEYGUARD = 8;
+
 	public static final int RESIZE_NONE = 0;
 	public static final int RESIZE_HORIZONTAL = 1;
 	public static final int RESIZE_VERTICAL = 2;

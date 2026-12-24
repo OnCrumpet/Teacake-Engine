@@ -7,6 +7,15 @@ import android.util.Pair;
 import android.view.View;
 
 public class ActivityOptions {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_USAGE_TIME_REPORT = "android.activity.usage_time";
+	public static final String EXTRA_USAGE_TIME_REPORT_PACKAGES = "android.usage_time_packages";
+	public static final int MODE_BACKGROUND_ACTIVITY_START_ALLOWED = 1;
+	public static final int MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS = 3;
+	public static final int MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE = 4;
+	public static final int MODE_BACKGROUND_ACTIVITY_START_DENIED = 2;
+	public static final int MODE_BACKGROUND_ACTIVITY_START_SYSTEM_DEFINED = 0;
+
 
 	public static ActivityOptions makeSceneTransitionAnimation(Activity activity, Pair<View, String>... pairs) {
 		return new ActivityOptions();

@@ -11,6 +11,18 @@ import java.util.UUID;
  * does when native_setup() finds no effect of the requested type (ERROR_BAD_VALUE -> IllegalArgumentException
  * "Effect type: ... not supported."). */
 public class AudioEffect {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION = "android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION";
+	public static final String ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL = "android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL";
+	public static final String ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION = "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION";
+	public static final int CONTENT_TYPE_GAME = 2;
+	public static final int CONTENT_TYPE_MOVIE = 1;
+	public static final int CONTENT_TYPE_MUSIC = 0;
+	public static final int CONTENT_TYPE_VOICE = 3;
+	public static final String EXTRA_AUDIO_SESSION = "android.media.extra.AUDIO_SESSION";
+	public static final String EXTRA_CONTENT_TYPE = "android.media.extra.CONTENT_TYPE";
+	public static final String EXTRA_PACKAGE_NAME = "android.media.extra.PACKAGE_NAME";
+
 	public static final UUID EFFECT_TYPE_ENV_REVERB = UUID.fromString("c2e5d5f0-94bd-4763-9cac-4e234d06839e");
 	public static final UUID EFFECT_TYPE_PRESET_REVERB = UUID.fromString("47382d60-ddd8-11db-bf3a-0002a5d5c51b");
 	public static final UUID EFFECT_TYPE_EQUALIZER = UUID.fromString("0bed4300-ddd6-11db-8f34-0002a5d5c51b");

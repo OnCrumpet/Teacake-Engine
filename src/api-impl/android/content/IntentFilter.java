@@ -10,6 +10,10 @@ import java.util.List;
 import java.util.Set;
 
 public class IntentFilter implements android.os.Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int SYSTEM_HIGH_PRIORITY = 1000;
+	public static final int SYSTEM_LOW_PRIORITY = -1000;
+
 
 	public static final int MATCH_CATEGORY_MASK = 0xfff0000;
 	public static final int MATCH_ADJUSTMENT_MASK = 0x000ffff;

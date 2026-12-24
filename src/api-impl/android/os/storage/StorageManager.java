@@ -11,6 +11,12 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 
 public class StorageManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_CLEAR_APP_CACHE = "android.os.storage.action.CLEAR_APP_CACHE";
+	public static final String ACTION_MANAGE_STORAGE = "android.os.storage.action.MANAGE_STORAGE";
+	public static final String EXTRA_REQUESTED_BYTES = "android.os.storage.extra.REQUESTED_BYTES";
+	public static final String EXTRA_UUID = "android.os.storage.extra.UUID";
+
 	/* ATL: AOSP isFileEncrypted() (@hide) reads ro.crypto.type; ATL has no file-based encryption */
 	public static boolean isFileEncrypted() {
 		return false;

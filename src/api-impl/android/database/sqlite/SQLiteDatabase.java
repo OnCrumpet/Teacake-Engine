@@ -66,6 +66,18 @@ import java.util.WeakHashMap;
  * </p>
  */
 public final class SQLiteDatabase extends SQLiteClosable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String JOURNAL_MODE_DELETE = "DELETE";
+	public static final String JOURNAL_MODE_MEMORY = "MEMORY";
+	public static final String JOURNAL_MODE_OFF = "OFF";
+	public static final String JOURNAL_MODE_PERSIST = "PERSIST";
+	public static final String JOURNAL_MODE_TRUNCATE = "TRUNCATE";
+	public static final String JOURNAL_MODE_WAL = "WAL";
+	public static final String SYNC_MODE_EXTRA = "EXTRA";
+	public static final String SYNC_MODE_FULL = "FULL";
+	public static final String SYNC_MODE_NORMAL = "NORMAL";
+	public static final String SYNC_MODE_OFF = "OFF";
+
 	private static final String TAG = "SQLiteDatabase";
 
 	private static final int EVENT_DB_CORRUPT = 75004;

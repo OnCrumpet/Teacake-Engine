@@ -41,6 +41,10 @@ import java.util.List;
  *
  */
 public abstract class ViewStructure {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_VIRTUAL_STRUCTURE_TYPE = "android.view.extra.VIRTUAL_STRUCTURE_TYPE";
+	public static final String EXTRA_VIRTUAL_STRUCTURE_VERSION_NUMBER = "android.view.extra.VIRTUAL_STRUCTURE_VERSION_NUMBER";
+
 
 	/* AOSP 16 ViewStructure.clearCredentialManagerRequest(): empty default */
 	public void clearCredentialManagerRequest() {}

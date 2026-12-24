@@ -27,6 +27,57 @@ import java.util.Set;
 
 /* the URIs and helpers of AOSP 14's MediaStore; ATLMediaContentProvider answers them */
 public class MediaStore {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACCESS_MEDIA_OWNER_PACKAGE_NAME_PERMISSION = "com.android.providers.media.permission.ACCESS_MEDIA_OWNER_PACKAGE_NAME";
+	public static final String ACCESS_OEM_METADATA_PERMISSION = "com.android.providers.media.permission.ACCESS_OEM_METADATA";
+	public static final String ACTION_IMAGE_CAPTURE = "android.media.action.IMAGE_CAPTURE";
+	public static final String ACTION_IMAGE_CAPTURE_SECURE = "android.media.action.IMAGE_CAPTURE_SECURE";
+	public static final String ACTION_MOTION_PHOTO_CAPTURE = "android.provider.action.MOTION_PHOTO_CAPTURE";
+	public static final String ACTION_MOTION_PHOTO_CAPTURE_SECURE = "android.provider.action.MOTION_PHOTO_CAPTURE_SECURE";
+	public static final String ACTION_REVIEW = "android.provider.action.REVIEW";
+	public static final String ACTION_REVIEW_SECURE = "android.provider.action.REVIEW_SECURE";
+	public static final String ACTION_VIDEO_CAPTURE = "android.media.action.VIDEO_CAPTURE";
+	public static final String EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT = "android.provider.extra.ACCEPT_ORIGINAL_MEDIA_FORMAT";
+	public static final String EXTRA_BRIGHTNESS = "android.provider.extra.BRIGHTNESS";
+	public static final String EXTRA_DURATION_LIMIT = "android.intent.extra.durationLimit";
+	public static final String EXTRA_FINISH_ON_COMPLETION = "android.intent.extra.finishOnCompletion";
+	public static final String EXTRA_FULL_SCREEN = "android.intent.extra.fullScreen";
+	public static final String EXTRA_MEDIA_ALBUM = "android.intent.extra.album";
+	public static final String EXTRA_MEDIA_ARTIST = "android.intent.extra.artist";
+	public static final String EXTRA_MEDIA_CAPABILITIES = "android.provider.extra.MEDIA_CAPABILITIES";
+	public static final String EXTRA_MEDIA_CAPABILITIES_UID = "android.provider.extra.MEDIA_CAPABILITIES_UID";
+	public static final String EXTRA_MEDIA_FOCUS = "android.intent.extra.focus";
+	public static final String EXTRA_MEDIA_GENRE = "android.intent.extra.genre";
+	public static final String EXTRA_MEDIA_PLAYLIST = "android.intent.extra.playlist";
+	public static final String EXTRA_MEDIA_RADIO_CHANNEL = "android.intent.extra.radio_channel";
+	public static final String EXTRA_MEDIA_TITLE = "android.intent.extra.title";
+	public static final String EXTRA_OUTPUT = "output";
+	public static final String EXTRA_PICKER_PRE_SELECTION_URIS = "android.provider.extra.PICKER_PRE_SELECTION_URIS";
+	public static final String EXTRA_PICK_IMAGES_ACCENT_COLOR = "android.provider.extra.PICK_IMAGES_ACCENT_COLOR";
+	public static final String EXTRA_PICK_IMAGES_LAUNCH_TAB = "android.provider.extra.PICK_IMAGES_LAUNCH_TAB";
+	public static final String EXTRA_SCREEN_ORIENTATION = "android.intent.extra.screenOrientation";
+	public static final String EXTRA_SHOW_ACTION_ICONS = "android.intent.extra.showActionIcons";
+	public static final String EXTRA_SIZE_LIMIT = "android.intent.extra.sizeLimit";
+	public static final String EXTRA_VIDEO_QUALITY = "android.intent.extra.videoQuality";
+	public static final String INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH = "android.media.action.MEDIA_PLAY_FROM_SEARCH";
+	public static final String INTENT_ACTION_MEDIA_SEARCH = "android.intent.action.MEDIA_SEARCH";
+	public static final String INTENT_ACTION_MUSIC_PLAYER = "android.intent.action.MUSIC_PLAYER";
+	public static final String INTENT_ACTION_STILL_IMAGE_CAMERA = "android.media.action.STILL_IMAGE_CAMERA";
+	public static final String INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE = "android.media.action.STILL_IMAGE_CAMERA_SECURE";
+	public static final String INTENT_ACTION_TEXT_OPEN_FROM_SEARCH = "android.media.action.TEXT_OPEN_FROM_SEARCH";
+	public static final String INTENT_ACTION_VIDEO_CAMERA = "android.media.action.VIDEO_CAMERA";
+	public static final String INTENT_ACTION_VIDEO_PLAY_FROM_SEARCH = "android.media.action.VIDEO_PLAY_FROM_SEARCH";
+	public static final String MEDIA_IGNORE_FILENAME = ".nomedia";
+	public static final String MEDIA_SCANNER_VOLUME = "volume";
+	public static final String META_DATA_REVIEW_GALLERY_PREWARM_SERVICE = "android.media.review_gallery_prewarm_service";
+	public static final String META_DATA_STILL_IMAGE_CAMERA_PREWARM_SERVICE = "android.media.still_image_camera_preview_service";
+	public static final int PICK_IMAGES_TAB_ALBUMS = 0;
+	public static final int PICK_IMAGES_TAB_IMAGES = 1;
+	public static final String QUERY_ARG_INCLUDE_RECENTLY_UNMOUNTED_VOLUMES = "android:query-arg-recently-unmounted-volumes";
+	public static final String QUERY_ARG_LATEST_SELECTION_ONLY = "android:query-arg-latest-selection-only";
+	public static final String QUERY_ARG_MEDIA_STANDARD_SORT_ORDER = "android:query-arg-media-standard-sort-order";
+	public static final String QUERY_ARG_RELATED_URI = "android:query-arg-related-uri";
+
 
 	public static final String AUTHORITY = "media";
 	public static final Uri AUTHORITY_URI = Uri.parse("content://" + AUTHORITY);
@@ -265,6 +316,14 @@ public class MediaStore {
 		}
 
 		public static class Thumbnails {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DATA = "_data";
+			public static final String HEIGHT = "height";
+			public static final String IMAGE_ID = "image_id";
+			public static final String KIND = "kind";
+			public static final String THUMB_DATA = "thumb_data";
+			public static final String WIDTH = "width";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("images").appendPath("thumbnails").build();
@@ -326,6 +385,9 @@ public class MediaStore {
 		}
 
 		public static class Media {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DEFAULT_SORT_ORDER = "title";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("video").appendPath("media").build();
@@ -341,6 +403,14 @@ public class MediaStore {
 		}
 
 		public static class Thumbnails {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DATA = "_data";
+			public static final String DEFAULT_SORT_ORDER = "video_id ASC";
+			public static final String HEIGHT = "height";
+			public static final String KIND = "kind";
+			public static final String VIDEO_ID = "video_id";
+			public static final String WIDTH = "width";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("video").appendPath("thumbnails").build();
@@ -376,6 +446,11 @@ public class MediaStore {
 	public static class Audio {
 
 		public static class Media {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DEFAULT_SORT_ORDER = "title_key";
+			public static final String EXTRA_MAX_BYTES = "android.provider.MediaStore.extra.MAX_BYTES";
+			public static final String RECORD_SOUND_ACTION = "android.provider.MediaStore.RECORD_SOUND";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("audio").appendPath("media").build();
@@ -397,6 +472,9 @@ public class MediaStore {
 		}
 
 		public static class Artists {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DEFAULT_SORT_ORDER = "artist_key";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("audio").appendPath("artists").build();
@@ -416,6 +494,9 @@ public class MediaStore {
 		}
 
 		public static class Albums {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String DEFAULT_SORT_ORDER = "album_key";
+
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("audio").appendPath("albums").build();
@@ -518,6 +599,11 @@ public class MediaStore {
 		}
 
 		public static class FileColumns {
+			// constants of API 36 that native code and reflection look up by name
+			public static final String MEDIA_TYPE = "media_type";
+			public static final String MIME_TYPE = "mime_type";
+			public static final String PARENT = "parent";
+
 			public static final int MEDIA_TYPE_NONE = 0;
 			public static final int MEDIA_TYPE_IMAGE = 1;
 			public static final int MEDIA_TYPE_AUDIO = 2;

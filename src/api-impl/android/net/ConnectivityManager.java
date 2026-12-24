@@ -10,6 +10,17 @@ import android.os.HandlerThread;
 import java.util.ArrayList;
 
 public class ConnectivityManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_BACKGROUND_DATA_SETTING_CHANGED = "android.net.conn.BACKGROUND_DATA_SETTING_CHANGED";
+	public static final String ACTION_CAPTIVE_PORTAL_SIGN_IN = "android.net.conn.CAPTIVE_PORTAL";
+	public static final String ACTION_RESTRICT_BACKGROUND_CHANGED = "android.net.conn.RESTRICT_BACKGROUND_CHANGED";
+	public static final int DEFAULT_NETWORK_PREFERENCE = 1;
+	public static final String EXTRA_CAPTIVE_PORTAL = "android.net.extra.CAPTIVE_PORTAL";
+	public static final String EXTRA_CAPTIVE_PORTAL_URL = "android.net.extra.CAPTIVE_PORTAL_URL";
+	public static final String EXTRA_NETWORK = "android.net.extra.NETWORK";
+	public static final String EXTRA_NETWORK_REQUEST = "android.net.extra.NETWORK_REQUEST";
+	public static final String EXTRA_OTHER_NETWORK_INFO = "otherNetwork";
+
 	public static final String CONNECTIVITY_ACTION = "android.net.conn.CONNECTIVITY_CHANGE";
 	public static final String EXTRA_NO_CONNECTIVITY = "noConnectivity";
 	public static final String EXTRA_REASON = "reason";

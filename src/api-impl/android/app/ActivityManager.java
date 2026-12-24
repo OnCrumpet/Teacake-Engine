@@ -17,8 +17,22 @@ import java.util.List;
 import java.util.Map;
 
 public class ActivityManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_REPORT_HEAP_LIMIT = "android.app.action.REPORT_HEAP_LIMIT";
+	public static final String META_HOME_ALTERNATE = "android.app.home.alternate";
+	public static final int MOVE_TASK_NO_USER_ACTION = 2;
+	public static final int MOVE_TASK_WITH_HOME = 1;
+	public static final int RECENT_IGNORE_UNAVAILABLE = 2;
+	public static final int RECENT_WITH_EXCLUDED = 1;
+
 
 	public static class RunningAppProcessInfo {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int IMPORTANCE_BACKGROUND = 400;
+		public static final int IMPORTANCE_EMPTY = 500;
+		public static final int IMPORTANCE_PERCEPTIBLE_PRE_26 = 130;
+		public static final int IMPORTANCE_TOP_SLEEPING_PRE_28 = 150;
+
 		public int importance;
 		public int pid;
 		public int uid;
@@ -389,6 +403,7 @@ public class ActivityManager {
 		public int uid;
 		public String tag;
 		public String shortMsg;
+		public String stackTrace;
 		public String longMsg;
 		public byte[] crashData;
 		public int uid_mm;
@@ -569,6 +584,14 @@ public class ActivityManager {
 	}
 
 	public static class RunningServiceInfo implements Parcelable {
+		public int clientLabel;
+		public long lastActivityTime;
+		// constants of API 36 that native code and reflection look up by name
+		public static final int FLAG_FOREGROUND = 2;
+		public static final int FLAG_PERSISTENT_PROCESS = 8;
+		public static final int FLAG_STARTED = 1;
+		public static final int FLAG_SYSTEM_PROCESS = 4;
+
 		public android.content.ComponentName service;
 		public int pid;
 		public int uid;

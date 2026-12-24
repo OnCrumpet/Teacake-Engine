@@ -1,6 +1,9 @@
 package android.app;
 
 public class AppOpsManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int WATCH_FOREGROUND_CHANGES = 1;
+
 
 	/* AOSP's AppOpsManager modes. ATL has no AppOpsService and grants what an app asks for, as it
 	 * grants the permissions: every op is in mode MODE_ALLOWED. */

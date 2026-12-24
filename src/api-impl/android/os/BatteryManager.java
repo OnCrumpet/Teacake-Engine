@@ -11,6 +11,19 @@ import java.nio.file.Files;
  * health unknown as in healthd, plugged = AC; level 100 of 100 (healthd would report 0 there, an app
  * that reads it would think the battery is empty). */
 public class BatteryManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_CHARGING = "android.os.action.CHARGING";
+	public static final String ACTION_DISCHARGING = "android.os.action.DISCHARGING";
+	public static final int BATTERY_CAPACITY_LEVEL_CRITICAL = 1;
+	public static final int BATTERY_CAPACITY_LEVEL_FULL = 5;
+	public static final int BATTERY_CAPACITY_LEVEL_HIGH = 4;
+	public static final int BATTERY_CAPACITY_LEVEL_LOW = 2;
+	public static final int BATTERY_CAPACITY_LEVEL_NORMAL = 3;
+	public static final int BATTERY_CAPACITY_LEVEL_UNKNOWN = 0;
+	public static final int BATTERY_CAPACITY_LEVEL_UNSUPPORTED = -1;
+	public static final int BATTERY_PLUGGED_DOCK = 8;
+	public static final String EXTRA_CAPACITY_LEVEL = "android.os.extra.CAPACITY_LEVEL";
+
 	public static final String EXTRA_STATUS = "status";
 	public static final String EXTRA_HEALTH = "health";
 	public static final String EXTRA_PRESENT = "present";

@@ -5,6 +5,14 @@ import android.view.WindowInsets.Type.InsetsType;
 import android.view.animation.Interpolator;
 
 public interface WindowInsetsController {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int APPEARANCE_LIGHT_CAPTION_BARS = 256;
+	public static final int APPEARANCE_LIGHT_NAVIGATION_BARS = 16;
+	public static final int APPEARANCE_LIGHT_STATUS_BARS = 8;
+	public static final int APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND = 128;
+	public static final int BEHAVIOR_SHOW_BARS_BY_SWIPE = 1;
+	public static final int BEHAVIOR_SHOW_BARS_BY_TOUCH = 0;
+
 	public static final int BEHAVIOR_DEFAULT = 1;
 	public static final int BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE = 2;
 

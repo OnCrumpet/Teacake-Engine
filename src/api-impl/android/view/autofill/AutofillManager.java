@@ -5,6 +5,13 @@ import android.view.View;
 
 /* ATL has no autofill service: the session calls of the app do nothing, as with autofill disabled */
 public class AutofillManager {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_ASSIST_STRUCTURE = "android.view.autofill.extra.ASSIST_STRUCTURE";
+	public static final String EXTRA_AUTHENTICATION_RESULT = "android.view.autofill.extra.AUTHENTICATION_RESULT";
+	public static final String EXTRA_AUTHENTICATION_RESULT_EPHEMERAL_DATASET = "android.view.autofill.extra.AUTHENTICATION_RESULT_EPHEMERAL_DATASET";
+	public static final String EXTRA_CLIENT_STATE = "android.view.autofill.extra.CLIENT_STATE";
+	public static final String EXTRA_INLINE_SUGGESTIONS_REQUEST = "android.view.autofill.extra.INLINE_SUGGESTIONS_REQUEST";
+
 
 	public static abstract class AutofillCallback {
 		public static final int EVENT_INPUT_SHOWN = 1;

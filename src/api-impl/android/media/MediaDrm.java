@@ -542,6 +542,13 @@ public final class MediaDrm implements AutoCloseable {
 	}
 
 	public static final class KeyRequest {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int REQUEST_TYPE_INITIAL = 0;
+		public static final int REQUEST_TYPE_NONE = 3;
+		public static final int REQUEST_TYPE_RELEASE = 2;
+		public static final int REQUEST_TYPE_RENEWAL = 1;
+		public static final int REQUEST_TYPE_UPDATE = 4;
+
 		public byte[] getData() {
 			return new byte[0];
 		}

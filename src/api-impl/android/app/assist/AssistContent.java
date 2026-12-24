@@ -15,6 +15,9 @@ import android.os.Parcelable;
  * {@link android.app.Activity#onProvideAssistContent Activity.onProvideAssistContent}.
  */
 public class AssistContent implements Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String EXTRA_APP_FUNCTION_DATA = "android.app.assist.extra.APP_FUNCTION_DATA";
+
 	@UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
 	private boolean mIsAppProvidedIntent = false;
 	private boolean mIsAppProvidedWebUri = false;

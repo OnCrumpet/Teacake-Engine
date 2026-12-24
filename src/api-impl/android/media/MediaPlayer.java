@@ -28,6 +28,25 @@ import java.util.UUID;
  * more than 40 ms late is dropped, like NuPlayer's renderer does. The listeners are called on the
  * looper of the thread that created the player, like AOSP's. */
 public class MediaPlayer implements AudioRouting {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int MEDIA_ERROR_NOT_VALID_FOR_PROGRESSIVE_PLAYBACK = 200;
+	public static final int MEDIA_INFO_AUDIO_NOT_PLAYING = 804;
+	public static final int MEDIA_INFO_BAD_INTERLEAVING = 800;
+	public static final int MEDIA_INFO_BUFFERING_END = 702;
+	public static final int MEDIA_INFO_BUFFERING_START = 701;
+	public static final int MEDIA_INFO_METADATA_UPDATE = 802;
+	public static final int MEDIA_INFO_NOT_SEEKABLE = 801;
+	public static final int MEDIA_INFO_SUBTITLE_TIMED_OUT = 902;
+	public static final int MEDIA_INFO_UNKNOWN = 1;
+	public static final int MEDIA_INFO_UNSUPPORTED_SUBTITLE = 901;
+	public static final int MEDIA_INFO_VIDEO_NOT_PLAYING = 805;
+	public static final int MEDIA_INFO_VIDEO_TRACK_LAGGING = 700;
+	public static final String MEDIA_MIMETYPE_TEXT_SUBRIP = "application/x-subrip";
+	public static final int SEEK_CLOSEST = 3;
+	public static final int SEEK_CLOSEST_SYNC = 2;
+	public static final int SEEK_NEXT_SYNC = 1;
+	public static final int SEEK_PREVIOUS_SYNC = 0;
+
 	public static final int MEDIA_ERROR_UNKNOWN = 1;
 	public static final int MEDIA_ERROR_SERVER_DIED = 100;
 	public static final int MEDIA_ERROR_IO = -1004;

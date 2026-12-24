@@ -83,6 +83,14 @@ public class DownloadManager {
 	public static final int VISIBILITY_VISIBLE_NOTIFY_ONLY_COMPLETION = 3;
 
 	public static class Request {
+		// constants of API 36 that native code and reflection look up by name
+		public static final int NETWORK_MOBILE = 1;
+		public static final int NETWORK_WIFI = 2;
+		public static final int VISIBILITY_HIDDEN = 2;
+		public static final int VISIBILITY_VISIBLE = 0;
+		public static final int VISIBILITY_VISIBLE_NOTIFY_COMPLETED = 1;
+		public static final int VISIBILITY_VISIBLE_NOTIFY_ONLY_COMPLETION = 3;
+
 		private final Uri mUri;
 		private Uri mDestinationUri;
 		private final List<Map.Entry<String, String>> mRequestHeaders = new ArrayList<>();

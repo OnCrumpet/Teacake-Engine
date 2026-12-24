@@ -26,6 +26,24 @@ import android.view.Display;
  * getWindowManager().getDefaultDisplay().getMetrics(metrics);</pre>
  */
 public class DisplayMetrics {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int DENSITY_140 = 140;
+	public static final int DENSITY_180 = 180;
+	public static final int DENSITY_200 = 200;
+	public static final int DENSITY_220 = 220;
+	public static final int DENSITY_260 = 260;
+	public static final int DENSITY_280 = 280;
+	public static final int DENSITY_300 = 300;
+	public static final int DENSITY_340 = 340;
+	public static final int DENSITY_360 = 360;
+	public static final int DENSITY_390 = 390;
+	public static final int DENSITY_420 = 420;
+	public static final int DENSITY_440 = 440;
+	public static final int DENSITY_450 = 450;
+	public static final int DENSITY_520 = 520;
+	public static final int DENSITY_560 = 560;
+	public static final int DENSITY_600 = 600;
+
 	/**
 	 * Standard quantized DPI for low-density screens.
 	 */

@@ -5,6 +5,17 @@ import android.os.Handler;
 import android.os.Looper;
 
 public class TextToSpeech {
+	// constants of API 36 that native code and reflection look up by name
+	public static final String ACTION_TTS_QUEUE_PROCESSING_COMPLETED = "android.speech.tts.TTS_QUEUE_PROCESSING_COMPLETED";
+	public static final int ERROR_INVALID_REQUEST = -8;
+	public static final int ERROR_NETWORK = -6;
+	public static final int ERROR_NETWORK_TIMEOUT = -7;
+	public static final int ERROR_NOT_INSTALLED_YET = -9;
+	public static final int ERROR_OUTPUT = -5;
+	public static final int ERROR_SERVICE = -4;
+	public static final int ERROR_SYNTHESIS = -3;
+	public static final int STOPPED = -2;
+
 	public static final int ERROR = -1;
 
 	private final Context mContext;
