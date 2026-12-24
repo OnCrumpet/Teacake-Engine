@@ -1333,7 +1333,8 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 				messageLevel = ConsoleMessage.MessageLevel.LOG;
 		}
 		ConsoleMessage consoleMessage = new ConsoleMessage(message, "", 0, messageLevel);
-		if (webChromeClient == null || !webChromeClient.onConsoleMessage(consoleMessage))
+		if (webChromeClient == null || !webChromeClient.onConsoleMessage(consoleMessage)
+		    || messageLevel == ConsoleMessage.MessageLevel.ERROR)
 			Log.i(TAG, "console: " + message);
 	}
 

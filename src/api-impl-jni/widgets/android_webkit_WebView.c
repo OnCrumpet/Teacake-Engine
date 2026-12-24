@@ -868,6 +868,26 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 	return FALSE;
 }
 
+/* Web APIs that Chromium's WebView has and that WebKitGTK contains, switched off by default */
+static void enable_chromium_features(WebKitSettings *settings)
+{
+	static const char *const names[] = {
+		"ScreenOrientationAPI",
+		"RequestIdleCallback",
+		"StorageAPI", "StorageAPIEstimate",                        // navigator.storage
+		"FileSystem", "AccessHandle", "FileSystemWritableStream", // navigator.storage.getDirectory()
+		"EnterKeyHint",
+		NULL,
+	};
+	WebKitFeatureList *features = webkit_settings_get_all_features();
+	for (gsize i = 0; i < webkit_feature_list_get_length(features); i++) {
+		WebKitFeature *feature = webkit_feature_list_get(features, i);
+		if (g_strv_contains(names, webkit_feature_get_identifier(feature)))
+			webkit_settings_set_feature_enabled(settings, feature, TRUE);
+	}
+	webkit_feature_list_unref(features);
+}
+
 /* messages from the JavaScript side of addJavascriptInterface() and from the console forwarding script */
 static void script_message_cb(WebKitUserContentManager *manager, JSCValue *value, WrapperWidget *wrapper)
 {
@@ -1480,6 +1500,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	webkit_settings_set_enable_smooth_scrolling(settings, FALSE);
 	// getUserMedia() is there in Android's WebView (the page asks, onPermissionRequest() decides)
 	webkit_settings_set_enable_media_stream(settings, TRUE);
+	enable_chromium_features(settings);
 	GtkWidget *webview = GTK_WIDGET(take_parked_web_view());
 	if (webview) {
 		// what a new WebKitWebView has: default settings and background
@@ -1527,15 +1548,40 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview));
 	webkit_user_content_manager_register_script_message_handler(content_manager, "atlbridge", NULL);
 	g_signal_connect(content_manager, "script-message-received::atlbridge", G_CALLBACK(script_message_cb), wrapper);
-	/* forward console messages to WebChromeClient.onConsoleMessage() */
+	/* forward console messages to WebChromeClient.onConsoleMessage(), as Chromium does also for uncaught errors */
 	WebKitUserScript *console_script = webkit_user_script_new(
 	    "(function(){['log','info','warn','error','debug'].forEach(function(level){var orig=console[level];"
 	    "console[level]=function(){var msg=Array.prototype.map.call(arguments,String).join(' ');"
 	    "try{window.webkit.messageHandlers.atlbridge.postMessage('\001console\001'+level+'\001'+msg);}catch(e){}"
-	    "if(orig)orig.apply(console,arguments);};});})();",
+	    "if(orig)orig.apply(console,arguments);};});"
+	    "function uncaught(msg){try{window.webkit.messageHandlers.atlbridge.postMessage('\001console\001error\001Uncaught '+msg);}catch(e){}}"
+	    "addEventListener('error',function(e){if(e instanceof ErrorEvent)uncaught(e.message+' ('+e.filename+':'+e.lineno+':'+e.colno+')');});"
+	    "addEventListener('unhandledrejection',function(e){uncaught('(in promise) '+e.reason);});})();",
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(content_manager, console_script);
 	webkit_user_script_unref(console_script);
+	/* what Chromium's WebView has and WebKitGTK lacks, also with enable_chromium_features(); the pages of an app are
+	 * written for that one WebView and do not check first */
+	WebKitUserScript *chromium_script = webkit_user_script_new(
+	    "(function(){"
+	    "function add(object,name,value){if(object&&!(name in object))Object.defineProperty(object,name,{value:value,configurable:true,writable:true});}"
+	    "function target(values){var t=new EventTarget();for(var k in values)t[k]=values[k];return t;}"
+	    "if(window.ScreenOrientation){"
+	    /* Chromium's answer where the screen cannot be locked */
+	    "add(ScreenOrientation.prototype,'lock',function(){return Promise.reject(new DOMException("
+	    "'screen.orientation.lock() is not available on this device.','NotSupportedError'));});"
+	    "add(ScreenOrientation.prototype,'unlock',function(){});}"
+	    "add(navigator,'vibrate',function(){return true;});"
+	    "add(navigator,'deviceMemory',8);"
+	    "add(navigator,'connection',target({type:'wifi',effectiveType:'4g',downlink:10,downlinkMax:Infinity,rtt:50,saveData:false,"
+	    "onchange:null,ontypechange:null}));"
+	    "add(navigator,'getBattery',function(){return Promise.resolve(target({charging:true,chargingTime:0,"
+	    "dischargingTime:Infinity,level:1}));});"
+	    "add(window,'webkitAudioContext',window.AudioContext);"
+	    "})();",
+	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+	webkit_user_content_manager_add_script(content_manager, chromium_script);
+	webkit_user_script_unref(chromium_script);
 	/* With WebKitGTK's document.startViewTransition(), React Router pages (Karasu) lose every second navigation: the
 	 * transition finishes and the page stays the old one. Pages have to work without view transitions, which are
 	 * only there for the looks. WebKitGTK has a setting for those between documents only. */
