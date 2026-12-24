@@ -196,9 +196,10 @@ int bionic_lio_listio64(int mode, struct aiocb *const list[], int nent, struct s
 	return lio_listio(mode, list, nent, sig);
 }
 
-void bionic_globfree64(glob_t *pglob)
+void bionic_globfree(void *pglob);
+void bionic_globfree64(void *pglob)
 {
-	globfree(pglob);
+	bionic_globfree(pglob);
 }
 
 off_t bionic_lseek64(int filedes, off_t offset, int whence)
@@ -302,9 +303,10 @@ FILE * bionic_tmpfile64(void)
 	return tmpfile();
 }
 
-int bionic_glob64(const char *pattern, int flags, int(*errfunc)(const char *, int), glob_t *vector_ptr)
+int bionic_glob(const char *pattern, int flags, int (*errfunc)(const char *, int), void *vector_ptr);
+int bionic_glob64(const char *pattern, int flags, int (*errfunc)(const char *, int), void *vector_ptr)
 {
-	return glob(pattern, flags, errfunc, vector_ptr);
+	return bionic_glob(pattern, flags, errfunc, vector_ptr);
 }
 
 int bionic_aio_fsync64(int op, struct aiocb *aiocbp)

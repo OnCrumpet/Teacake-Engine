@@ -444,6 +444,8 @@ struct bionic_addrinfo {
 	struct bionic_addrinfo *ai_next;    /* next structure in linked list */
 };
 
+int bionic_address_error(int real); /* libc-abi.c */
+
 int bionic_getaddrinfo(const char *hostname, const char *servname, const struct bionic_addrinfo *bionic_hints, struct bionic_addrinfo **res)
 {
 	struct addrinfo hints;
@@ -451,6 +453,10 @@ int bionic_getaddrinfo(const char *hostname, const char *servname, const struct 
 		memcpy(&hints, bionic_hints, sizeof(hints));
 		hints.ai_canonname = bionic_hints->ai_canonname;
 		hints.ai_addr = bionic_hints->ai_addr;
+		/* AI_PASSIVE, AI_CANONNAME and AI_NUMERICHOST are the same */
+		int flags = bionic_hints->ai_flags;
+		hints.ai_flags = (flags & 0x7) | (flags & 0x8 ? AI_NUMERICSERV : 0) | (flags & 0x100 ? AI_ALL : 0) |
+		                 (flags & 0x400 ? AI_ADDRCONFIG : 0) | (flags & 0x800 ? AI_V4MAPPED : 0);
 	}
 	int result = getaddrinfo(hostname, servname, bionic_hints ? &hints : NULL, (struct addrinfo **)res);
 
@@ -464,7 +470,7 @@ int bionic_getaddrinfo(const char *hostname, const char *servname, const struct 
 			it = it->ai_next;
 		}
 	}
-	return result;
+	return bionic_address_error(result);
 }
 
 /* bionic's resolver entry points with a network (netid/mark or a net context): there is only the

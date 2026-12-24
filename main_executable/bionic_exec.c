@@ -84,6 +84,14 @@ int main(int argc, char **argv)
 	}
 	uintptr_t entry = search.base + header.e_entry;
 
+#ifdef __GLIBC__
+	/* Programs with gnulib (coreutils) look into bionic's FILE for the characters they have read ahead of stdin, and
+	 * follow the pointer to its extension there. That is _IO_save_end in glibc's, which it uses only while characters
+	 * are pushed back; no extension reads as no such characters. */
+	static long no_extension[16];
+	stdin->_IO_save_end = (char *)no_extension;
+#endif
+
 	/* what the kernel leaves at the stack pointer: argc, argv, envp and the auxiliary vector */
 	int envc = 0, auxc = 0;
 	while (environ[envc])

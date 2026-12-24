@@ -1001,6 +1001,39 @@ static char *apkenv_realpath_dir(const char *dir)
 	return ret;
 }
 
+/* the library or program whose DT_NEEDED libraries are being loaded, and its DT_RUNPATH */
+static soinfo *apkenv_runpath_si = NULL;
+static const char *apkenv_runpath = NULL;
+
+/* bionic's soinfo::set_dt_runpath(): the folders of DT_RUNPATH, separated by ":", where $ORIGIN is that of the
+ * library itself. Termux's programs find theirs with it. */
+static int apkenv_open_library_in_runpath(const char *name, char *fullpath, off_t *file_offset, off_t *file_size)
+{
+	if (!apkenv_runpath || strchr(name, '/'))
+		return -1;
+	for (const char *start = apkenv_runpath; *start; ) {
+		const char *end = strchrnul(start, ':');
+		const char *rest = start;
+		const char *origin = "";
+		int origin_length = 0;
+		if (!strncmp(start, "$ORIGIN", 7) || !strncmp(start, "${ORIGIN}", 9)) {
+			const char *slash = strrchr(apkenv_runpath_si->fullpath, '/');
+			origin = slash ? apkenv_runpath_si->fullpath : ".";
+			origin_length = slash ? slash - apkenv_runpath_si->fullpath : 1;
+			rest += start[1] == '{' ? 9 : 7;
+		}
+		char buf[512];
+		int n = snprintf(buf, sizeof(buf), "%.*s%.*s/%s", origin_length, origin, (int)(end - rest), rest, name);
+		int fd;
+		if (end > start && n < (int)sizeof(buf) && (fd = apkenv_open_library_at_path(buf, file_offset, file_size)) >= 0) {
+			strcpy(fullpath, buf);
+			return fd;
+		}
+		start = *end ? end + 1 : end;
+	}
+	return -1;
+}
+
 static int apkenv_open_library(const char *name, char *fullpath, off_t *file_offset, off_t *file_size)
 {
 	int fd;
@@ -1071,6 +1104,9 @@ static int apkenv_open_library(const char *name, char *fullpath, off_t *file_off
 
 	free(path_normalized_name);
 
+	if ((fd = apkenv_open_library_in_runpath(name, fullpath, file_offset, file_size)) >= 0)
+		return fd;
+
 	for (path = apkenv_sopaths; *path; path++) {
 		n = format_buffer(buf, sizeof(buf), "%s/%s", *path, name);
 		if (n < 0 || n >= (int)sizeof(buf)) {
@@ -1104,7 +1140,7 @@ apkenv_is_prelinked(int fd, const char *name, off_t file_end)
 	}
 
 	if (strncmp(info.tag, "PRE ", 4)) {
-		WARN("`%s` is not a prelinked library\n", name);
+		DEBUG("`%s` is not a prelinked library\n", name);
 		return 0;
 	}
 
@@ -2257,7 +2293,7 @@ static int apkenv_reloc_library(soinfo *si, REL_TYPE *rel, size_t count)
 				// normal symbol
 			} else if ((sym_addr = (uintptr_t)apkenv_global_dlsym(sym_name))) {
 				if (strstr(sym_name, "pthread_"))
-					fprintf(stderr, "symbol may need to be wrapped: %s\n", sym_name);
+					DEBUG("symbol may need to be wrapped: %s\n", sym_name);
 				LINKER_DEBUG_PRINTF("%s hooked symbol %s to %p\n", si->name, sym_name, (void *)sym_addr);
 			} else if (!sym_addr && !strncmp(sym_name, "gl", 2)) {
 				LINKER_DEBUG_PRINTF("=======================================\n");
@@ -3231,12 +3267,23 @@ static int apkenv_link_image(soinfo *si, /*unused...?*/ unsigned wr_offset)
 		}
 	}
 
+	const char *runpath = NULL;
+	for (ElfW(Dyn) *d = si->dynamic; d->d_tag != DT_NULL; d++)
+		if (d->d_tag == DT_RUNPATH)
+			runpath = si->strtab + d->d_un.d_val;
+
 	for (ElfW(Dyn) *d = si->dynamic; d->d_tag != DT_NULL; d++) {
 		if (d->d_tag == DT_NEEDED) {
 			DEBUG("%5d %s needs %s\n", apkenv_pid, si->name, si->strtab + d->d_un.d_val);
 			soinfo *lsi = NULL;
+			soinfo *outer_si = apkenv_runpath_si;
+			const char *outer_runpath = apkenv_runpath;
+			apkenv_runpath_si = si;
+			apkenv_runpath = runpath;
 			// if (get_builtin_lib_handle(si->strtab + d->d_un.d_val) == NULL)
 			lsi = apkenv_find_library(si->strtab + d->d_un.d_val, true, RTLD_NOW, NULL);
+			apkenv_runpath_si = outer_si;
+			apkenv_runpath = outer_runpath;
 			if (lsi == 0) {
 				/**
 				 * XXX Dirty Hack Alarm --thp XXX

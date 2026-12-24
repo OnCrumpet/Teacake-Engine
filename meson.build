@@ -115,6 +115,7 @@ c_bio = shared_library('c_bio',
 	sources: [
 		'libc/libc.c',
 		'libc/libc-chk.c',
+		'libc/libc-abi.c',
 		'libc/libc-math.c',
 		'libc/libc-exec.c',
 		'libc/libc-misc.c',
@@ -184,9 +185,11 @@ endif
 executable('bionic_exec',
 	sources: [
 		'main_executable/bionic_compat.c',
-		'main_executable/bionic_exec.c'
+		'main_executable/bionic_exec.c',
+		'main_executable/liblog.c'
 	],
 	c_args: c_args_common,
+	export_dynamic: true,
 	link_with: [
 		dl_bio
 	],
