@@ -40,6 +40,8 @@ public class SurfaceView extends View {
 
 	@Export
 	private void surfaceChanged(int format, int width, int height) {
+		mSurface.atl_width = width;
+		mSurface.atl_height = height;
 		/* AOSP reports the surface's format, the one requested with SurfaceHolder.setFormat() */
 		for (SurfaceHolder.Callback c : getSurfaceCallbacks()) {
 			c.surfaceChanged(mSurfaceHolder, mRequestedFormat, width, height);
@@ -90,13 +92,14 @@ public class SurfaceView extends View {
 			surfaceDestroyed();
 		} else if (!mSurfaceCreated && getWidth() > 0 && getHeight() > 0) {
 			surfaceCreated();
-			surfaceChanged(mRequestedFormat, getWidth(), getHeight());
+			surfaceChanged(mRequestedFormat, surfaceWidth(), surfaceHeight());
 		}
 	}
 
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
 
+	protected static native void native_setFixedSize(long surfaceView, int width, int height);
 	protected static native long native_createSnapshot();
 	protected static native void native_postSnapshot(long surfaceView, long snapshot);
 	/* for an EGL window on this view's surface in another process (Surface.Endpoint): the socket for its buffers */
@@ -122,6 +125,30 @@ public class SurfaceView extends View {
 	final Surface mSurface = new Surface();
 	/* AOSP SurfaceView: RGB_565 until SurfaceHolder.setFormat() */
 	int mRequestedFormat = PixelFormat.RGB_565;
+
+	/* AOSP SurfaceView: the size set with SurfaceHolder.setFixedSize(), -1 for the view's; the frames are scaled to
+	 * the view */
+	int mRequestedWidth = -1;
+	int mRequestedHeight = -1;
+
+	private int surfaceWidth() {
+		return mRequestedWidth > 0 && mRequestedHeight > 0 ? mRequestedWidth : getWidth();
+	}
+
+	private int surfaceHeight() {
+		return mRequestedWidth > 0 && mRequestedHeight > 0 ? mRequestedHeight : getHeight();
+	}
+
+	/* AOSP SurfaceView.onMeasure(): a view that may choose its size takes the surface's */
+	@Override
+	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		if (mRequestedWidth < 0) {
+			super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+			return;
+		}
+		setMeasuredDimension(resolveSizeAndState(mRequestedWidth, widthMeasureSpec, 0),
+		                     resolveSizeAndState(mRequestedHeight, heightMeasureSpec, 0));
+	}
 
 	private final SurfaceHolder mSurfaceHolder = new SurfaceHolder() {
 		private static final String LOG_TAG = "SurfaceHolder";
@@ -150,19 +177,21 @@ public class SurfaceView extends View {
 
 		@Override
 		public void setFixedSize(int width, int height) {
-			/*		if (mRequestedWidth != width || mRequestedHeight != height) {
-					mRequestedWidth = width;
-					mRequestedHeight = height;
-					requestLayout();
-					}*/
+			if (mRequestedWidth != width || mRequestedHeight != height) {
+				mRequestedWidth = width;
+				mRequestedHeight = height;
+				gtk(() -> native_setFixedSize(widget, width, height));
+				requestLayout();
+			}
 		}
 
 		@Override
 		public void setSizeFromLayout() {
-			/*		if (mRequestedWidth != -1 || mRequestedHeight != -1) {
-					mRequestedWidth = mRequestedHeight = -1;
-					requestLayout();
-					}*/
+			if (mRequestedWidth != -1 || mRequestedHeight != -1) {
+				mRequestedWidth = mRequestedHeight = -1;
+				gtk(() -> native_setFixedSize(widget, 0, 0));
+				requestLayout();
+			}
 		}
 
 		@Override
@@ -262,7 +291,10 @@ public class SurfaceView extends View {
 			if (getWidth() == 0 || getHeight() == 0)
 				return null;
 
-			return new GskCanvas(native_createSnapshot());
+			GskCanvas canvas = new GskCanvas(native_createSnapshot());
+			canvas.width = surfaceWidth();
+			canvas.height = surfaceHeight();
+			return canvas;
 		}
 
 		/**
@@ -285,8 +317,8 @@ public class SurfaceView extends View {
 
 		@Override
 		public Rect getSurfaceFrame() {
-			/* AOSP's mSurfaceFrame: the surface has the view's size (ATL ignores setFixedSize()) */
-			return new Rect(0, 0, getWidth(), getHeight());
+			/* AOSP's mSurfaceFrame */
+			return new Rect(0, 0, surfaceWidth(), surfaceHeight());
 		}
 	};
 

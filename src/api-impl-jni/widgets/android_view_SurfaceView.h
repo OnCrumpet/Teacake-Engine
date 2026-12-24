@@ -28,6 +28,10 @@ struct _SurfaceViewWidget {
 	gint width;
 	gint height;
 	gint realized;
+	/* the surface's size set with SurfaceHolder.setFixedSize(), 0 for the widget's; its frames are scaled to the
+	 * widget (AOSP: SurfaceFlinger scales the layer). width and height above are the surface's. Main thread only. */
+	int fixed_width;
+	int fixed_height;
 	/* the layers of an ASurfaceControl tree (struct surface_view_layer) in the window size frame_width x frame_height,
 	 * instead of texture */
 	GArray *layers;

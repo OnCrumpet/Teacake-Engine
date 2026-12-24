@@ -353,7 +353,7 @@ static gboolean start(struct remote_consumer *consumer)
 {
 	if (consumer->widget) {
 		consumer->resize_handler = g_signal_connect(consumer->widget, "resize", G_CALLBACK(on_resize), consumer);
-		consumer_send(consumer, ATL_SURFACE_MSG_SIZE, 0, gtk_widget_get_width(GTK_WIDGET(consumer->widget)), gtk_widget_get_height(GTK_WIDGET(consumer->widget)));
+		consumer_send(consumer, ATL_SURFACE_MSG_SIZE, 0, consumer->widget->width, consumer->widget->height);
 	}
 	g_unix_fd_add(consumer->fd, G_IO_IN | G_IO_HUP | G_IO_ERR, (GUnixFDSourceFunc)on_message, consumer);
 	return G_SOURCE_REMOVE;

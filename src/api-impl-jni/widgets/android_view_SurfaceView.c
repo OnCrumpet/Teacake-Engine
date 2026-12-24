@@ -25,11 +25,21 @@ static guint signals[LAST_SIGNAL] = {
 	0,
 };
 
+/* the size of the surface in a widget of this size (0 while it has none) */
+static void set_surface_size(SurfaceViewWidget *surface_view_widget, int width, int height)
+{
+	if (width > 0 && height > 0 && surface_view_widget->fixed_width > 0 && surface_view_widget->fixed_height > 0) {
+		width = surface_view_widget->fixed_width;
+		height = surface_view_widget->fixed_height;
+	}
+	g_atomic_int_set(&surface_view_widget->width, width);
+	g_atomic_int_set(&surface_view_widget->height, height);
+	g_signal_emit(surface_view_widget, signals[RESIZE], 0, width, height);
+}
+
 static void surface_view_widget_size_allocate(GtkWidget *widget, int width, int height, int baseline)
 {
-	g_atomic_int_set(&SURFACE_VIEW_WIDGET(widget)->width, width);
-	g_atomic_int_set(&SURFACE_VIEW_WIDGET(widget)->height, height);
-	g_signal_emit(widget, signals[RESIZE], 0, width, height);
+	set_surface_size(SURFACE_VIEW_WIDGET(widget), width, height);
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		gtk_widget_size_allocate(child, &(GtkAllocation){.x = 0, .y = 0, .width = width, .height = height}, baseline);
 	}
@@ -221,8 +231,8 @@ static jobject surface_view_get_view(JNIEnv *env, GtkWidget *dummy)
 static gboolean update_surface(GtkWidget *dummy)
 {
 	struct jni_callback_data *d = g_object_get_data(G_OBJECT(dummy), "atl-callback-data");
-	int width = gtk_widget_get_width(dummy);
-	int height = gtk_widget_get_height(dummy);
+	int width = SURFACE_VIEW_WIDGET(dummy)->width;
+	int height = SURFACE_VIEW_WIDGET(dummy)->height;
 	if (!gtk_widget_get_realized(dummy) || width == 0)
 		return G_SOURCE_REMOVE;
 
@@ -287,6 +297,15 @@ JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1constructor(JNIEnv
 	return _INTPTR(graphics_offload);
 }
 
+/* SurfaceHolder.setFixedSize(), setSizeFromLayout() with 0 */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize(JNIEnv *env, jclass class, jlong surface_view, jint width, jint height)
+{
+	SurfaceViewWidget *surface_view_widget = surface_view_widget_of(_PTR(surface_view));
+	surface_view_widget->fixed_width = width;
+	surface_view_widget->fixed_height = height;
+	set_surface_size(surface_view_widget, gtk_widget_get_width(GTK_WIDGET(surface_view_widget)), gtk_widget_get_height(GTK_WIDGET(surface_view_widget)));
+}
+
 JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1createSnapshot(JNIEnv *env, jclass class)
 {
 	return _INTPTR(gtk_snapshot_new());
@@ -310,7 +329,7 @@ static void post_node(GtkWidget *view, GskRenderNode *node)
 	}
 	GskRenderer *renderer = g_object_new(renderer_type, NULL);
 	gsk_renderer_realize(renderer, NULL, NULL);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, gtk_widget_get_width(view), gtk_widget_get_height(view));
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT(0, 0, surface_view_widget->width, surface_view_widget->height);
 	GdkTexture *texture = gsk_renderer_render_texture(renderer, node, &bounds);
 	gsk_render_node_unref(node);
 	gsk_renderer_unrealize(renderer);

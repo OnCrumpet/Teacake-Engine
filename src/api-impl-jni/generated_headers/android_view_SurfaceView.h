@@ -401,6 +401,14 @@ JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1constructor
 
 /*
  * Class:     android_view_SurfaceView
+ * Method:    native_setFixedSize
+ * Signature: (JII)V
+ */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize
+  (JNIEnv *, jclass, jlong, jint, jint);
+
+/*
+ * Class:     android_view_SurfaceView
  * Method:    native_createSnapshot
  * Signature: ()J
  */

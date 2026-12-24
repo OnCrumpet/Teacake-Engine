@@ -185,8 +185,15 @@ public class Surface implements android.os.Parcelable {
 			lockedBitmap = android.graphics.Bitmap.createBitmap(surfaceTexture.getDefaultBufferWidth(), surfaceTexture.getDefaultBufferHeight(), android.graphics.Bitmap.Config.ARGB_8888);
 			return new android.graphics.Canvas(lockedBitmap);
 		}
-		return new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
+		android.atl.GskCanvas canvas = new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
+		canvas.width = atl_width;
+		canvas.height = atl_height;
+		return canvas;
 	}
+
+	/* the size of the SurfaceView's surface, for the canvas of lockCanvas() */
+	volatile int atl_width;
+	volatile int atl_height;
 
 	/* the Surface of an ImageReader: a buffer of the reader's size, which unlockCanvasAndPost() queues as an image;
 	 * only the 4-byte RGBA formats can be drawn into here */

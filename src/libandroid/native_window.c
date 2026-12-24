@@ -178,8 +178,10 @@ int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window)
 {
 	/* AOSP Surface::query(NATIVE_WINDOW_WIDTH): the size set with ANativeWindow_setBuffersGeometry(), else the
 	 * consumer's default buffer size (an ImageReader's size) */
+	if (native_window->cpu.width)
+		return native_window->cpu.width;
 	if (native_window->image_reader)
-		return native_window->cpu.width ?: native_window->width;
+		return native_window->width;
 	if (native_window->remote_fd >= 0) {
 		ANativeWindow_remoteRead(native_window, 0);
 		return native_window->width;
@@ -189,8 +191,10 @@ int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window)
 
 int32_t ANativeWindow_getHeight(struct ANativeWindow *native_window)
 {
+	if (native_window->cpu.height)
+		return native_window->cpu.height;
 	if (native_window->image_reader)
-		return native_window->cpu.height ?: native_window->height;
+		return native_window->height;
 	if (native_window->remote_fd >= 0) {
 		ANativeWindow_remoteRead(native_window, 0);
 		return native_window->height;
@@ -485,8 +489,8 @@ int32_t ANativeWindow_lock(ANativeWindow *window, ANativeWindow_Buffer *outBuffe
 {
 	if (window->cpu.locked)
 		return -EINVAL;
-	int width = window->cpu.width ?: ANativeWindow_getWidth(window);
-	int height = window->cpu.height ?: ANativeWindow_getHeight(window);
+	int width = ANativeWindow_getWidth(window);
+	int height = ANativeWindow_getHeight(window);
 	int format = ANativeWindow_getFormat(window);
 	if (width <= 0 || height <= 0)
 		return -EINVAL;
