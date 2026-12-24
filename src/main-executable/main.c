@@ -362,7 +362,9 @@ JNIEnv *create_vm(char *api_impl_jar, char *apk_classpath, char *framework_res_a
 	char *apk_lib_paths = apk_library_paths(apk_classpath);
 	options[3].optionString = construct_classpath("-Datl.app.library.path=", (char *[]){api_impl_natives_dir, app_lib_dir, apk_lib_paths}, 3);
 	g_free(apk_lib_paths);
-	options[4].optionString = "-Xcheck:jni";
+	// as on a phone: the checks are for developers, end the app at mistakes that Android puts up with, and make
+	// calls from native code take half as long again
+	options[4].optionString = getenv("ATL_CHECK_JNI") ? "-Xcheck:jni" : "-Xusejit:true";
 	// like the zygote's dalvik.vm.heapsize / dalvik.vm.heapgrowthlimit: apps get 256 MB as before,
 	// apps with android:largeHeap lift the growth limit (Context) and get up to 512 MB
 	options[5].optionString = "-Xmx512m";
