@@ -1291,7 +1291,6 @@ public class MenuBuilder implements Menu {
      * @param visible true for visible, false for hidden.
      */
     @UnsupportedAppUsage
-    @Override
     public void setOptionalIconsVisible(boolean visible) {
         mOptionalIconsVisible = visible;
     }

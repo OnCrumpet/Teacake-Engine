@@ -356,15 +356,9 @@ public interface Menu {
      */
     public void setGroupVisible(int group, boolean visible);
 
-    /**
-     * Sets the optional icon visible.
-     * @param visible true for visible, false for hidden.
-     *
-     * @hide
-     */
-    default void setOptionalIconsVisible(boolean visible) {
-    }
-    
+    /* AOSP's hidden setOptionalIconsVisible() is left to MenuBuilder: androidx's MenuBuilder has a method of the
+     * same name that is not public, which the class linker refuses where the interface has it. */
+
     /**
      * Enable or disable all menu items that are in the given group.
      *
