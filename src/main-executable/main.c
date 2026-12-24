@@ -24,6 +24,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <libgen.h>
+#include <limits.h>
 #include <locale.h>
 #include <pthread.h>
 #include <signal.h>
@@ -217,6 +218,29 @@ gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 // this is the equivalent of /data/data/com.example.app/
 char *app_data_dir = NULL;
 static char *app_data_dir_base;
+
+/* python-for-android's start code (libmain.so) puts sys.path, "<files dir>/app/_python_bundle/stdlib.zip:<files
+ * dir>/app/_python_bundle/modules", into a buffer of 256 bytes, and Python can't start with what is cut off. That is
+ * enough for the paths of Android (/data/user/0/<package>), but not for those below a home directory: these apps get
+ * a short path too. Only within a Flatpak's sandbox, whose root directory is its own. */
+static void shorten_data_path(const char *apk_classpath)
+{
+	char *bundle = g_strdup_printf("lib/%s/libpybundle.so", app_abi);
+	if (apk_has_file(apk_classpath, bundle) && !access("/.flatpak-info", F_OK)) {
+		char target[PATH_MAX];
+		ssize_t len = -1;
+		mkdir("/data", 0755); // may be there: the launcher makes /data/data/<package>
+		if (!symlink(app_data_dir_base, "/data/atl") || (len = readlink("/data/atl", target, sizeof(target) - 1)) > 0) {
+			if (len > 0)
+				target[len] = '\0';
+			if (len < 0 || !strcmp(target, app_data_dir_base)) {
+				app_data_dir_base = "/data/atl";
+				setenv("ANDROID_APP_DATA_DIR", app_data_dir_base, 1); // ATLPaths.java
+			}
+		}
+	}
+	g_free(bundle);
+}
 
 /* Android's public directories of the external storage are the user's folders on this system */
 static void link_media_dirs(void)
@@ -771,6 +795,9 @@ static JNIEnv *start_runtime(char *apk_classpath, char *apk_name, struct jni_cal
 			exit(1);
 		}
 	}
+
+	if (app_abi)
+		shorten_data_path(apk_classpath);
 
 	// TODO: we should possibly use the app id instead, but we don't currently have a way to get that soon enough
 	// arguably both the app id and the apk name might have an issue with duplicates, but if two apks use the same app id, chances are it's less of an issue than when two apks have the same name

@@ -7,4 +7,7 @@
  * APK cannot be read. */
 int apk_find_supported_abi(const char *apk_paths, const char *const *abis, int n_abis);
 
+/* whether any of the APK files has the entry `file` */
+int apk_has_file(const char *apk_paths, const char *file);
+
 #endif

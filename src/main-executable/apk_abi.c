@@ -30,14 +30,13 @@ static int library_abi(const char *name, size_t len, const char **abi, size_t *a
 	return 1;
 }
 
-/* the best (lowest) index among `abis` that this APK has libraries for, or `best` if none is better */
-static int scan_apk(const char *path, const char *const *abis, int n_abis, int best)
+/* the APK's zip central directory (to be freed), NULL if it cannot be read */
+static uint8_t *read_central_directory(const char *path, uint64_t *cd_size_out)
 {
 	FILE *f = fopen(path, "rb");
 	if (!f)
-		return -2;
-	uint8_t *buf = NULL;
-	int ret = -2;
+		return NULL;
+	uint8_t *buf = NULL, *ret = NULL;
 	if (fseeko(f, 0, SEEK_END))
 		goto out;
 	off_t size = ftello(f);
@@ -63,31 +62,69 @@ static int scan_apk(const char *path, const char *const *abis, int n_abis, int b
 		cd_size = le64(z64 + 40);
 		cd_offset = le64(z64 + 48);
 	}
-	if (cd_offset + cd_size > (uint64_t)size)
+	if (cd_offset > (uint64_t)size || cd_size > (uint64_t)size - cd_offset)
 		goto out;
 	free(buf);
 	buf = malloc(cd_size ? cd_size : 1);
 	if (!buf || fseeko(f, (off_t)cd_offset, SEEK_SET) || fread(buf, 1, cd_size, f) != cd_size)
 		goto out;
-	ret = best;
-	for (uint64_t p = 0; p + 46 <= cd_size && le32(buf + p) == 0x02014b50;) {
-		uint16_t name_len = le16(buf + p + 28), extra_len = le16(buf + p + 30), comment_len = le16(buf + p + 32);
-		if (p + 46 + name_len > cd_size)
-			break;
-		const char *abi;
-		size_t abi_len;
-		if (library_abi((const char *)buf + p + 46, name_len, &abi, &abi_len)) {
-			for (int i = 0; i < n_abis && (ret < 0 || i < ret); i++) {
-				if (strlen(abis[i]) == abi_len && !strncmp(abi, abis[i], abi_len))
-					ret = i;
-			}
-		}
-		p += 46 + name_len + extra_len + comment_len;
-	}
+	ret = buf;
+	buf = NULL;
+	*cd_size_out = cd_size;
 out:
 	free(buf);
 	fclose(f);
 	return ret;
+}
+
+/* the name of the entry at *pos, which goes on to the next one; NULL at the end */
+static const char *next_entry(const uint8_t *cd, uint64_t cd_size, uint64_t *pos, uint16_t *name_len)
+{
+	const uint8_t *p = cd + *pos;
+	if (*pos + 46 > cd_size || le32(p) != 0x02014b50 || *pos + 46 + le16(p + 28) > cd_size)
+		return NULL;
+	*name_len = le16(p + 28);
+	*pos += 46 + *name_len + le16(p + 30) + le16(p + 32);
+	return (const char *)p + 46;
+}
+
+/* the best (lowest) index among `abis` that this APK has libraries for, or `best` if none is better */
+static int scan_apk(const char *path, const char *const *abis, int n_abis, int best)
+{
+	uint64_t cd_size, pos = 0;
+	uint8_t *cd = read_central_directory(path, &cd_size);
+	if (!cd)
+		return -2;
+	const char *name, *abi;
+	uint16_t name_len;
+	size_t abi_len;
+	while ((name = next_entry(cd, cd_size, &pos, &name_len))) {
+		if (!library_abi(name, name_len, &abi, &abi_len))
+			continue;
+		for (int i = 0; i < n_abis && (best < 0 || i < best); i++) {
+			if (strlen(abis[i]) == abi_len && !strncmp(abi, abis[i], abi_len))
+				best = i;
+		}
+	}
+	free(cd);
+	return best;
+}
+
+int apk_has_file(const char *apk_paths, const char *file)
+{
+	int found = 0;
+	char *paths = strdup(apk_paths), *save = NULL;
+	for (char *path = strtok_r(paths, ":", &save); path && !found; path = strtok_r(NULL, ":", &save)) {
+		uint64_t cd_size, pos = 0;
+		uint8_t *cd = read_central_directory(path, &cd_size);
+		const char *name;
+		uint16_t name_len;
+		while (cd && !found && (name = next_entry(cd, cd_size, &pos, &name_len)))
+			found = strlen(file) == name_len && !memcmp(name, file, name_len);
+		free(cd);
+	}
+	free(paths);
+	return found;
 }
 
 int apk_find_supported_abi(const char *apk_paths, const char *const *abis, int n_abis)
