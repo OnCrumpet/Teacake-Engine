@@ -62,6 +62,30 @@ static jstring get_pooled_string(JNIEnv *env, jlong parser_ptr, jint index)
 	return (*env)->NewString(env, string, len);
 }
 
+/* android::ResXMLParser::getElementNamespaceID() and getAttributeNamespaceID(), which the C interface of libandroidfw lacks */
+extern int32_t get_element_namespace_id(const struct ResXMLParser *parser) __asm__("_ZNK7android12ResXMLParser21getElementNamespaceIDEv");
+extern int32_t get_attribute_namespace_id(const struct ResXMLParser *parser, size_t index) __asm__("_ZNK7android12ResXMLParser23getAttributeNamespaceIDEm");
+
+JNIEXPORT jint JNICALL Java_android_content_res_XmlBlock_nativeGetNamespace(JNIEnv *env, jclass this, jlong parser_ptr)
+{
+	return get_element_namespace_id((struct ResXMLParser *)_PTR(parser_ptr));
+}
+
+JNIEXPORT jint JNICALL Java_android_content_res_XmlBlock_nativeGetAttributeNamespace(JNIEnv *env, jclass this, jlong parser_ptr, jint index)
+{
+	struct ResXMLParser *parser = (struct ResXMLParser *)_PTR(parser_ptr);
+	if (index < 0 || (size_t)index >= ResXMLParser_getAttributeCount(parser))
+		return -2;
+	return get_attribute_namespace_id(parser, index);
+}
+
+JNIEXPORT jint JNICALL Java_android_content_res_XmlBlock_nativeGetIdAttribute(JNIEnv *env, jclass this, jlong parser_ptr)
+{
+	struct ResXMLParser *parser = (struct ResXMLParser *)_PTR(parser_ptr);
+	int32_t index = ResXMLParser_indexOfID(parser);
+	return index >= 0 ? ResXMLParser_getAttributeValueStringID(parser, index) : -1;
+}
+
 JNIEXPORT jstring JNICALL Java_android_content_res_XmlBlock_nativeGetName(JNIEnv *env, jobject this, jlong parser_ptr)
 {
 	struct ResXMLParser *parser = (struct ResXMLParser *)_PTR(parser_ptr);

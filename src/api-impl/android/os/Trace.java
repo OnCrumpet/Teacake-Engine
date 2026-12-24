@@ -212,7 +212,7 @@ public final class Trace {
 	 * @hide
 	 */
 	public static void setTracingEnabled(boolean enabled) {
-		nativeSetTracingEnabled(enabled);
+		// nativeSetTracingEnabled(enabled);
 
 		// Setting whether tracing is enabled may change the tags, so we update the cached tags
 		// here.

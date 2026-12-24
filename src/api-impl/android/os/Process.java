@@ -851,13 +851,17 @@ public class Process {
 	/**
 	 * @hide
 	 */
-	public static final native boolean parseProcLine(byte[] buffer, int startIndex,
-	                                                 int endIndex, int[] format, String[] outStrings, long[] outLongs, float[] outFloats);
+	public static final boolean parseProcLine(byte[] buffer, int startIndex,
+	                                          int endIndex, int[] format, String[] outStrings, long[] outLongs, float[] outFloats) {
+		return false;
+	}
 
 	/**
 	 * @hide
 	 */
-	public static final native int[] getPidsForCommands(String[] cmds);
+	public static final int[] getPidsForCommands(String[] cmds) {
+		return null; // like AOSP when there is none
+	}
 
 	/**
 	 * Gets the total Pss value for a given process, in bytes.

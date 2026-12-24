@@ -1412,56 +1412,13 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 
 	private MotionEvent mNext;
 
-	private static native int nativeInitialize(int nativePtr,
-	                                           int deviceId, int source, int action, int flags, int edgeFlags,
-	                                           int metaState, int buttonState,
-	                                           float xOffset, float yOffset, float xPrecision, float yPrecision,
-	                                           long downTimeNanos, long eventTimeNanos,
-	                                           int pointerCount, PointerProperties[] pointerIds, PointerCoords[] pointerCoords);
-	private static native int nativeCopy(int destNativePtr, int sourceNativePtr,
-	                                     boolean keepHistory);
-	private static native void nativeDispose(int nativePtr);
-	private static native void nativeAddBatch(int nativePtr, long eventTimeNanos,
-	                                          PointerCoords[] pointerCoords, int metaState);
 
-	private static native int nativeGetDeviceId(int nativePtr);
-	private static native int nativeGetSource(int nativePtr);
-	private static native int nativeSetSource(int nativePtr, int source);
-	private static native int nativeGetAction(int nativePtr);
-	private static native void nativeSetAction(int nativePtr, int action);
-	private static native boolean nativeIsTouchEvent(int nativePtr);
-	private static native int nativeGetFlags(int nativePtr);
-	private static native void nativeSetFlags(int nativePtr, int flags);
-	private static native int nativeGetEdgeFlags(int nativePtr);
-	private static native void nativeSetEdgeFlags(int nativePtr, int action);
-	private static native int nativeGetMetaState(int nativePtr);
-	private static native int nativeGetButtonState(int nativePtr);
-	private static native void nativeOffsetLocation(int nativePtr, float deltaX, float deltaY);
-	private static native float nativeGetXOffset(int nativePtr);
-	private static native float nativeGetYOffset(int nativePtr);
-	private static native float nativeGetXPrecision(int nativePtr);
-	private static native float nativeGetYPrecision(int nativePtr);
-	private static native long nativeGetDownTimeNanos(int nativePtr);
-	private static native void nativeSetDownTimeNanos(int nativePtr, long downTime);
 
-	private static native int nativeGetPointerCount(int nativePtr);
-	private static native int nativeGetPointerId(int nativePtr, int pointerIndex);
-	private static native int nativeGetToolType(int nativePtr, int pointerIndex);
-	private static native int nativeFindPointerIndex(int nativePtr, int pointerId);
 
-	private static native int nativeGetHistorySize(int nativePtr);
-	private static native long nativeGetEventTimeNanos(int nativePtr, int historyPos);
-	private static native float nativeGetRawAxisValue(int nativePtr,
-	                                                  int axis, int pointerIndex, int historyPos);
 	private static /*native*/ float nativeGetAxisValue(int nativePtr, int axis, int pointerIndex, int historyPos) {
 		return 0;
 	}
-	private static native void nativeGetPointerCoords(int nativePtr,
-	                                                  int pointerIndex, int historyPos, PointerCoords outPointerCoords);
-	private static native void nativeGetPointerProperties(int nativePtr,
-	                                                      int pointerIndex, PointerProperties outPointerProperties);
 
-	private static native void nativeScale(int nativePtr, float scale);
 	private static final int X_OFFSET = 0;
 	private static final int Y_OFFSET = 1;
 	private static final int RAW_X_OFFSET = 2;
@@ -1470,6 +1427,10 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	int source;
 	int action;
 	long eventTime;
+	/* the time of the ACTION_DOWN that began the gesture, as given to obtain(); for the events of GTK, which come
+	 * one after another, the one of the last ACTION_DOWN */
+	private long downTime;
+	private static long lastDownTime;
 	/* only kept for mouse events, see getButtonState() */
 	int buttonState;
 	/* the modifier keys held (KeyEvent.META_*), set for the pointer events from GDK */
@@ -1509,6 +1470,9 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		this.source = source;
 		this.action = action;
 		this.eventTime = eventTime;
+		if (action == ACTION_DOWN)
+			lastDownTime = eventTime;
+		this.downTime = lastDownTime != 0 ? lastDownTime : eventTime;
 
 		this.ids = ids;
 		this.coords = coords;
@@ -1561,7 +1525,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		in.readFloat(); // raw y cursor position
 		for (int i = 0; i < 6; i++)
 			in.readFloat(); // raw transform
-		in.readLong(); // down time
+		ev.downTime = in.readLong();
 		ev.ids = new int[pointerCount];
 		for (int i = 0; i < pointerCount; i++) {
 			ev.ids[i] = in.readInt();
@@ -1661,18 +1625,6 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		}
 	}
 
-	@Override
-	protected void finalize() throws Throwable {
-		try {
-			if (mNativePtr != 0) {
-				nativeDispose(mNativePtr);
-				mNativePtr = 0;
-			}
-		} finally {
-			super.finalize();
-		}
-	}
-
 	static private MotionEvent obtain() {
 		final MotionEvent ev;
 		synchronized (gRecyclerLock) {
@@ -1737,6 +1689,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 
 		ev.source = source;
 		ev.action = action;
+		ev.downTime = downTime;
 		ev.eventTime = eventTime;
 		ev.buttonState = buttonState;
 		ev.metaState = metaState;
@@ -1873,6 +1826,8 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 			//                                 downTime * NS_PER_MS, eventTime * NS_PER_MS,
 			//                                 1, pp, pc);
 			ev.action = action;
+			ev.downTime = downTime;
+			ev.metaState = metaState;
 			ev.mEdgeFlags = edgeFlags;
 			ev.ids = new int[] {0}; /* AOSP obtain() of one pointer: pointer id 0 */
 			ev.coords = new float[] {x, y, 0, 0};
@@ -1960,6 +1915,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		ev.ids = other.ids.clone();
 		ev.mEdgeFlags = other.mEdgeFlags;
 		ev.coords = other.coords.clone();
+		ev.downTime = other.downTime;
 		ev.eventTime = other.eventTime;
 		ev.deviceId = other.deviceId;
 		/* AOSP copies all axes of the pointers, the scroll axes too */
@@ -2025,9 +1981,8 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final void scale(float scale) {
-		if (scale != 1.0f) {
-			nativeScale(mNativePtr, scale);
-		}
+		for (int i = 0; i < coords.length; i++)
+			coords[i] *= scale;
 	}
 
 	/**
@@ -2103,7 +2058,21 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final boolean isTouchEvent() {
-		return nativeIsTouchEvent(mNativePtr);
+		/* AOSP MotionEvent::isTouchEvent(): the events that go to the pointers' target, not the ones of a hovering pointer */
+		if ((source & InputDevice.SOURCE_CLASS_POINTER) == 0)
+			return false;
+		switch (getActionMasked()) {
+			case ACTION_DOWN:
+			case ACTION_MOVE:
+			case ACTION_UP:
+			case ACTION_POINTER_DOWN:
+			case ACTION_POINTER_UP:
+			case ACTION_CANCEL:
+			case ACTION_OUTSIDE:
+				return true;
+			default:
+				return false;
+		}
 	}
 
 	/**
@@ -2180,8 +2149,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	@Override
 	public final void setTainted(boolean tainted) {
-		final int flags = getFlags();
-		nativeSetFlags(mNativePtr, tainted ? flags | FLAG_TAINTED : flags & ~FLAG_TAINTED);
+		// ATL keeps no flags
 	}
 
 	/**
@@ -2189,8 +2157,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * a stream of position events.
 	 */
 	public final long getDownTime() {
-		return getEventTime(); // FIXME?
-				       //		return nativeGetDownTimeNanos(mNativePtr) / NS_PER_MS;
+		return downTime;
 	}
 
 	/**
@@ -2200,7 +2167,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final void setDownTime(long downTime) {
-		nativeSetDownTimeNanos(mNativePtr, downTime * NS_PER_MS);
+		this.downTime = downTime;
 	}
 
 	/**
@@ -2237,7 +2204,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	}
 
 	public final long getEventTimeNano() {
-		return eventTime * 1000; // FIXME
+		return eventTime * NS_PER_MS;
 	}
 
 	/**
@@ -2775,7 +2742,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #getEventTime
 	 */
 	public final long getHistoricalEventTime(int pos) {
-		return nativeGetEventTimeNanos(mNativePtr, pos) / NS_PER_MS;
+		return getHistoricalEventTimeNano(pos) / NS_PER_MS;
 	}
 
 	/**
@@ -2806,7 +2773,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	}
 
 	public final long getHistoricalEventTimeNano(int pos) {
-		return nativeGetEventTimeNanos(mNativePtr, pos);
+		throw new IllegalArgumentException("historyPos out of range"); // ATL keeps no history
 	}
 
 	/**
@@ -3160,7 +3127,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final void getHistoricalPointerCoords(int pointerIndex, int pos,
 	                                             PointerCoords outPointerCoords) {
-		nativeGetPointerCoords(mNativePtr, pointerIndex, pos, outPointerCoords);
+		throw new IllegalArgumentException("historyPos out of range"); // ATL keeps no history
 	}
 
 	/**
@@ -3262,17 +3229,12 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final void addBatch(long eventTime, float x, float y,
 	                           float pressure, float size, int metaState) {
-		synchronized (gSharedTempLock) {
-			ensureSharedTempPointerCapacity(1);
-			final PointerCoords[] pc = gSharedTempPointerCoords;
-			pc[0].clear();
-			pc[0].x = x;
-			pc[0].y = y;
-			pc[0].pressure = pressure;
-			pc[0].size = size;
-
-			nativeAddBatch(mNativePtr, eventTime * NS_PER_MS, pc, metaState);
-		}
+		PointerCoords pc = new PointerCoords();
+		pc.x = x;
+		pc.y = y;
+		pc.pressure = pressure;
+		pc.size = size;
+		addBatch(eventTime, new PointerCoords[] {pc}, metaState);
 	}
 
 	/**
@@ -3287,7 +3249,17 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @param metaState Meta key state.
 	 */
 	public final void addBatch(long eventTime, PointerCoords[] pointerCoords, int metaState) {
-		nativeAddBatch(mNativePtr, eventTime * NS_PER_MS, pointerCoords, metaState);
+		/* the newest sample; ATL keeps no history of the ones before */
+		this.eventTime = eventTime;
+		this.metaState |= metaState;
+		axes = new PointerCoords[ids.length];
+		for (int i = 0; i < ids.length; i++) {
+			axes[i] = new PointerCoords(pointerCoords[i]);
+			coords[4 * i + RAW_X_OFFSET] += pointerCoords[i].x - coords[4 * i + X_OFFSET];
+			coords[4 * i + RAW_Y_OFFSET] += pointerCoords[i].y - coords[4 * i + Y_OFFSET];
+			coords[4 * i + X_OFFSET] = pointerCoords[i].x;
+			coords[4 * i + Y_OFFSET] = pointerCoords[i].y;
+		}
 	}
 
 	/**
@@ -3303,49 +3275,14 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final boolean addBatch(MotionEvent event) {
-		final int action = nativeGetAction(mNativePtr);
-		if (action != ACTION_MOVE && action != ACTION_HOVER_MOVE) {
+		if ((action != ACTION_MOVE && action != ACTION_HOVER_MOVE) || action != event.action)
 			return false;
-		}
-		if (action != nativeGetAction(event.mNativePtr)) {
+		if (deviceId != event.deviceId || source != event.source || !java.util.Arrays.equals(ids, event.ids))
 			return false;
-		}
-
-		if (nativeGetDeviceId(mNativePtr) != nativeGetDeviceId(event.mNativePtr) || nativeGetSource(mNativePtr) != nativeGetSource(event.mNativePtr) || nativeGetFlags(mNativePtr) != nativeGetFlags(event.mNativePtr)) {
-			return false;
-		}
-
-		final int pointerCount = nativeGetPointerCount(mNativePtr);
-		if (pointerCount != nativeGetPointerCount(event.mNativePtr)) {
-			return false;
-		}
-
-		synchronized (gSharedTempLock) {
-			ensureSharedTempPointerCapacity(Math.max(pointerCount, 2));
-			final PointerProperties[] pp = gSharedTempPointerProperties;
-			final PointerCoords[] pc = gSharedTempPointerCoords;
-
-			for (int i = 0; i < pointerCount; i++) {
-				nativeGetPointerProperties(mNativePtr, i, pp[0]);
-				nativeGetPointerProperties(event.mNativePtr, i, pp[1]);
-				if (!pp[0].equals(pp[1])) {
-					return false;
-				}
-			}
-
-			final int metaState = nativeGetMetaState(event.mNativePtr);
-			final int historySize = nativeGetHistorySize(event.mNativePtr);
-			for (int h = 0; h <= historySize; h++) {
-				final int historyPos = (h == historySize ? HISTORY_CURRENT : h);
-
-				for (int i = 0; i < pointerCount; i++) {
-					nativeGetPointerCoords(event.mNativePtr, i, historyPos, pc[i]);
-				}
-
-				final long eventTimeNanos = nativeGetEventTimeNanos(event.mNativePtr, historyPos);
-				nativeAddBatch(mNativePtr, eventTimeNanos, pc, metaState);
-			}
-		}
+		PointerCoords[] pc = PointerCoords.createArray(ids.length);
+		for (int i = 0; i < ids.length; i++)
+			event.getPointerCoords(i, pc[i]);
+		addBatch(event.eventTime, pc, event.metaState);
 		return true;
 	}
 
@@ -3355,13 +3292,11 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final boolean isWithinBoundsNoHistory(float left, float top,
 	                                             float right, float bottom) {
-		final int pointerCount = nativeGetPointerCount(mNativePtr);
-		for (int i = 0; i < pointerCount; i++) {
-			final float x = nativeGetAxisValue(mNativePtr, AXIS_X, i, HISTORY_CURRENT);
-			final float y = nativeGetAxisValue(mNativePtr, AXIS_Y, i, HISTORY_CURRENT);
-			if (x < left || x > right || y < top || y > bottom) {
+		for (int i = 0; i < ids.length; i++) {
+			final float x = getX(i);
+			final float y = getY(i);
+			if (x < left || x > right || y < top || y > bottom)
 				return false;
-			}
 		}
 		return true;
 	}
@@ -3380,32 +3315,12 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final MotionEvent clampNoHistory(float left, float top, float right, float bottom) {
-		MotionEvent ev = obtain();
-		synchronized (gSharedTempLock) {
-			final int pointerCount = nativeGetPointerCount(mNativePtr);
-
-			ensureSharedTempPointerCapacity(pointerCount);
-			final PointerProperties[] pp = gSharedTempPointerProperties;
-			final PointerCoords[] pc = gSharedTempPointerCoords;
-
-			for (int i = 0; i < pointerCount; i++) {
-				nativeGetPointerProperties(mNativePtr, i, pp[i]);
-				nativeGetPointerCoords(mNativePtr, i, HISTORY_CURRENT, pc[i]);
-				pc[i].x = clamp(pc[i].x, left, right);
-				pc[i].y = clamp(pc[i].y, top, bottom);
-			}
-			ev.mNativePtr = nativeInitialize(ev.mNativePtr,
-			                                 nativeGetDeviceId(mNativePtr), nativeGetSource(mNativePtr),
-			                                 nativeGetAction(mNativePtr), nativeGetFlags(mNativePtr),
-			                                 nativeGetEdgeFlags(mNativePtr), nativeGetMetaState(mNativePtr),
-			                                 nativeGetButtonState(mNativePtr),
-			                                 nativeGetXOffset(mNativePtr), nativeGetYOffset(mNativePtr),
-			                                 nativeGetXPrecision(mNativePtr), nativeGetYPrecision(mNativePtr),
-			                                 nativeGetDownTimeNanos(mNativePtr),
-			                                 nativeGetEventTimeNanos(mNativePtr, HISTORY_CURRENT),
-			                                 pointerCount, pp, pc);
-			return ev;
+		MotionEvent ev = obtain(this);
+		for (int i = 0; i < ids.length; i++) {
+			ev.coords[4 * i + X_OFFSET] = clamp(getX(i), left, right);
+			ev.coords[4 * i + Y_OFFSET] = clamp(getY(i), top, bottom);
 		}
+		return ev;
 	}
 
 	/**
@@ -3414,10 +3329,8 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final int getPointerIdBits() {
 		int idBits = 0;
-		final int pointerCount = nativeGetPointerCount(mNativePtr);
-		for (int i = 0; i < pointerCount; i++) {
-			idBits |= 1 << nativeGetPointerId(mNativePtr, i);
-		}
+		for (int id : ids)
+			idBits |= 1 << id;
 		return idBits;
 	}
 
@@ -3426,81 +3339,40 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final MotionEvent split(int idBits) {
-		MotionEvent ev = obtain();
-		synchronized (gSharedTempLock) {
-			final int oldPointerCount = nativeGetPointerCount(mNativePtr);
-			ensureSharedTempPointerCapacity(oldPointerCount);
-			final PointerProperties[] pp = gSharedTempPointerProperties;
-			final PointerCoords[] pc = gSharedTempPointerCoords;
-			final int[] map = gSharedTempPointerIndexMap;
-
-			final int oldAction = nativeGetAction(mNativePtr);
-			final int oldActionMasked = oldAction & ACTION_MASK;
-			final int oldActionPointerIndex = (oldAction & ACTION_POINTER_INDEX_MASK) >> ACTION_POINTER_INDEX_SHIFT;
-			int newActionPointerIndex = -1;
-			int newPointerCount = 0;
-			int newIdBits = 0;
-			for (int i = 0; i < oldPointerCount; i++) {
-				nativeGetPointerProperties(mNativePtr, i, pp[newPointerCount]);
-				final int idBit = 1 << pp[newPointerCount].id;
-				if ((idBit & idBits) != 0) {
-					if (i == oldActionPointerIndex) {
-						newActionPointerIndex = newPointerCount;
-					}
-					map[newPointerCount] = i;
-					newPointerCount += 1;
-					newIdBits |= idBit;
-				}
+		int[] map = new int[ids.length];
+		int newPointerCount = 0;
+		int newActionPointerIndex = -1;
+		for (int i = 0; i < ids.length; i++) {
+			if (((1 << ids[i]) & idBits) != 0) {
+				if (i == getActionIndex())
+					newActionPointerIndex = newPointerCount;
+				map[newPointerCount++] = i;
 			}
-
-			if (newPointerCount == 0) {
-				throw new IllegalArgumentException("idBits did not match any ids in the event");
-			}
-
-			final int newAction;
-			if (oldActionMasked == ACTION_POINTER_DOWN || oldActionMasked == ACTION_POINTER_UP) {
-				if (newActionPointerIndex < 0) {
-					// An unrelated pointer changed.
-					newAction = ACTION_MOVE;
-				} else if (newPointerCount == 1) {
-					// The first/last pointer went down/up.
-					newAction = oldActionMasked == ACTION_POINTER_DOWN
-					              ? ACTION_DOWN
-					              : ACTION_UP;
-				} else {
-					// A secondary pointer went down/up.
-					newAction = oldActionMasked | (newActionPointerIndex << ACTION_POINTER_INDEX_SHIFT);
-				}
-			} else {
-				// Simple up/down/cancel/move or other motion action.
-				newAction = oldAction;
-			}
-
-			final int historySize = nativeGetHistorySize(mNativePtr);
-			for (int h = 0; h <= historySize; h++) {
-				final int historyPos = h == historySize ? HISTORY_CURRENT : h;
-
-				for (int i = 0; i < newPointerCount; i++) {
-					nativeGetPointerCoords(mNativePtr, map[i], historyPos, pc[i]);
-				}
-
-				final long eventTimeNanos = nativeGetEventTimeNanos(mNativePtr, historyPos);
-				if (h == 0) {
-					ev.mNativePtr = nativeInitialize(ev.mNativePtr,
-					                                 nativeGetDeviceId(mNativePtr), nativeGetSource(mNativePtr),
-					                                 newAction, nativeGetFlags(mNativePtr),
-					                                 nativeGetEdgeFlags(mNativePtr), nativeGetMetaState(mNativePtr),
-					                                 nativeGetButtonState(mNativePtr),
-					                                 nativeGetXOffset(mNativePtr), nativeGetYOffset(mNativePtr),
-					                                 nativeGetXPrecision(mNativePtr), nativeGetYPrecision(mNativePtr),
-					                                 nativeGetDownTimeNanos(mNativePtr), eventTimeNanos,
-					                                 newPointerCount, pp, pc);
-				} else {
-					nativeAddBatch(ev.mNativePtr, eventTimeNanos, pc, 0);
-				}
-			}
-			return ev;
 		}
+		if (newPointerCount == 0)
+			throw new IllegalArgumentException("idBits did not match any ids in the event");
+
+		MotionEvent ev = obtain(this);
+		int actionMasked = getActionMasked();
+		if (actionMasked == ACTION_POINTER_DOWN || actionMasked == ACTION_POINTER_UP) {
+			if (newActionPointerIndex < 0) // an unrelated pointer changed
+				ev.action = ACTION_MOVE;
+			else if (newPointerCount == 1) // the first or the last pointer
+				ev.action = actionMasked == ACTION_POINTER_DOWN ? ACTION_DOWN : ACTION_UP;
+			else
+				ev.action = actionMasked | (newActionPointerIndex << ACTION_POINTER_INDEX_SHIFT);
+		}
+		ev.ids = new int[newPointerCount];
+		ev.coords = new float[4 * newPointerCount];
+		if (axes != null)
+			ev.axes = new PointerCoords[newPointerCount];
+		for (int i = 0; i < newPointerCount; i++) {
+			ev.ids[i] = ids[map[i]];
+			System.arraycopy(coords, 4 * map[i], ev.coords, 4 * i, 4);
+			if (axes != null)
+				ev.axes[i] = new PointerCoords(axes[map[i]]);
+		}
+		return ev;
 	}
 
 	@Override

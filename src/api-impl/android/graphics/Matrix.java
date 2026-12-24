@@ -520,9 +520,76 @@ public class Matrix {
 			throw new IllegalArgumentException();
 		}
 		checkPointArrays(src, srcIndex, dst, dstIndex, pointCount);
-		return native_setPolyToPoly(native_instance, src, srcIndex,
-		                            dst, dstIndex, pointCount);
+		float[] values = pointCount >= 0 ? polyToPoly(src, srcIndex, dst, dstIndex, pointCount) : null;
+		if (values == null)
+			return false;
+		setValues(values);
+		return true;
 	}
+	/* The matrix that maps the points, or null: for one point a translation, for two also a rotation and a uniform
+	 * scale, for three an affine matrix, for four one with perspective. Its unknown values are the solution of two
+	 * linear equations for each point. */
+	private static float[] polyToPoly(float[] src, int srcIndex, float[] dst, int dstIndex, int count) {
+		int n = 2 * count;
+		double[][] m = new double[n][n + 1];
+		for (int i = 0; i < count; i++) {
+			double x = src[srcIndex + 2 * i], y = src[srcIndex + 2 * i + 1];
+			double u = dst[dstIndex + 2 * i], v = dst[dstIndex + 2 * i + 1];
+			double[] rowX, rowY;
+			switch (count) {
+				case 1:
+					rowX = new double[] {1, 0, u - x};
+					rowY = new double[] {0, 1, v - y};
+					break;
+				case 2: // a, b, c, d of u = a x - b y + c, v = b x + a y + d
+					rowX = new double[] {x, -y, 1, 0, u};
+					rowY = new double[] {y, x, 0, 1, v};
+					break;
+				case 3:
+					rowX = new double[] {x, y, 1, 0, 0, 0, u};
+					rowY = new double[] {0, 0, 0, x, y, 1, v};
+					break;
+				default:
+					rowX = new double[] {x, y, 1, 0, 0, 0, -u * x, -u * y, u};
+					rowY = new double[] {0, 0, 0, x, y, 1, -v * x, -v * y, v};
+			}
+			m[2 * i] = rowX;
+			m[2 * i + 1] = rowY;
+		}
+		for (int column = 0; column < n; column++) {
+			int pivot = column;
+			for (int row = column + 1; row < n; row++) {
+				if (Math.abs(m[row][column]) > Math.abs(m[pivot][column]))
+					pivot = row;
+			}
+			if (Math.abs(m[pivot][column]) < 1e-9)
+				return null;
+			double[] line = m[pivot];
+			m[pivot] = m[column];
+			m[column] = line;
+			for (int row = 0; row < n; row++) {
+				double factor = row == column ? 0 : m[row][column] / line[column];
+				for (int i = column; factor != 0 && i <= n; i++)
+					m[row][i] -= factor * line[i];
+			}
+		}
+		float[] r = new float[n];
+		for (int i = 0; i < n; i++)
+			r[i] = (float)(m[i][n] / m[i][i]);
+		switch (count) {
+			case 0:
+				return new float[] {1, 0, 0, 0, 1, 0, 0, 0, 1};
+			case 1:
+				return new float[] {1, 0, r[0], 0, 1, r[1], 0, 0, 1};
+			case 2:
+				return new float[] {r[0], -r[1], r[2], r[1], r[0], r[3], 0, 0, 1};
+			case 3:
+				return new float[] {r[0], r[1], r[2], r[3], r[4], r[5], 0, 0, 1};
+			default:
+				return new float[] {r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], 1};
+		}
+	}
+
 	/**
 	 * If this matrix can be inverted, return true and if inverse is not null,
 	 * set inverse to be the inverse of this matrix. If this matrix cannot be
@@ -813,8 +880,6 @@ public class Matrix {
 	                                                long other_matrix);
 	private static native boolean native_setRectToRect(long native_object,
 	                                                   RectF src, RectF dst, int stf);
-	private static native boolean native_setPolyToPoly(long native_object,
-	                                                   float[] src, int srcIndex, float[] dst, int dstIndex, int pointCount);
 	private static native boolean native_invert(long native_object, long inverse);
 	private static native void native_mapPoints(long native_object,
 	                                            float[] dst, int dstIndex, float[] src, int srcIndex,

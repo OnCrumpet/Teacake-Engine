@@ -2536,14 +2536,15 @@ public class KeyEvent extends InputEvent implements Parcelable {
 	 * TODO: should the dpad keys be here?  arguably, because they also shouldn't be menu shortcuts
 	 */
 	public final boolean isSystem() {
-		return native_isSystemKey(mKeyCode);
+		return isSystemKey(mKeyCode);
 	}
 
 	/**
 	 * @hide
 	 */
 	public final boolean hasDefaultAction() {
-		return native_hasDefaultAction(mKeyCode);
+		/* AOSP KeyEvent::hasDefaultAction() */
+		return mKeyCode != KEYCODE_SOFT_RIGHT && (isSystemKey(mKeyCode) || mKeyCode == KEYCODE_NOTIFICATION);
 	}
 
 	/**
@@ -3311,7 +3312,7 @@ public class KeyEvent extends InputEvent implements Parcelable {
 		 * Generic.kcm type no character with them (Ctrl+A is a shortcut, not an 'a') */
 		if ((metaState & (META_CTRL_MASK | META_ALT_MASK | META_META_MASK)) != 0)
 			return 0;
-		return unicodeValue;
+		return unicodeValue != 0 ? unicodeValue : getKeyCharacterMap().get(mKeyCode, metaState); // an event made by the app
 	}
 
 	/**
@@ -3708,8 +3709,41 @@ public class KeyEvent extends InputEvent implements Parcelable {
 		return result.toString();
 	}
 
-	private native boolean native_isSystemKey(int keyCode);
-	private native boolean native_hasDefaultAction(int keyCode);
+	/* AOSP KeyEvent::isSystemKey() */
+	private static boolean isSystemKey(int keyCode) {
+		switch (keyCode) {
+			case KEYCODE_MENU:
+			case KEYCODE_SOFT_RIGHT:
+			case KEYCODE_HOME:
+			case KEYCODE_BACK:
+			case KEYCODE_CALL:
+			case KEYCODE_ENDCALL:
+			case KEYCODE_VOLUME_UP:
+			case KEYCODE_VOLUME_DOWN:
+			case KEYCODE_VOLUME_MUTE:
+			case KEYCODE_MUTE:
+			case KEYCODE_POWER:
+			case KEYCODE_HEADSETHOOK:
+			case KEYCODE_MEDIA_PLAY:
+			case KEYCODE_MEDIA_PAUSE:
+			case KEYCODE_MEDIA_PLAY_PAUSE:
+			case KEYCODE_MEDIA_STOP:
+			case KEYCODE_MEDIA_NEXT:
+			case KEYCODE_MEDIA_PREVIOUS:
+			case KEYCODE_MEDIA_REWIND:
+			case KEYCODE_MEDIA_RECORD:
+			case KEYCODE_MEDIA_FAST_FORWARD:
+			case KEYCODE_CAMERA:
+			case KEYCODE_FOCUS:
+			case KEYCODE_SEARCH:
+			case KEYCODE_BRIGHTNESS_DOWN:
+			case KEYCODE_BRIGHTNESS_UP:
+			case KEYCODE_MEDIA_AUDIO_TRACK:
+				return true;
+			default:
+				return false;
+		}
+	}
 
 	/* AOSP KeyEvent.getEventTimeNanos() (InputEvent, @hide) */
 	@Override

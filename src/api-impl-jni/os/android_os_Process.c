@@ -1,9 +1,13 @@
+#include <dirent.h>
 #include <errno.h>
 #include <grp.h>
 #include <pwd.h>
+#include <sched.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
@@ -148,4 +152,169 @@ JNIEXPORT jint JNICALL Java_android_os_Process_getUidForName(JNIEnv *env, jclass
 JNIEXPORT jint JNICALL Java_android_os_Process_getGidForName(JNIEnv *env, jclass this, jstring name)
 {
 	return id_for_name(env, name, JNI_TRUE);
+}
+
+/* The functions of AOSP android_util_Process.cpp that act on processes. A process may only do here what the user's
+ * other programs may, so the ones for the system (groups of the scheduler, other users) fail as they do in an app. */
+
+JNIEXPORT void JNICALL Java_android_os_Process_sendSignal(JNIEnv *env, jclass this, jint pid, jint sig)
+{
+	if (pid > 0)
+		kill(pid, sig);
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_sendSignalQuiet(JNIEnv *env, jclass this, jint pid, jint sig)
+{
+	if (pid > 0)
+		kill(pid, sig);
+}
+
+JNIEXPORT jint JNICALL Java_android_os_Process_setUid(JNIEnv *env, jclass this, jint uid)
+{
+	return setuid(uid) == 0 ? 0 : errno;
+}
+
+JNIEXPORT jint JNICALL Java_android_os_Process_setGid(JNIEnv *env, jclass this, jint gid)
+{
+	return setgid(gid) == 0 ? 0 : errno;
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_setThreadScheduler(JNIEnv *env, jclass this, jint tid, jint policy, jint priority)
+{
+	struct sched_param param = {.sched_priority = priority};
+	if (sched_setscheduler(tid, policy, &param) == -1)
+		throw_priority_error(env, errno, tid);
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_setThreadGroup(JNIEnv *env, jclass this, jint tid, jint group)
+{
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_setProcessGroup(JNIEnv *env, jclass this, jint pid, jint group)
+{
+}
+
+JNIEXPORT jint JNICALL Java_android_os_Process_getProcessGroup(JNIEnv *env, jclass this, jint pid)
+{
+	return 5; // THREAD_GROUP_TOP_APP
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_setCanSelfBackground(JNIEnv *env, jclass this, jboolean background_ok)
+{
+}
+
+JNIEXPORT jboolean JNICALL Java_android_os_Process_setOomAdj(JNIEnv *env, jclass this, jint pid, jint adj)
+{
+	return JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_os_Process_setSwappiness(JNIEnv *env, jclass this, jint pid, jboolean is_increased)
+{
+	return JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_setArgV0(JNIEnv *env, jclass this, jstring name)
+{
+	if (name == NULL) {
+		(*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/NullPointerException"), NULL);
+		return;
+	}
+	const char *str = (*env)->GetStringUTFChars(env, name, NULL);
+	prctl(PR_SET_NAME, str);
+	(*env)->ReleaseStringUTFChars(env, name, str);
+}
+
+/* The number after the label at the start of a line of the file, or -1 */
+static jlong proc_number(const char *path, const char *label)
+{
+	FILE *file = fopen(path, "re");
+	char line[512];
+	jlong value = -1;
+	while (file && value == -1 && fgets(line, sizeof(line), file)) {
+		if (!strncmp(line, label, strlen(label)))
+			value = strtoll(line + strlen(label), NULL, 10);
+	}
+	if (file)
+		fclose(file);
+	return value;
+}
+
+JNIEXPORT jlong JNICALL Java_android_os_Process_getFreeMemory(JNIEnv *env, jclass this)
+{
+	return (proc_number("/proc/meminfo", "MemFree:") + proc_number("/proc/meminfo", "Cached:")) * 1024;
+}
+
+JNIEXPORT jlong JNICALL Java_android_os_Process_getTotalMemory(JNIEnv *env, jclass this)
+{
+	return proc_number("/proc/meminfo", "MemTotal:") * 1024;
+}
+
+JNIEXPORT jlong JNICALL Java_android_os_Process_getPss(JNIEnv *env, jclass this, jint pid)
+{
+	char path[64];
+	snprintf(path, sizeof(path), "/proc/%d/smaps_rollup", pid);
+	jlong pss = proc_number(path, "Pss:");
+	return pss == -1 ? -1 : pss * 1024;
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_readProcLines(JNIEnv *env, jclass this, jstring file, jobjectArray fields, jlongArray sizes)
+{
+	if (file == NULL || fields == NULL || sizes == NULL) {
+		(*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/NullPointerException"), NULL);
+		return;
+	}
+	jsize count = (*env)->GetArrayLength(env, fields);
+	if (count > (*env)->GetArrayLength(env, sizes)) {
+		(*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/IllegalArgumentException"), "Array lengths differ");
+		return;
+	}
+	const char *path = (*env)->GetStringUTFChars(env, file, NULL);
+	jboolean readable = access(path, R_OK) == 0;
+	for (jsize i = 0; i < count && readable; i++) {
+		jstring field = (*env)->GetObjectArrayElement(env, fields, i);
+		if (field == NULL)
+			continue;
+		const char *label = (*env)->GetStringUTFChars(env, field, NULL);
+		jlong value = proc_number(path, label);
+		if (value == -1)
+			value = 0;
+		(*env)->SetLongArrayRegion(env, sizes, i, 1, &value);
+		(*env)->ReleaseStringUTFChars(env, field, label);
+		(*env)->DeleteLocalRef(env, field);
+	}
+	(*env)->ReleaseStringUTFChars(env, file, path);
+}
+
+/* AOSP: the names in the directory that are numbers, -1 after the last one, in the given array when it is large enough */
+JNIEXPORT jintArray JNICALL Java_android_os_Process_getPids(JNIEnv *env, jclass this, jstring file, jintArray last)
+{
+	if (file == NULL) {
+		(*env)->ThrowNew(env, (*env)->FindClass(env, "java/lang/NullPointerException"), NULL);
+		return NULL;
+	}
+	const char *path = (*env)->GetStringUTFChars(env, file, NULL);
+	DIR *dir = opendir(path);
+	(*env)->ReleaseStringUTFChars(env, file, path);
+	if (dir == NULL)
+		return NULL;
+	jint *pids = NULL;
+	jsize count = 0;
+	struct dirent *entry;
+	while ((entry = readdir(dir))) {
+		if (entry->d_name[0] < '0' || entry->d_name[0] > '9')
+			continue;
+		pids = realloc(pids, (count + 1) * sizeof(jint));
+		pids[count++] = atoi(entry->d_name);
+	}
+	closedir(dir);
+	jsize length = last ? (*env)->GetArrayLength(env, last) : 0;
+	if (last == NULL || length < count) {
+		length = count < 28 ? 28 : (count + 10) / 2 * 3;
+		last = (*env)->NewIntArray(env, length);
+	}
+	(*env)->SetIntArrayRegion(env, last, 0, count, pids);
+	for (jsize i = count; i < length; i++)
+		(*env)->SetIntArrayRegion(env, last, i, 1, &(jint){-1});
+	free(pids);
+	return last;
 }

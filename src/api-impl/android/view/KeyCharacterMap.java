@@ -19,6 +19,7 @@ package android.view;
 import android.hardware.input.InputManager;
 //import android.text.method.MetaKeyKeyListener;
 import android.util.AndroidRuntimeException;
+import android.util.SparseArray;
 import android.util.SparseIntArray;
 import java.lang.Character;
 import java.text.Normalizer;
@@ -271,14 +272,55 @@ public class KeyCharacterMap {
 
 	private int mPtr;
 
-	private static native void nativeDispose(int ptr);
+	/* ATL: the US keyboard of AOSP's Generic.kcm; the keys that a person presses carry the characters of their own
+	 * layout (KeyEvent.unicodeValue) */
+	private static final SparseArray<String> KEYS = new SparseArray<String>(); // the character, and the one with shift
+	static {
+		for (int i = 0; i < 26; i++)
+			KEYS.put(KeyEvent.KEYCODE_A + i, "" + (char)('a' + i) + (char)('A' + i));
+		for (int i = 0; i < 10; i++) {
+			KEYS.put(KeyEvent.KEYCODE_0 + i, "" + (char)('0' + i) + ")!@#$%^&*(".charAt(i));
+			KEYS.put(KeyEvent.KEYCODE_NUMPAD_0 + i, "" + (char)('0' + i) + (char)('0' + i));
+		}
+		KEYS.put(KeyEvent.KEYCODE_SPACE, "  ");
+		KEYS.put(KeyEvent.KEYCODE_ENTER, "\n\n");
+		KEYS.put(KeyEvent.KEYCODE_TAB, "\t\t");
+		KEYS.put(KeyEvent.KEYCODE_COMMA, ",<");
+		KEYS.put(KeyEvent.KEYCODE_PERIOD, ".>");
+		KEYS.put(KeyEvent.KEYCODE_SLASH, "/?");
+		KEYS.put(KeyEvent.KEYCODE_GRAVE, "`~");
+		KEYS.put(KeyEvent.KEYCODE_MINUS, "-_");
+		KEYS.put(KeyEvent.KEYCODE_EQUALS, "=+");
+		KEYS.put(KeyEvent.KEYCODE_LEFT_BRACKET, "[{");
+		KEYS.put(KeyEvent.KEYCODE_RIGHT_BRACKET, "]}");
+		KEYS.put(KeyEvent.KEYCODE_BACKSLASH, "\\|");
+		KEYS.put(KeyEvent.KEYCODE_SEMICOLON, ";:");
+		KEYS.put(KeyEvent.KEYCODE_APOSTROPHE, "'\"");
+		KEYS.put(KeyEvent.KEYCODE_AT, "@@");
+		KEYS.put(KeyEvent.KEYCODE_STAR, "**");
+		KEYS.put(KeyEvent.KEYCODE_POUND, "##");
+		KEYS.put(KeyEvent.KEYCODE_PLUS, "++");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_DIVIDE, "//");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_MULTIPLY, "**");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_SUBTRACT, "--");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_ADD, "++");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_DOT, "..");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_COMMA, ",,");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_ENTER, "\n\n");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_EQUALS, "==");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN, "((");
+		KEYS.put(KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN, "))");
+	}
 
-	private static native char nativeGetCharacter(int ptr, int keyCode, int metaState);
-	private static native char nativeGetNumber(int ptr, int keyCode);
-	private static native char nativeGetMatch(int ptr, int keyCode, char[] chars, int metaState);
-	private static native char nativeGetDisplayLabel(int ptr, int keyCode);
-	private static native int nativeGetKeyboardType(int ptr);
-	private static native KeyEvent[] nativeGetEvents(int ptr, char[] chars);
+	private static char character(int keyCode, int metaState) {
+		String key = KEYS.get(keyCode);
+		if (key == null || (metaState & (KeyEvent.META_ALT_MASK | KeyEvent.META_CTRL_MASK | KeyEvent.META_META_MASK)) != 0)
+			return 0;
+		boolean shift = (metaState & KeyEvent.META_SHIFT_MASK) != 0;
+		if ((metaState & KeyEvent.META_CAPS_LOCK_ON) != 0 && Character.isLetter(key.charAt(0)))
+			shift = !shift;
+		return key.charAt(shift ? 1 : 0);
+	}
 
 	// Called from native
 	private KeyCharacterMap(int ptr) {
@@ -330,16 +372,7 @@ public class KeyCharacterMap {
 	 * @return The associated character or combining accent, or 0 if none.
 	 */
 	public int get(int keyCode, int metaState) {
-		return 0;
-		/*metaState = KeyEvent.normalizeMetaState(metaState);
-		char ch = nativeGetCharacter(mPtr, keyCode, metaState);
-
-		int map = sCombiningToAccent.get(ch);
-		if (map != 0) {
-			return map | COMBINING_ACCENT;
-		} else {
-			return ch;
-		}*/
+		return character(keyCode, KeyEvent.normalizeMetaState(metaState));
 	}
 
 	/**
@@ -556,7 +589,12 @@ public class KeyCharacterMap {
 	 * @return The associated numeric or symbolic character, or 0 if none.
 	 */
 	public char getNumber(int keyCode) {
-		return nativeGetNumber(mPtr, keyCode);
+		String key = KEYS.get(keyCode);
+		if (key == null)
+			return 0;
+		char label = key.charAt(0);
+		/* the digits of a phone's keypad for the letters */
+		return label >= 'a' && label <= 'z' ? "22233344455566677778889999".charAt(label - 'a') : label;
 	}
 
 	/**
@@ -591,7 +629,17 @@ public class KeyCharacterMap {
 		}
 
 		metaState = KeyEvent.normalizeMetaState(metaState);
-		return nativeGetMatch(mPtr, keyCode, chars, metaState);
+		/* AOSP KeyCharacterMap::getMatch(): the first of the characters that the key can give; the one for the
+		 * modifiers held goes first */
+		char match = 0;
+		String key = KEYS.get(keyCode);
+		for (char c : chars) {
+			if (c != 0 && c == character(keyCode, metaState))
+				return c;
+			if (match == 0 && key != null && key.indexOf(c) >= 0)
+				match = c;
+		}
+		return match;
 	}
 
 	/**
@@ -602,7 +650,8 @@ public class KeyCharacterMap {
 	 * @return The display label character, or 0 if none (eg. for non-printing keys).
 	 */
 	public char getDisplayLabel(int keyCode) {
-		return nativeGetDisplayLabel(mPtr, keyCode);
+		String key = KEYS.get(keyCode);
+		return key != null ? Character.toUpperCase(key.charAt(0)) : 0;
 	}
 
 	/**
@@ -696,18 +745,17 @@ public class KeyCharacterMap {
 			    "results.meta.length must be >= " + KeyData.META_LENGTH);
 		}
 
-		char displayLabel = nativeGetDisplayLabel(mPtr, keyCode);
+		char displayLabel = getDisplayLabel(keyCode);
 		if (displayLabel == 0) {
 			return false;
 		}
 
 		results.displayLabel = displayLabel;
-		results.number = nativeGetNumber(mPtr, keyCode);
-		results.meta[0] = nativeGetCharacter(mPtr, keyCode, 0);
-		results.meta[1] = nativeGetCharacter(mPtr, keyCode, KeyEvent.META_SHIFT_ON);
-		results.meta[2] = nativeGetCharacter(mPtr, keyCode, KeyEvent.META_ALT_ON);
-		results.meta[3] = nativeGetCharacter(mPtr, keyCode,
-		                                     KeyEvent.META_ALT_ON | KeyEvent.META_SHIFT_ON);
+		results.number = getNumber(keyCode);
+		results.meta[0] = character(keyCode, 0);
+		results.meta[1] = character(keyCode, KeyEvent.META_SHIFT_ON);
+		results.meta[2] = character(keyCode, KeyEvent.META_ALT_ON);
+		results.meta[3] = character(keyCode, KeyEvent.META_ALT_ON | KeyEvent.META_SHIFT_ON);
 		return true;
 	}
 
@@ -736,7 +784,28 @@ public class KeyCharacterMap {
 		if (chars == null) {
 			throw new IllegalArgumentException("chars must not be null.");
 		}
-		return nativeGetEvents(mPtr, chars);
+		/* AOSP KeyCharacterMap::getEvents(): shift is pressed and released around the characters that need it */
+		final java.util.ArrayList<KeyEvent> events = new java.util.ArrayList<KeyEvent>();
+		final long now = android.os.SystemClock.uptimeMillis();
+		for (char c : chars) {
+			int keyCode = 0, meta = 0;
+			for (int i = 0; i < KEYS.size() && keyCode == 0; i++) {
+				int place = KEYS.valueAt(i).indexOf(c);
+				if (place >= 0) {
+					keyCode = KEYS.keyAt(i);
+					meta = place == 1 ? KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON : 0;
+				}
+			}
+			if (keyCode == 0)
+				return null;
+			if (meta != 0)
+				events.add(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, 0, meta));
+			events.add(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta));
+			events.add(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta));
+			if (meta != 0)
+				events.add(new KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0, 0));
+		}
+		return events.toArray(new KeyEvent[0]);
 	}
 
 	/**
@@ -746,7 +815,7 @@ public class KeyCharacterMap {
 	 * @return True if the key is a printing key.
 	 */
 	public boolean isPrintingKey(int keyCode) {
-		int type = Character.getType(nativeGetDisplayLabel(mPtr, keyCode));
+		int type = Character.getType(getDisplayLabel(keyCode));
 
 		switch (type) {
 			case Character.SPACE_SEPARATOR:

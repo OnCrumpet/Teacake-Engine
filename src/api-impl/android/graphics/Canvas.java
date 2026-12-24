@@ -206,8 +206,8 @@ public class Canvas {
 		}*/
 	}
 
-	public void drawText(char text[], int start, int end, float x, float y, Paint paint) {
-		drawText(new String(text), start, end, x, y, paint);
+	public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
+		drawText(new String(text, index, count), x, y, paint);
 	}
 
 	/**

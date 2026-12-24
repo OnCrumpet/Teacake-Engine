@@ -171,7 +171,9 @@ public final class SystemClock {
 	 *
 	 * @hide
 	 */
-	public static native long currentThreadTimeMicro();
+	public static long currentThreadTimeMicro() {
+		return currentThreadTimeMillis() * 1000;
+	}
 
 	/**
 	 * Returns current wall time in  microseconds.
@@ -180,7 +182,9 @@ public final class SystemClock {
 	 *
 	 * @hide
 	 */
-	public static native long currentTimeMicro();
+	public static long currentTimeMicro() {
+		return System.currentTimeMillis() * 1000;
+	}
 
 	/* AOSP SystemClock.currentNetworkTimeMillis(): the latest network time the time detector put into
 	 * ApplicationSharedMemory plus elapsedRealtime(); without one (INVALID_NETWORK_TIME) DateTimeException. ATL has

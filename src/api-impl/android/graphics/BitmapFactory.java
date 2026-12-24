@@ -332,7 +332,6 @@ public class BitmapFactory {
 		 */
 		public byte[] inTempStorage;
 
-		private native void requestCancel();
 
 		/**
 		 * Flag to indicate that cancel has been called on this object.  This
@@ -353,7 +352,6 @@ public class BitmapFactory {
 		 */
 		public void requestCancelDecode() {
 			mCancel = true;
-			requestCancel();
 		}
 
 		public ColorSpace inPreferredColorSpace;
