@@ -893,8 +893,9 @@ public class Process {
 	public static final native boolean is64Bit();
 
 	public static long getStartUptimeMillis() {
-		return 1000;
-	};
+		long slept = android.os.SystemClock.elapsedRealtime() - android.os.SystemClock.uptimeMillis();
+		return Math.max(0, getStartElapsedRealtime() - slept);
+	}
 
 	/* AOSP getStartRequestedUptimeMillis(): the time the zygote was asked to fork; ATL has no zygote, so the
 	 * request is the start */
@@ -953,7 +954,21 @@ public class Process {
 		return uid >= 20000 && uid <= 29999;
 	}
 
+	/* the start in /proc/self/stat, in clock ticks since the boot; bionic's and the kernel's USER_HZ is 100 */
+	private static final long START_ELAPSED_REALTIME = readStartElapsedRealtime();
+
+	private static long readStartElapsedRealtime() {
+		long now = android.os.SystemClock.elapsedRealtime();
+		try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader("/proc/self/stat"))) {
+			String stat = reader.readLine();
+			String[] fields = stat.substring(stat.lastIndexOf(')') + 2).split(" ");
+			return Math.min(now, Long.parseLong(fields[19]) * 10);
+		} catch (java.io.IOException | RuntimeException e) {
+			return now;
+		}
+	}
+
 	public static long getStartElapsedRealtime() {
-		return 1000;
-	};
+		return START_ELAPSED_REALTIME;
+	}
 }
