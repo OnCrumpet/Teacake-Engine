@@ -41,7 +41,7 @@ JNIEXPORT jlong JNICALL Java_com_google_android_gles_1jni_EGLImpl_native_1eglCre
 
 	jint *attrib_base = get_int_array_crit(env, attrib_list);
 
-	EGLContext egl_context = eglCreateContext(_PTR(egl_display), _PTR(egl_config), _PTR(share_context), attrib_base);
+	EGLContext egl_context = bionic_eglCreateContext(_PTR(egl_display), _PTR(egl_config), _PTR(share_context), attrib_base);
 
 	if (!egl_context) {
 		/* GLES1 (explicit EGL_CONTEXT_CLIENT_VERSION=1, or the legacy default of no
