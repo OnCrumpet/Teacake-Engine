@@ -122,7 +122,7 @@ public final class ATLLoadedAppManager {
 			}
 			Slog.i(TAG, "Attempting to load " + packageName + " into " + ATLLoadedApp.getPrimaryApplication().pkg.packageName);
 			File installed_apk_location = new File(ATLPaths.installed_apks_dir, packageName + ".apk");
-			File installed_lib_location = new File(getDataDir(packageName), "lib");
+			File installed_lib_location = ATLPaths.nativeLibraryDir(getDataDir(packageName));
 			if (!installed_apk_location.isFile()) {
 				return null;
 			}
@@ -207,7 +207,7 @@ public final class ATLLoadedAppManager {
 		pkg.applicationInfo.publicSourceDir = apk.getPath();
 		pkg.applicationInfo.dataDir = getDataDir(pkg.packageName).getPath();
 		pkg.applicationInfo.deviceProtectedDataDir = pkg.applicationInfo.dataDir;
-		pkg.applicationInfo.nativeLibraryDir = new File(getDataDir(pkg.packageName), "lib").getPath();
+		pkg.applicationInfo.nativeLibraryDir = ATLPaths.nativeLibraryDir(getDataDir(pkg.packageName)).getPath();
 	}
 
 	/**

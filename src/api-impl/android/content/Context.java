@@ -190,7 +190,7 @@ public abstract class Context {
 
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
 		application_info.dataDir = Environment.getExternalStorageDirectory().getAbsolutePath();
-		application_info.nativeLibraryDir = (new File(Environment.getExternalStorageDirectory(), "lib")).getAbsolutePath();
+		application_info.nativeLibraryDir = android.atl.ATLPaths.app_lib_dir.getPath();
 		// like ActivityThread.handleBindApplication
 		if ((application_info.flags & ApplicationInfo.FLAG_LARGE_HEAP) != 0)
 			dalvik.system.VMRuntime.getRuntime().clearGrowthLimit();

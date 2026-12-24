@@ -122,6 +122,8 @@ static const char *abi_to_instruction_set(const char *abi)
  * bridged one): x86_64 code is used whenever the app has any, the bridge only for an app without; NULL: no native
  * code of a listed ABI */
 static const char *app_abi;
+/* where the app's native libraries are, in its data dir */
+static char *app_lib_target;
 
 static void choose_app_abi(const char *apk_classpath)
 {
@@ -790,15 +792,16 @@ static JNIEnv *start_runtime(char *apk_classpath, char *apk_name, struct jni_cal
 
 	char *api_impl_natives_dir = g_strdup_printf("%s/%s", dex_install_dir, REL_API_IMPL_NATIVES_INSTALL_PATH);
 
-	char *app_lib_dir = malloc(strlen(app_data_dir) + strlen("/lib") + 1); // +1 for NULL
-	strcpy(app_lib_dir, app_data_dir);
-	strcat(app_lib_dir, "/lib");
+	/* lib/<instruction set> as on Android (NativeLibraryHelper): apps count on the two levels, e.g. Krita looks for
+	 * its plugins in a folder lib* two above its library */
+	app_lib_target = g_strdup_printf("lib/%s/", abi_to_instruction_set(app_abi ? app_abi : NATIVE_ARCH));
+	char *app_lib_dir = g_strdup_printf("%s%.*s", app_data_dir, (int)strlen(app_lib_target) - 1, app_lib_target);
 	// create lib dir
-	mkdir(app_lib_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
+	g_mkdir_with_parents(app_lib_dir, DEFFILEMODE | S_IXUSR | S_IXGRP | S_IXOTH);
 
 	// Apps which extract libraries on their own can place them anywhere in app_data_dir. Therefore, we add app_data_dir/** to the
 	// BIONIC_LD_LIBRARY_PATH. While app_data_dir/lib is already matched by the wildcard, it needs to be specified again to allow loading
-	// libraries by libname from app_data_dir/lib
+	// libraries by libname from there
 	/* AOSP permits an app to load libraries from all of /data (LoadedApk.createOrUpdateClassLoaderLocked): the data
 	 * dirs of all packages with their cache dirs (Context.getCacheDir()), where e.g. microG's maps copy their library */
 	char *ld_path = getenv("BIONIC_LD_LIBRARY_PATH");
@@ -825,7 +828,7 @@ static JNIEnv *start_runtime(char *apk_classpath, char *apk_name, struct jni_cal
 
 	JNIEnv *env = create_vm(api_impl_jar, apk_classpath, framework_res_apk, test_runner_jar, api_impl_natives_dir, app_lib_dir, d->sdk_int, d->extra_jvm_options, zygote);
 
-	free(app_lib_dir);
+	g_free(app_lib_dir);
 
 	jclass display_class = _CACHED_CLASS(Display);
 	_SET_STATIC_INT_FIELD(display_class, "window_width", d->window_width);
@@ -1034,7 +1037,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	 * the zygote does for such an app) */
 	if (app_abi && !getenv("ATL_SKIP_NATIVES_EXTRACTION")) {
 		char *lib_prefix = g_strdup_printf("lib/%s/", app_abi);
-		extract_from_apk(lib_prefix, "lib/");
+		extract_from_apk(lib_prefix, app_lib_target);
 		g_free(lib_prefix);
 	}
 	init_native_bridge(env);

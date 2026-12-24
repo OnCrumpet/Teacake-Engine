@@ -7,6 +7,8 @@ public final class ATLPaths {
 	public static final File installed_apks_dir;
 	public static final File api_impl_jar;
 	public static final File ghax_jar;
+	/** the native libraries of the app that runs */
+	public static final File app_lib_dir;
 
 	static {
 		// The main executable set api-impl.jar as the first element of "java.class.path"
@@ -15,6 +17,9 @@ public final class ATLPaths {
 		// additional .jar files are always next to api-impl.jar both when installed and when running from builddir
 		File extraJarsDirectory = ATLPaths.api_impl_jar.getParentFile();
 		ghax_jar = new File(extraJarsDirectory, "ghax.jar");
+		// main.c: the last element is the app's
+		String libs = System.getProperty("java.library.path");
+		app_lib_dir = new File(libs.substring(libs.lastIndexOf(':') + 1)).getAbsoluteFile();
 		// Mirror how main.c calculates app_data_dir_base
 		String ANDROID_APP_DATA_DIR = System.getenv("ANDROID_APP_DATA_DIR");
 		if (ANDROID_APP_DATA_DIR != null && !ANDROID_APP_DATA_DIR.isEmpty()) {
@@ -33,5 +38,12 @@ public final class ATLPaths {
 			installed_apks_dir = new File(ATL_INSTALLED_APKS_DIR).getAbsoluteFile();
 		else
 			installed_apks_dir = new File(app_data_dir_base, "_installed_apks_");
+	}
+
+	/** The native libraries of a package with this data dir: lib/INSTRUCTION_SET, those of the host's ABI if it has any. */
+	public static File nativeLibraryDir(File data_dir) {
+		File host = new File(data_dir, "lib/" + dalvik.system.VMRuntime.getCurrentInstructionSet());
+		File bridged = new File(data_dir, "lib/arm64");
+		return host.isDirectory() || !bridged.isDirectory() ? host : bridged;
 	}
 }

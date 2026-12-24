@@ -501,6 +501,22 @@ JNIEXPORT void JNICALL Java_android_view_MotionEvent_nativeGetPointerProperties
 JNIEXPORT void JNICALL Java_android_view_MotionEvent_nativeScale
   (JNIEnv *, jclass, jint, jfloat);
 
+/*
+ * Class:     android_view_MotionEvent
+ * Method:    nativeFromJava
+ * Signature: (Landroid/view/MotionEvent;)J
+ */
+JNIEXPORT jlong JNICALL Java_android_view_MotionEvent_nativeFromJava
+  (JNIEnv *, jclass, jobject);
+
+/*
+ * Class:     android_view_MotionEvent
+ * Method:    nativeRelease
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_view_MotionEvent_nativeRelease
+  (JNIEnv *, jclass, jlong);
+
 #ifdef __cplusplus
 }
 #endif

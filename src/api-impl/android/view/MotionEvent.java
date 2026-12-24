@@ -1407,15 +1407,36 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		}
 	}
 
-	// Pointer to the native MotionEvent object that contains the actual data.
-	private int mNativePtr;
+	// AOSP: the native MotionEvent object that contains the actual data. Here the data are in the fields of this
+	// class; a copy of an event (obtain(MotionEvent)) also has them as the NDK's AInputEvent, because native code
+	// reads this field to use the AMotionEvent functions (Qt 5 in Krita; AMotionEvent_fromJava() is new in Android 12).
+	// It keeps what the event was when it was copied.
+	private long mNativePtr;
+
+	private static native long nativeFromJava(MotionEvent event);
+	private static native void nativeRelease(long ptr);
+
+	private void releaseNative() {
+		if (mNativePtr != 0)
+			nativeRelease(mNativePtr);
+		mNativePtr = 0;
+	}
+
+	@Override
+	protected void finalize() throws Throwable {
+		try {
+			releaseNative();
+		} finally {
+			super.finalize();
+		}
+	}
 
 	private MotionEvent mNext;
 
 
 
 
-	private static /*native*/ float nativeGetAxisValue(int nativePtr, int axis, int pointerIndex, int historyPos) {
+	private static /*native*/ float nativeGetAxisValue(long nativePtr, int axis, int pointerIndex, int historyPos) {
 		return 0;
 	}
 
@@ -1927,6 +1948,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 				ev.axes[i] = new PointerCoords(other.axes[i]);
 		}
 
+		ev.mNativePtr = nativeFromJava(ev);
 		return ev;
 	}
 
@@ -1959,6 +1981,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	@Override
 	public final void recycle() {
 		super.recycle();
+		releaseNative();
 
 		synchronized (gRecyclerLock) {
 			if (gRecyclerUsed < MAX_RECYCLED) {

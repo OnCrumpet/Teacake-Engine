@@ -325,6 +325,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/views/AndroidLayout.c',
                                                                   	'src/api-impl-jni/views/android_view_Display.c',
                                                                   	'src/api-impl-jni/views/android_view_inputmethod_InputMethodManager.c',
+                                                                  	'src/api-impl-jni/views/android_view_MotionEvent.c',
                                                                   	'src/api-impl-jni/views/android_view_VelocityTracker.c',
                                                                   	'src/api-impl-jni/input/VelocityControl.c',
                                                                   	'src/api-impl-jni/input/VelocityTracker.c',
