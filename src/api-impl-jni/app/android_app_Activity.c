@@ -529,6 +529,13 @@ static void weak_ref_free(gpointer ref)
 	g_free(ref);
 }
 
+static void remember_focus(GtkWidget *page, GtkWidget *focus)
+{
+	GWeakRef *ref = g_new(GWeakRef, 1);
+	g_weak_ref_init(ref, focus);
+	g_object_set_data_full(G_OBJECT(page), "atl-last-focus", ref, weak_ref_free);
+}
+
 /* gives the focus back to a widget without the viewports around it scrolling to it */
 static void grab_focus_in_place(GtkWidget *widget)
 {
@@ -663,9 +670,7 @@ static void pages_show(JNIEnv *env, GtkWidget *page)
 	gboolean had_focus = old_page && focus && gtk_widget_is_ancestor(focus, old_page);
 
 	if (old_page && old_page != page) {
-		GWeakRef *ref = g_new(GWeakRef, 1);
-		g_weak_ref_init(ref, had_focus ? focus : NULL);
-		g_object_set_data_full(G_OBJECT(old_page), "atl-last-focus", ref, weak_ref_free);
+		remember_focus(old_page, had_focus ? focus : NULL);
 		if (had_focus)
 			gtk_root_set_focus(root, NULL);
 	}
@@ -674,10 +679,12 @@ static void pages_show(JNIEnv *env, GtkWidget *page)
 	 * only now, so its views are attached to the window (onAttachedToWindow()) after onResume() */
 	pages_update(env, page);
 
-	if (!had_focus || old_page == page)
+	if ((focus && !had_focus) || old_page == page)
 		return;
 	GWeakRef *ref = g_object_get_data(G_OBJECT(page), "atl-last-focus");
 	if (!ref) {
+		if (!had_focus)
+			return;
 		gtk_widget_child_focus(page, GTK_DIR_TAB_FORWARD);
 		return;
 	}
@@ -728,12 +735,28 @@ void activity_pages_remove_dialog(JNIEnv *env, GtkWidget *page)
 	pages_update(env, NULL);
 	GtkWidget *top = ATL_PAGES(pages)->top;
 	GWeakRef *ref = top ? g_object_get_data(G_OBJECT(top), "atl-last-focus") : NULL;
-	GtkWidget *last_focus = had_focus && ref ? g_weak_ref_get(ref) : NULL;
+	/* a window without a focusable view (a progress dialog) leaves no focus at all */
+	GtkWidget *last_focus = (had_focus || !focus) && ref ? g_weak_ref_get(ref) : NULL;
 	if (last_focus) {
 		if (gtk_widget_is_ancestor(last_focus, top))
 			grab_focus_in_place(last_focus);
 		g_object_unref(last_focus);
 	}
+}
+
+/* View.requestFocus() in a window that is not in front (an activity behind its dialog): the view is the
+ * focused one of that window and gets the keys when the window gets the focus. FALSE for the window in front */
+gboolean activity_pages_focus_later(GtkWidget *widget)
+{
+	if (!pages || !gtk_widget_is_ancestor(widget, pages))
+		return FALSE;
+	GtkWidget *page = widget;
+	while (gtk_widget_get_parent(page) != pages)
+		page = gtk_widget_get_parent(page);
+	if (page == ATL_PAGES(pages)->top || !page_info(page))
+		return FALSE;
+	remember_focus(page, widget);
+	return TRUE;
 }
 
 gboolean activity_pages_has(GtkWidget *page)

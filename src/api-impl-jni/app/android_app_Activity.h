@@ -19,6 +19,7 @@ GtkWidget *activity_pages_top(void);
 void activity_pages_add_dialog(JNIEnv *env, jobject activity, GtkWidget *page, jobject window_jobj);
 void activity_pages_remove_dialog(JNIEnv *env, GtkWidget *page);
 gboolean activity_pages_has(GtkWidget *page);
+gboolean activity_pages_focus_later(GtkWidget *widget);
 void current_activity_back_pressed(void);
 /* the keys that reach the app's window go to the shown activity (Window.dispatchKeyEventFromNative()) */
 void activity_window_add_key_controller(GtkWindow *window);
