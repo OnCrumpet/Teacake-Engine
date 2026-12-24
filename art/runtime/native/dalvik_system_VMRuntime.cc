@@ -226,6 +226,11 @@ static const char* DefaultToDot(const std::string& class_path) {
 
 static jstring VMRuntime_bootClassPath(JNIEnv* env, jobject) {
   std::string boot_class_path = android::base::Join(Runtime::Current()->GetBootClassPath(), ':');
+  // The names of a device: Objenesis (in Kryo, Mockito, ...) looks for "core-oj.jar" in the property
+  // java.boot.class.path to know this from Dalvik, where it creates objects in another way.
+  for (size_t i; (i = boot_class_path.find("-hostdex.jar")) != std::string::npos; ) {
+    boot_class_path.erase(i, strlen("-hostdex"));
+  }
   return env->NewStringUTF(DefaultToDot(boot_class_path));
 }
 
