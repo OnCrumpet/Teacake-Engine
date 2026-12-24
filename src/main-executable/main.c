@@ -1296,7 +1296,9 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	 * (WindowDecorTaskResourceLoader: pm.getApplicationLabel()) */
 	if (!d->apk_instrumentation_class)
 		gtk_window_set_title(GTK_WINDOW(window), app_label_jstr ? _CSTRING(app_label_jstr) : package_name);
-	gtk_window_set_default_size(GTK_WINDOW(window), d->window_width, d->window_height);
+	/* Activity.shapeFirstWindow() may have made it narrower */
+	gtk_window_set_default_size(GTK_WINDOW(window), (*env)->GetStaticIntField(env, _CACHED_CLASS(Display), _STATIC_FIELD_ID(_CACHED_CLASS(Display), "window_width", "I")),
+	                            (*env)->GetStaticIntField(env, _CACHED_CLASS(Display), _STATIC_FIELD_ID(_CACHED_CLASS(Display), "window_height", "I")));
 	g_signal_connect(window, "close-request", G_CALLBACK(app_exit), env);
 	g_signal_connect(window, "map", G_CALLBACK(window_first_mapped), NULL);
 

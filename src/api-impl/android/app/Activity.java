@@ -127,9 +127,58 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			if (target != null)
 				app = target;
 		}
+		followOrientation(isPortraitOnly(app, className));
 		Activity activity = app.createActivity(className, intent);
 		activity.window.set_native_window(native_window);
 		return activity;
+	}
+
+	/** whether the activity's manifest entry asks for portrait only (android:screenOrientation) */
+	private static boolean isPortraitOnly(ATLLoadedApp app, String className) {
+		for (PackageParser.Activity activity : app.pkg.activities) {
+			if (!className.equals(activity.className))
+				continue;
+			switch (activity.info.screenOrientation) {
+				case ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:
+				case ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT:
+				case ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT:
+				case ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT:
+					return true;
+				default:
+					return false;
+			}
+		}
+		return false;
+	}
+
+	private boolean isPortraitOnly() {
+		return component != null && isPortraitOnly(ATLLoadedApp.getPrimaryApplication(), component.getClassName());
+	}
+
+	private static int windowOrientation(boolean portraitOnly) {
+		return portraitOnly || Display.window_width <= Display.window_height
+		    ? Configuration.ORIENTATION_PORTRAIT : Configuration.ORIENTATION_LANDSCAPE;
+	}
+
+	/* An activity that asks for portrait only never sees a landscape configuration on Android, and may have no
+	 * complete resources for it. The configuration's orientation follows the window otherwise. */
+	private static void followOrientation(boolean portraitOnly) {
+		int orientation = windowOrientation(portraitOnly);
+		if (sys_config.orientation == orientation)
+			return;
+		sys_config.orientation = orientation;
+		ATLLoadedApp.applyConfigurationToResources(sys_config);
+	}
+
+	/* The first window of an app whose first activity asks for portrait only is shaped like a phone, unless the
+	 * user chose a size (the launcher sets ATL_DEFAULT_WINDOW_SIZE otherwise). */
+	private static void shapeFirstWindow(String className) {
+		if (System.getenv("ATL_DEFAULT_WINDOW_SIZE") == null || Display.window_width <= Display.window_height
+		    || !isPortraitOnly(ATLLoadedApp.getPrimaryApplication(), className))
+			return;
+		Display.window_width = Display.window_height * 9 / 16;
+		native_updateConfig(sys_config);
+		ATLLoadedApp.applyConfigurationToResources(sys_config);
 	}
 
 	/**
@@ -195,6 +244,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
 		}
 		ATLLoadedApp.setTaskBaseIntent(intent);
+		shapeFirstWindow(className);
 		return internalCreateActivity(className, native_window, intent);
 	}
 
@@ -1379,6 +1429,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		newConfig.screenHeightDp = sys_config.screenHeightDp;
 		newConfig.smallestScreenWidthDp = sys_config.smallestScreenWidthDp;
 		newConfig.screenLayout = sys_config.screenLayout;
+		sys_config.orientation = windowOrientation(isPortraitOnly());
 		newConfig.orientation = sys_config.orientation;
 		int diff = oldConfig.diff(newConfig);
 		if (diff == 0)
@@ -1415,6 +1466,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * change, otherwise ActivityThread.shouldReportChange() decides on onConfigurationChanged(). */
 	@Export
 	void ensureActivityConfiguration() {
+		followOrientation(isPortraitOnly());
 		ensureActivityConfiguration(getResources().getConfiguration());
 	}
 
