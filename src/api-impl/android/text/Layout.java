@@ -867,7 +867,11 @@ public class Layout {
 		return paras != null && line >= 0 && line < lineCount ? lineExtras[line] : 0;
 	}
 
+	/* AOSP: getLineTop(line + 1), so for line -1 the top of the first line. Compose asks for it for an empty text
+	 * field, below whose last line it adds the line's own height */
 	public int getLineBottom(int line) {
+		if (line == -1)
+			return getLineTop(0);
 		if (line < 0 || line >= getLineCount())
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
