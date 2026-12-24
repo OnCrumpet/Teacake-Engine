@@ -106,3 +106,12 @@ def test_the_internet_needs_the_permission(home):
 def test_no_io_uring(home):
     script = "import ctypes; l = ctypes.CDLL(None, use_errno=True); print(l.syscall(425, 1, None), ctypes.get_errno())"
     assert run(home, info("INTERNET"), script) == "-1 38"
+
+
+def test_glib_may_read_what_the_flatpak_can_do(home):
+    """GLib takes the network for missing if it cannot read the file (GitNex, Breezy Weather)."""
+    paths = Paths(home / "data", home / "cache", Path("/app"))
+    confined = confine.Confined(paths, info(), "id", {"HOME": str(home)}, ())
+    confined.sockets.mkdir(parents=True)
+    confined._prepare_home(confined._desktop_config())
+    assert (Path("/.flatpak-info"), confine.READ) in confined._rules()

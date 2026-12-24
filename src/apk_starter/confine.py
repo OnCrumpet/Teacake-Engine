@@ -172,6 +172,8 @@ class Confined(isolation.Sandbox):
         # An older Flatpak gives all devices where a newer one gives the game controllers. The camera only comes
         # through the desktop, which asks the user
         rules += [(node, ALL) for node in Path("/dev").iterdir() if not node.name.startswith(CAMERAS)]
+        # GLib and GTK read what the Flatpak may do; without it GLib says that there is no network
+        ro.append(Path("/.flatpak-info"))
         rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():
