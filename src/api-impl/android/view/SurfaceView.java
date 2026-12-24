@@ -362,7 +362,9 @@ public class SurfaceView extends View {
 	 * widget goes into the same drawing: before the view's own drawing, or after it for a surface above the window */
 	@Override
 	public void draw(android.graphics.Canvas canvas) {
-		boolean surface = canvas instanceof android.atl.GskCanvas;
+		/* a render thread that draws the view into the surface's own canvas (a common mistake that works on Android)
+		 * gets only what the view draws */
+		boolean surface = canvas instanceof android.atl.GskCanvas && android.os.Looper.getMainLooper().isCurrentThread();
 		if (surface && !isAboveParent())
 			native_drawContent(widget, ((android.atl.GskCanvas)canvas).snapshot);
 		super.draw(canvas);

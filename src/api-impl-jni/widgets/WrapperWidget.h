@@ -95,4 +95,6 @@ GskRenderNode *atl_stretch_node(GskRenderNode *node, float width, float height, 
 
 void _setOnTouchListener(JNIEnv *env, jobject this, GtkWidget *widget);
 
+WrapperWidget *view_drawn_wrapper(jlong widget_ptr); /* android_view_View.c */
+
 #endif

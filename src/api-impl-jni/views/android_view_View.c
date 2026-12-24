@@ -1441,19 +1441,29 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1queueAllocate(JNIEnv *env,
 	atl_safe_gtk_widget_queue_allocate(GTK_WIDGET(_PTR(widget_ptr)));
 }
 
+/* The wrapper of a view that is being drawn, or NULL: an app's render thread may still draw a view into its own canvas
+ * while the activity goes away and the widgets with it. */
+WrapperWidget *view_drawn_wrapper(jlong widget_ptr)
+{
+	GtkWidget *widget = _PTR(widget_ptr);
+	GtkWidget *wrapper = widget ? gtk_widget_get_parent(widget) : NULL;
+	return wrapper ? WRAPPER_WIDGET(wrapper) : NULL;
+}
+
 JNIEXPORT void JNICALL Java_android_view_View_native_1drawBackground(JNIEnv *env, jobject this, jlong widget_ptr, jlong snapshot_ptr)
 {
-	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
+	WrapperWidget *wrapper = view_drawn_wrapper(widget_ptr);
 	GdkSnapshot *snapshot = GDK_SNAPSHOT(_PTR(snapshot_ptr));
-	if (wrapper->background)
+	if (wrapper && wrapper->background)
 		gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->background, snapshot);
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_native_1drawContent(JNIEnv *env, jobject this, jlong widget_ptr, jlong snapshot_ptr)
 {
-	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
+	WrapperWidget *wrapper = view_drawn_wrapper(widget_ptr);
 	GdkSnapshot *snapshot = GDK_SNAPSHOT(_PTR(snapshot_ptr));
-	gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->child, snapshot);
+	if (wrapper)
+		gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->child, snapshot);
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_nativeSetFullscreen(JNIEnv *env, jobject this, jlong widget_ptr, jboolean fullscreen)
