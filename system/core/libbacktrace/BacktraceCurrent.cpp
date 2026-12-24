@@ -17,6 +17,7 @@
 #define _GNU_SOURCE 1
 #include <errno.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/param.h>
 #include <sys/ptrace.h>
@@ -148,7 +149,32 @@ static void SignalHandler(int, siginfo_t*, void* sigcontext) {
   }
 }
 
+// Threads of host libraries (Mesa's, GLib's) block all signals: waiting for
+// one to answer takes the whole timeout, and there are many of them.
+static bool BlocksThreadSignal(pid_t tid) {
+  char path[64];
+  snprintf(path, sizeof(path), "/proc/self/task/%d/status", tid);
+  FILE* status = fopen(path, "re");
+  if (status == nullptr) {
+    return false;
+  }
+  char line[256];
+  unsigned long long blocked = 0;
+  while (fgets(line, sizeof(line), status) != nullptr) {
+    if (sscanf(line, "SigBlk: %llx", &blocked) == 1) {
+      break;
+    }
+  }
+  fclose(status);
+  return (blocked >> (THREAD_SIGNAL - 1)) & 1;
+}
+
 bool BacktraceCurrent::UnwindThread(size_t num_ignore_frames) {
+  if (BlocksThreadSignal(Tid())) {
+    error_ = BACKTRACE_UNWIND_ERROR_THREAD_TIMEOUT;
+    return false;
+  }
+
   // Prevent multiple threads trying to set the trigger action on different
   // threads at the same time.
   pthread_mutex_lock(&g_sigaction_mutex);
