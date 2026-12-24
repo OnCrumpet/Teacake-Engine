@@ -150,6 +150,7 @@ typedef struct soinfo soinfo;
 #define FLAG_GNU_HASH   0x00000040 // uses gnu hash
 #define FLAG_16K_COMPAT 0x00000080 // loaded in 16 KiB app compat mode (p_align below the page size)
 #define FLAG_16K_COMPAT_RWX 0x00000100 // ... and its code and data could not be separated: RWX
+#define FLAG_IN_GROUP	0x00000200 // loaded by the dlopen() that is going on
 
 #define SOINFO_NAME_LEN 512
 
