@@ -74,6 +74,11 @@ static void *do_dlopen(const char *filename, int flag)
 {
 //	verbose("%s (%d)", filename, flag);
 	soinfo *ret;
+	/* The program itself, whose handle finds what every library sees; .NET does not start without one. Here that is
+	 * the host's program, and dlsym() treats its handle like that of any host library. */
+	if (!filename)
+		return dlopen(NULL, flag & RTLD_NOW ? RTLD_NOW : RTLD_LAZY);
+
 	pthread_mutex_lock(&apkenv_dl_lock);
 	void *glibc_handle = NULL;
 	ret = apkenv_find_library(filename, true, flag, &glibc_handle); // flag only used for glibc dlopen
