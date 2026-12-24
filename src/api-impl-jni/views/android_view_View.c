@@ -6,6 +6,7 @@
 #include "../defines.h"
 #include "../util.h"
 
+#include "../app/android_app_Activity.h"
 #include "../views/AndroidLayout.h"
 #include "../widgets/WrapperWidget.h"
 
@@ -161,6 +162,10 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 		if (action == ACTION_UP || action == ACTION_CANCEL)
 			_SET_BOOL_FIELD(this, "disallowIntercept", false);
 		ret = false;
+	} else if (phase == GTK_PHASE_CAPTURE && wrapper->touch_target && action != ACTION_DOWN) {
+		/* AOSP ViewGroup.dispatchTouchEvent(): without a child as touch target there is nothing to intercept;
+		 * onTouchEvent() alone gets the rest of the gesture */
+		ret = false;
 	} else if (phase == GTK_PHASE_CAPTURE && !wrapper->intercepting_touch) {
 		GdkEvent *outer = synthetic_propagation_failed;
 		synthetic_propagation_failed = NULL;
@@ -182,6 +187,8 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 		GdkEvent *outer = synthetic_propagation_failed;
 		synthetic_propagation_failed = NULL;
 		ret = J__View__onTouchEventInternal(env, this, motion_event, (jboolean)is_synthetic) && !synthetic_propagation_failed;
+		if (action == ACTION_DOWN)
+			wrapper->touch_target = ret;
 		synthetic_propagation_failed = outer;
 	}
 
@@ -192,6 +199,8 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 
 	if (action == ACTION_UP || action == ACTION_CANCEL)
 		wrapper->intercepting_touch = false;
+	if (action == ACTION_DOWN && phase == GTK_PHASE_CAPTURE)
+		wrapper->touch_target = false;
 
 	if (action == ACTION_CANCEL)
 		ret = false;
@@ -1279,7 +1288,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setBackgroundColor(JNIEnv 
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_native_1setShadow(JNIEnv *env, jobject this, jlong widget_ptr, jint left, jint top, jint right, jint bottom, jfloat radius, jfloat z, jfloat alpha,
-                                                               jfloat ambient_alpha, jfloat spot_alpha, jfloat light_y, jfloat light_z, jfloat light_radius)
+                                                               jfloat ambient_alpha, jfloat spot_alpha, jfloat light_y, jfloat light_z, jfloat light_radius, jlong path_ptr)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(widget));
@@ -1288,7 +1297,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setShadow(JNIEnv *env, job
 	wrapper->light_radius = light_radius;
 	wrapper->ambient_shadow_alpha = ambient_alpha;
 	wrapper->spot_shadow_alpha = spot_alpha;
-	wrapper_widget_set_shadow(wrapper, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), radius, z, alpha);
+	wrapper_widget_set_shadow(wrapper, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), radius, _PTR(path_ptr), z, alpha);
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_native_1setClipBounds(JNIEnv *env, jobject this, jlong widget_ptr, jboolean enabled, jint left, jint top, jint right, jint bottom)
@@ -1634,6 +1643,8 @@ JNIEXPORT jboolean JNICALL Java_android_view_View_nativeRequestFocus(JNIEnv *env
 		g_signal_connect(target, "map", G_CALLBACK(on_pending_focus_map), NULL);
 		return TRUE;
 	}
+	if (activity_pages_focus_later(target))
+		return TRUE;
 	return gtk_widget_grab_focus(target);
 }
 

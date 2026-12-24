@@ -82,18 +82,18 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateEmpyNode
 /*
  * Class:     android_view_RenderNode
  * Method:    nativeApplyProperties
- * Signature: (JFFZZFFFFFJFFFFFFFF)J
+ * Signature: (JFFZZFFFFFJJFFFFFFFF)J
  */
 JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeApplyProperties
-  (JNIEnv *, jobject, jlong, jfloat, jfloat, jboolean, jboolean, jfloat, jfloat, jfloat, jfloat, jfloat, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat);
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jboolean, jboolean, jfloat, jfloat, jfloat, jfloat, jfloat, jlong, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat);
 
 /*
  * Class:     android_view_RenderNode
  * Method:    nativeCreateShadowNode
- * Signature: (FFFFFFIIFFZ)J
+ * Signature: (FFFFFJFIIFFZ)J
  */
 JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateShadowNode
-  (JNIEnv *, jclass, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jint, jint, jfloat, jfloat, jboolean);
+  (JNIEnv *, jclass, jfloat, jfloat, jfloat, jfloat, jfloat, jlong, jfloat, jint, jint, jfloat, jfloat, jboolean);
 
 /*
  * Class:     android_view_RenderNode

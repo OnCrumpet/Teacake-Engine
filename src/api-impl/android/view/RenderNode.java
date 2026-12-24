@@ -50,12 +50,12 @@ public class RenderNode {
 	/* the clip, transforms and alpha of android.graphics.RenderNode; returns a new node */
 	protected native long nativeApplyProperties(long node, float width, float height, boolean clipToBounds,
 	                                            boolean clipToRect, float clipLeft, float clipTop, float clipRight, float clipBottom,
-	                                            float clipRadius, long shadowNode,
+	                                            float clipRadius, long clipPath, long shadowNode,
 	                                            float scaleX, float scaleY, float translationX, float translationY,
 	                                            float rotation, float pivotX, float pivotY, float alpha);
-	/* the elevation shadow of an outline rectangle, a new node; transparent: the caster is translucent
+	/* the elevation shadow of an outline (a rounded rectangle, or path when it is not 0), a new node; transparent: the caster is translucent
 	 * (hwui's kTransparentOccluder), otherwise the shadow is left out behind the outline */
-	protected static native long nativeCreateShadowNode(float left, float top, float right, float bottom, float radius, float z,
+	protected static native long nativeCreateShadowNode(float left, float top, float right, float bottom, float radius, long path, float z,
 	                                                    int ambientColor, int spotColor, float lightZ, float lightRadius, boolean transparent);
 	/* a blur of sigma and an offset (RenderEffect); returns a new node */
 	protected static native long nativeApplyEffect(long node, float sigma, float offsetX, float offsetY);
@@ -349,8 +349,8 @@ public class RenderNode {
 				nativeUnref(node);
 			if (clipToOutline) {
 				Rect bounds = new Rect();
-				outline.getRect(bounds);
-				transformed_node = nativeClip(transformed_node, bounds.left, bounds.top, bounds.right, bounds.bottom);
+				if (outline != null && outline.getRect(bounds))
+					transformed_node = nativeClip(transformed_node, bounds.left, bounds.top, bounds.right, bounds.bottom);
 			}
 		}
 		return transformed_node;

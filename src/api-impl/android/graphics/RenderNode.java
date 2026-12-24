@@ -140,10 +140,11 @@ public final class RenderNode extends android.view.RenderNode {
 			if (clip != outlineRect)
 				clipRadius = 0;
 		}
+		long clipPath = clipToOutline && outline != null && outline.mMode == Outline.MODE_PATH ? outline.mPath.getGskPath() : 0;
 		long shadow = createShadowNode();
 		long transformed = nativeApplyProperties(node, right - left, bottom - top, clipToBounds,
 		                                         clip != null, clip != null ? clip.left : 0, clip != null ? clip.top : 0,
-		                                         clip != null ? clip.right : 0, clip != null ? clip.bottom : 0, clipRadius, shadow,
+		                                         clip != null ? clip.right : 0, clip != null ? clip.bottom : 0, clipRadius, clipPath, shadow,
 		                                         getScaleX(), getScaleY(), left + getTranslationX(), top + getTranslationY(),
 		                                         getRotationZ(), getPivotX(), getPivotY(), getAlpha());
 		if (shadow != 0)
@@ -170,14 +171,15 @@ public final class RenderNode extends android.view.RenderNode {
 		if (outline.getRect(outlineRect)) {
 			bounds.set(outlineRect);
 			radius = Math.max(outline.getRadius(), 0);
-		} else if (outline.mPath != null) { // convex path: its bounds
+		} else if (outline.mPath != null) {
 			outline.mPath.computeBounds(bounds, true);
 		} else {
 			return 0;
 		}
 		float casterAlpha = getAlpha() * outline.getAlpha();
 		float density = android.content.res.Resources.getSystem().getDisplayMetrics().density;
-		return nativeCreateShadowNode(bounds.left, bounds.top, bounds.right, bounds.bottom, radius, z,
+		return nativeCreateShadowNode(bounds.left, bounds.top, bounds.right, bounds.bottom, radius,
+		                              outline.mMode == Outline.MODE_PATH ? outline.mPath.getGskPath() : 0, z,
 		                              shadowColor(ambientShadowColor, AMBIENT_SHADOW_ALPHA * casterAlpha),
 		                              shadowColor(spotShadowColor, SPOT_SHADOW_ALPHA * casterAlpha),
 		                              LIGHT_Z_DP * density, LIGHT_RADIUS_DP * density, casterAlpha < 1);

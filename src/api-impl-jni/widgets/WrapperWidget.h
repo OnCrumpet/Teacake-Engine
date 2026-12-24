@@ -20,6 +20,7 @@ struct _WrapperWidget {
 	gboolean laid_out; /* real_width/real_height come from View.layout(), 0 included */
 	gboolean needs_allocation;
 	gboolean intercepting_touch;
+	gboolean touch_target; /* the view took the gesture itself, no child of it did */
 	gboolean custom_dispatch_touch;
 	/* the DecorView, where the Java dispatch of the pointer events starts (like ViewRootImpl's root view) */
 	gboolean touch_root;
@@ -35,6 +36,7 @@ struct _WrapperWidget {
 	/* elevation shadow around the view's outline, drawn when shadow_z > 0 */
 	graphene_rect_t shadow_rect;
 	float shadow_radius;
+	GskPath *shadow_path; /* the outline when it is no rounded rectangle, or NULL */
 	float shadow_z;
 	float shadow_alpha;
 	/* the light source (hwui's LightingInfo, from the theme's Lighting attributes) */
@@ -80,10 +82,10 @@ int atl_android_meta_state(GdkModifierType state);
 int atl_android_unicode_char(guint keyval);
 void wrapper_widget_set_background(WrapperWidget *wrapper, GdkPaintable *paintable);
 gboolean wrapper_widget_lets_pointer_through(WrapperWidget *wrapper);
-void wrapper_widget_set_shadow(WrapperWidget *wrapper, graphene_rect_t *rect, float radius, float z, float alpha);
+void wrapper_widget_set_shadow(WrapperWidget *wrapper, graphene_rect_t *rect, float radius, GskPath *path, float z, float alpha);
 void wrapper_widget_set_outline_clip(WrapperWidget *wrapper, gboolean enabled, graphene_rect_t *rect, float radius, GskPath *path);
 void wrapper_widget_snapshot_shadow(GtkWidget *parent, GtkWidget *child, GdkSnapshot *snapshot);
-void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, float radius, float z, const GdkRGBA *ambient_color,
+void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, float radius, GskPath *path, float z, const GdkRGBA *ambient_color,
                          const GdkRGBA *spot_color, float light_x, float light_y, float light_z, float light_radius, gboolean transparent);
 void wrapper_widget_consume_touch_events(WrapperWidget *wrapper);
 void wrapper_widget_register_invalidation_listener(WrapperWidget *wrapper);

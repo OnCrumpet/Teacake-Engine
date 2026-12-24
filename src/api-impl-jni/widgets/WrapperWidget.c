@@ -108,6 +108,7 @@ static void wrapper_widget_dispose(GObject *wrapper_widget)
 {
 	GtkWidget *widget = GTK_WIDGET(wrapper_widget);
 	g_clear_pointer(&WRAPPER_WIDGET(wrapper_widget)->outline_clip_path, gsk_path_unref);
+	g_clear_pointer(&WRAPPER_WIDGET(wrapper_widget)->shadow_path, gsk_path_unref);
 	GtkWidget *child = gtk_widget_get_first_child(widget);
 	while (child) {
 		GtkWidget *_child = gtk_widget_get_next_sibling(child);
@@ -277,15 +278,19 @@ static void append_blurred(GdkSnapshot *snapshot, const GskRoundedRect *rect, co
  * blurred (SkDrawShadowMetrics::GetSpotParams()). The light is given relative to the outline's
  * coordinates, the colors carry the alphas. hwui sets kTransparentOccluder for a translucent caster
  * (alpha < 1); without it Skia culls the shadow behind the occluder (SkShadowUtils.h, the ring of
- * SurfaceDrawContext::drawFastShadow()), so it shows only outside the outline. */
-void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, float radius, float z, const GdkRGBA *ambient_color,
+ * SurfaceDrawContext::drawFastShadow()), so it shows only outside the outline. An outline that is no
+ * rounded rectangle comes as a path. */
+void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, float radius, GskPath *path, float z, const GdkRGBA *ambient_color,
                          const GdkRGBA *spot_color, float light_x, float light_y, float light_z, float light_radius, gboolean transparent)
 {
 	GskRoundedRect caster;
 	gsk_rounded_rect_init_from_rect(&caster, rect, radius);
 	if (!transparent) { /* the shadow where the outline does not cover */
 		gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_INVERTED_ALPHA);
-		gtk_snapshot_push_rounded_clip(snapshot, &caster);
+		if (path)
+			gtk_snapshot_push_fill(snapshot, path, GSK_FILL_RULE_WINDING);
+		else
+			gtk_snapshot_push_rounded_clip(snapshot, &caster);
 		gtk_snapshot_append_color(snapshot, &(GdkRGBA){0, 0, 0, 1}, rect);
 		gtk_snapshot_pop(snapshot);
 		gtk_snapshot_pop(snapshot);
@@ -301,7 +306,19 @@ void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, flo
 		gsk_rounded_rect_init_from_rect(&ambient, rect, radius);
 		/* kStrokeAndFill_Style outsets the path by half the stroke width */
 		gsk_rounded_rect_shrink(&ambient, -strokeWidth / 2, -strokeWidth / 2, -strokeWidth / 2, -strokeWidth / 2);
-		append_blurred(snapshot, &ambient, ambient_color, radius_to_sigma(blurRadius));
+		if (path) {
+			GskStroke *stroke = gsk_stroke_new(strokeWidth);
+			const GdkRGBA opaque = {ambient_color->red, ambient_color->green, ambient_color->blue, 1};
+			gtk_snapshot_push_blur(snapshot, 2 * radius_to_sigma(blurRadius));
+			gtk_snapshot_push_opacity(snapshot, ambient_color->alpha); /* once for both */
+			gtk_snapshot_append_fill(snapshot, path, GSK_FILL_RULE_WINDING, &opaque);
+			gtk_snapshot_append_stroke(snapshot, path, stroke, &opaque);
+			gtk_snapshot_pop(snapshot);
+			gtk_snapshot_pop(snapshot);
+			gsk_stroke_free(stroke);
+		} else {
+			append_blurred(snapshot, &ambient, ambient_color, radius_to_sigma(blurRadius));
+		}
 	}
 
 	if (spot_color->alpha > 0 && light_z > z) {
@@ -313,7 +330,17 @@ void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, flo
 		gsk_rounded_rect_init_from_rect(&spot, &GRAPHENE_RECT_INIT(scale * rect->origin.x - zRatio * light_x, scale * rect->origin.y - zRatio * light_y,
 		                                                           scale * rect->size.width, scale * rect->size.height),
 		                                scale * radius);
-		append_blurred(snapshot, &spot, spot_color, radius_to_sigma(spot_radius));
+		if (path) {
+			gtk_snapshot_push_blur(snapshot, 2 * radius_to_sigma(spot_radius));
+			gtk_snapshot_save(snapshot);
+			gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(-zRatio * light_x, -zRatio * light_y));
+			gtk_snapshot_scale(snapshot, scale, scale);
+			gtk_snapshot_append_fill(snapshot, path, GSK_FILL_RULE_WINDING, spot_color);
+			gtk_snapshot_restore(snapshot);
+			gtk_snapshot_pop(snapshot);
+		} else {
+			append_blurred(snapshot, &spot, spot_color, radius_to_sigma(spot_radius));
+		}
 	}
 	if (!transparent)
 		gtk_snapshot_pop(snapshot);
@@ -341,15 +368,18 @@ void wrapper_widget_snapshot_shadow(GtkWidget *parent, GtkWidget *child, GdkSnap
 	gtk_snapshot_save(snapshot);
 	gtk_snapshot_translate(snapshot, &origin);
 	/* the light relative to the child */
-	atl_snapshot_shadow(snapshot, &wrapper->shadow_rect, wrapper->shadow_radius, z, &ambient_color, &spot_color,
+	atl_snapshot_shadow(snapshot, &wrapper->shadow_rect, wrapper->shadow_radius, wrapper->shadow_path, z, &ambient_color, &spot_color,
 	                    gtk_widget_get_width(root) / 2.0f - window_origin.x, wrapper->light_y - window_origin.y, wrapper->light_z, wrapper->light_radius, caster_alpha < 1);
 	gtk_snapshot_restore(snapshot);
 }
 
-void wrapper_widget_set_shadow(WrapperWidget *wrapper, graphene_rect_t *rect, float radius, float z, float alpha)
+void wrapper_widget_set_shadow(WrapperWidget *wrapper, graphene_rect_t *rect, float radius, GskPath *path, float z, float alpha)
 {
 	wrapper->shadow_rect = *rect;
 	wrapper->shadow_radius = radius;
+	g_clear_pointer(&wrapper->shadow_path, gsk_path_unref);
+	if (path)
+		wrapper->shadow_path = gsk_path_ref(path);
 	wrapper->shadow_z = z;
 	wrapper->shadow_alpha = alpha;
 	GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(wrapper));

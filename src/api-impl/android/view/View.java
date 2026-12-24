@@ -27,6 +27,7 @@ import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Outline;
+import android.graphics.Path;
 import android.graphics.Paint;
 import android.graphics.Point;
 import android.graphics.BlendMode;
@@ -4117,11 +4118,57 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	 * that handles these events itself is taken to take them. */
 	@Export
 	public boolean letsPointerThrough() {
+		int pointerEvents = pointerEvents(this);
+		if (pointerEvents == POINTER_EVENTS_NONE || pointerEvents == POINTER_EVENTS_BOX_NONE)
+			return true;
+		for (ViewParent p = getParent(); p instanceof View; p = p.getParent()) {
+			pointerEvents = pointerEvents((View)p);
+			if (pointerEvents == POINTER_EVENTS_NONE || pointerEvents == POINTER_EVENTS_BOX_ONLY)
+				return true;
+		}
 		ListenerInfo li = mListenerInfo;
 		return !isClickable() && !isLongClickable() && !isContextClickable() && tooltipText == null && mTouchDelegate == null &&
 		    on_touch_listener == null && mPointerIcon == null &&
 		    (li == null || (li.mOnHoverListener == null && li.mOnGenericMotionListener == null && li.mOnDragListener == null)) &&
 		    !handlesPointerItself(getClass());
+	}
+
+	/* React Native's pointerEvents: its views handle all events themselves and answer false in onTouchEvent() when
+	 * the event is for the views below (box-none, none) and intercept those for their children (none, box-only) */
+	private static final int POINTER_EVENTS_AUTO = 0, POINTER_EVENTS_NONE = 1, POINTER_EVENTS_BOX_NONE = 2, POINTER_EVENTS_BOX_ONLY = 3;
+	private static final java.util.Map<Class<?>, java.lang.reflect.Method> pointerEventsMethods = new java.util.HashMap<>();
+
+	private static int pointerEvents(View view) {
+		Class<?> cls = view.getClass();
+		java.lang.reflect.Method method = pointerEventsMethods.get(cls);
+		if (method == null) {
+			if (pointerEventsMethods.containsKey(cls))
+				return POINTER_EVENTS_AUTO;
+			for (Class<?> c = cls; c != View.class && method == null; c = c.getSuperclass()) {
+				for (Class<?> i : c.getInterfaces()) {
+					try {
+						if (i.getName().equals("com.facebook.react.uimanager.ReactPointerEventsView"))
+							method = i.getMethod("getPointerEvents");
+					} catch (ReflectiveOperationException | LinkageError e) {
+					}
+				}
+			}
+			pointerEventsMethods.put(cls, method);
+			if (method == null)
+				return POINTER_EVENTS_AUTO;
+		}
+		try {
+			switch (String.valueOf(method.invoke(view))) {
+				case "NONE":
+					return POINTER_EVENTS_NONE;
+				case "BOX_NONE":
+					return POINTER_EVENTS_BOX_NONE;
+				case "BOX_ONLY":
+					return POINTER_EVENTS_BOX_ONLY;
+			}
+		} catch (ReflectiveOperationException e) {
+		}
+		return POINTER_EVENTS_AUTO;
 	}
 
 	private static final java.util.Map<Class<?>, Boolean> pointerHandlingClasses = new java.util.HashMap<>();
@@ -4971,7 +5018,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		}
 		if (z <= 0 || outline == null || outline.isEmpty() || outline.getAlpha() <= 0) {
 			if (has_shadow)
-				gtk(() -> native_setShadow(widget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+				gtk(() -> native_setShadow(widget, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
 			has_shadow = false;
 			return;
 		}
@@ -4979,7 +5026,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		float radius = 0;
 		if (outline.getRect(rect)) {
 			radius = Math.max(outline.getRadius(), 0);
-		} else if (outline.mPath != null) { // convex path: use its bounds
+		} else if (outline.mPath != null) {
 			RectF bounds = new RectF();
 			outline.mPath.computeBounds(bounds, true);
 			bounds.round(rect);
@@ -4995,12 +5042,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		a.recycle();
 		final float shadowRadius = radius;
 		final float shadowAlpha = outline.getAlpha();
+		final Path shadowPath = outline.mMode == Outline.MODE_PATH ? new Path(outline.mPath) : null;
 		gtk(() -> native_setShadow(widget, rect.left, rect.top, rect.right, rect.bottom, shadowRadius, z, shadowAlpha,
-				 ambientShadowAlpha / 255.f, spotShadowAlpha / 255.f, lightY, lightZ, lightRadius));
+				 ambientShadowAlpha / 255.f, spotShadowAlpha / 255.f, lightY, lightZ, lightRadius,
+				 shadowPath != null ? shadowPath.getGskPath() : 0));
 		has_shadow = true;
 	}
 	private native void native_setShadow(long widget, int left, int top, int right, int bottom, float radius, float z, float alpha,
-					     float ambientAlpha, float spotAlpha, float lightY, float lightZ, float lightRadius);
+					     float ambientAlpha, float spotAlpha, float lightY, float lightZ, float lightRadius, long path);
 	private native void native_setOutlineClip(long widget, boolean enabled, int left, int top, int right, int bottom, float radius, long path);
 
 	public int getMeasuredWidthAndState() {
