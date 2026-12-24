@@ -190,6 +190,7 @@ public abstract class Context {
 
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
 		application_info.dataDir = Environment.getExternalStorageDirectory().getAbsolutePath();
+		application_info.deviceProtectedDataDir = application_info.dataDir + "/user_de";
 		application_info.nativeLibraryDir = android.atl.ATLPaths.app_lib_dir.getPath();
 		// like ActivityThread.handleBindApplication
 		if ((application_info.flags & ApplicationInfo.FLAG_LARGE_HEAP) != 0)
@@ -478,9 +479,18 @@ public abstract class Context {
 	private File getDataDirFile() {
 		if (data_dir == null) {
 			ApplicationInfo info = getApplicationInfo();
-			data_dir = info != null && info.dataDir != null ? new File(info.dataDir) : android.os.Environment.getExternalStorageDirectory();
+			if (isDeviceProtectedStorage() && info != null && info.deviceProtectedDataDir != null)
+				data_dir = ensurePrivateDirExists(new File(info.deviceProtectedDataDir));
+			else
+				data_dir = getSharedDataDirFile();
 		}
 		return data_dir;
+	}
+
+	/* the external directories are in the data directory, too; device-protected contexts have the same ones */
+	private File getSharedDataDirFile() {
+		ApplicationInfo info = getApplicationInfo();
+		return info != null && info.dataDir != null ? new File(info.dataDir) : android.os.Environment.getExternalStorageDirectory();
 	}
 
 	public File getDataDir() {
@@ -515,7 +525,7 @@ public abstract class Context {
 	public File[] getExternalFilesDirs(String type) {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppFilesDirs() and buildPaths() */
-			File[] dirs = {new File(getDataDirFile(), "Android/data/" + getPackageName() + "/files")};
+			File[] dirs = {new File(getSharedDataDirFile(), "Android/data/" + getPackageName() + "/files")};
 			if (type != null) {
 				dirs = new File[] {new File(dirs[0], type)};
 			}
@@ -555,7 +565,7 @@ public abstract class Context {
 	public File[] getObbDirs() {
 		synchronized (mSync) {
 			if (obb_dir == null) {
-				obb_dir = new File(getDataDirFile(), "Android/obb/" + getPackageName());
+				obb_dir = new File(getSharedDataDirFile(), "Android/obb/" + getPackageName());
 			}
 			return ensureExternalDirsExistOrFilter(new File[] {obb_dir});
 		}
@@ -581,7 +591,7 @@ public abstract class Context {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppCacheDirs() */
 			return ensureExternalDirsExistOrFilter(
-			    new File[] {new File(getDataDirFile(), "Android/data/" + getPackageName() + "/cache")});
+			    new File[] {new File(getSharedDataDirFile(), "Android/data/" + getPackageName() + "/cache")});
 		}
 	}
 
@@ -609,7 +619,7 @@ public abstract class Context {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppMediaDirs() */
 			return ensureExternalDirsExistOrFilter(
-			    new File[] {new File(getDataDirFile(), "Android/media/" + getPackageName())});
+			    new File[] {new File(getSharedDataDirFile(), "Android/media/" + getPackageName())});
 		}
 	}
 

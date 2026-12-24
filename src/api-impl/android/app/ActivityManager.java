@@ -660,4 +660,9 @@ public class ActivityManager {
 	public void setWatchHeapLimit(long pssSize) {}
 	public static void setVrThread(int tid) {}
 	public void dumpPackageState(java.io.FileDescriptor fd, String packageName) {}
+
+	/* AOSP asks the ActivityTaskManager; every activity can start on the one display there is */
+	public boolean isActivityStartAllowedOnDisplay(Context context, int displayId, android.content.Intent intent) {
+		return displayId == android.view.Display.DEFAULT_DISPLAY;
+	}
 }

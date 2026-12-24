@@ -252,4 +252,9 @@ public class InputMethodManager {
 	private static native long nativeInit();
 	private native boolean nativeShowSoftInput(long im_context, long widget, InputConnection ic, int inputType);
 	private native void nativeHideSoftInput(long im_context);
+
+	/* AOSP asks InputMethodManagerService; the desktop's input method has no Android subtypes to change */
+	public void setAdditionalInputMethodSubtypes(String imiId, InputMethodSubtype[] subtypes) {}
+
+	public void setExplicitlyEnabledInputMethodSubtypes(String imiId, int[] subtypeHashCodes) {}
 }

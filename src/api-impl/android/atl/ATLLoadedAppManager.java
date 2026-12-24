@@ -206,7 +206,7 @@ public final class ATLLoadedAppManager {
 		pkg.applicationInfo.sourceDir = apk.getPath();
 		pkg.applicationInfo.publicSourceDir = apk.getPath();
 		pkg.applicationInfo.dataDir = getDataDir(pkg.packageName).getPath();
-		pkg.applicationInfo.deviceProtectedDataDir = pkg.applicationInfo.dataDir;
+		pkg.applicationInfo.deviceProtectedDataDir = pkg.applicationInfo.dataDir + "/user_de";
 		pkg.applicationInfo.nativeLibraryDir = ATLPaths.nativeLibraryDir(getDataDir(pkg.packageName)).getPath();
 	}
 
