@@ -8,6 +8,7 @@ import select
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -93,9 +94,10 @@ def _emit_stderr(chunk: bytes) -> None:
 
 
 def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[str, str],
-            ended: dict | None = None) -> int:
+            ended: dict | None = None, confine: Callable[[], None] | None = None) -> int:
     """ATL's exit status (128+N for signal N, also when ART reported a fatal signal N and then hard-exited);
-    `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU."""
+    `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU;
+    `confine` runs in the new process before ATL (confine.py)."""
     logf = None
     if log is not None:
         try:
@@ -110,7 +112,7 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
     restarts = 0
     while True:
         seen: dict = {}
-        rc, last = _run_once(cmd, env, log, logf, seen)
+        rc, last = _run_once(cmd, env, log, logf, seen, confine)
         if rc != EXIT_RESTART or restarts == MAX_RESTARTS:
             break
         restarts += 1
@@ -142,21 +144,24 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
     return rc
 
 
-def _run_once(cmd: list[str], env: dict[str, str], log: Path | None, logf, seen: dict) -> tuple[int, bytes]:
+def _run_once(cmd: list[str], env: dict[str, str], log: Path | None, logf, seen: dict,
+              confine: Callable[[], None] | None = None) -> tuple[int, bytes]:
     """One ATL process: its exit status (negative: the signal) and the last byte of its output; `seen` gets
     the fatal signal ART reported and whether the GPU was lost. The output goes on to stderr (and the log)."""
     try:
-        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                preexec_fn=confine)
     except FileNotFoundError:
         if logf:
             logf.close()
             log.unlink(missing_ok=True)
         raise StarterError(_("android-translation-layer not found")) from None
-    except OSError as e:
+    except (OSError, subprocess.SubprocessError) as e:
         if logf:
             logf.close()
             log.unlink(missing_ok=True)
-        raise StarterError(_("cannot start android-translation-layer: {reason}").format(reason=e.strerror)) from None
+        raise StarterError(_("cannot start android-translation-layer: {reason}").format(
+            reason=getattr(e, "strerror", None) or e)) from None
 
     previous = {}
     try:

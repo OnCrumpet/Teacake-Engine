@@ -4,7 +4,7 @@ Without this, ART does all of it inside the first start of an app (8.4 s for JW 
 boot image, compiles ATL's jars and the app (filter speed), and ATL unpacks the native libraries.
 Here the same files are put where ART and ATL look for them, so the first start only loads them:
 
-- runtime (shared by all apps, once per Flatpak build): ART itself (`dalvikvm`, same image location and
+- runtime (shared by all apps, once per Flatpak build, unless the build brought it along): ART itself (`dalvikvm`, same image location and
   class path as ATL) checks the boot image and api-impl.jar and generates them if missing or invalid;
   ghax.jar is compiled with dex2oat.
 - app: dex2oat with the class loader context ATL loads it with (its PathClassLoader, then api-impl.jar), written to a
@@ -15,6 +15,7 @@ Every path and argument is spelled exactly as ART/ATL spell them (see rundgang/s
 ART only takes a file whose name and recorded class loader context match its own."""
 import configparser
 import contextlib
+import dataclasses
 import fcntl
 import hashlib
 import json
@@ -23,6 +24,7 @@ import platform
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 import zipfile
 from collections.abc import Callable, Iterator, Mapping
@@ -232,7 +234,58 @@ def _clean_tmp(cache: Path) -> None:
                     shutil.rmtree(d, ignore_errors=True)
 
 
+def _shipped_files(paths: Paths) -> dict[str, Path]:
+    """Where ART looks for ready-made code before the user's cache: next to the jars (GetSystemImageFilename(),
+    DexLocationToOdexFilename())."""
+    isa = ISAS[platform.machine()][0]
+    dex = paths.prefix / "lib/java/dex"
+    atl = dex / "android_translation_layer/oat" / isa
+    return {boot_image(paths): dex / "art/oat" / isa / "boot.art",
+            jar(paths, "api-impl.jar"): atl / "api-impl.odex", jar(paths, "ghax.jar"): atl / "ghax.odex"}
+
+
+def shipped(paths: Paths) -> bool:
+    """The build brought the runtime's code along (ship_runtime()). It suits every computer the build runs on:
+    dex2oat gets the processor features of the build, not of the computer."""
+    return all(f.is_file() for f in _shipped_files(paths).values())
+
+
+def ship_runtime(paths: Paths) -> None:
+    """At the end of a Flatpak build: generate the runtime's code once for everybody. On a slow computer it takes a
+    minute, and 130 MB for each user."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {k: v for k, v in os.environ.items() if k != "ANDROID_DATA"} | {"XDG_CACHE_HOME": tmp, "HOME": tmp}
+        there = dataclasses.replace(paths, cache_home=Path(tmp))
+        for f in _shipped_files(paths).values():
+            shutil.rmtree(f.parent, ignore_errors=True)
+        ensure_runtime(there, env, print)
+        for location, target in _shipped_files(paths).items():
+            made = cache_file(there, location, env)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.suffix == ".odex":
+                shutil.move(made, target)
+                shutil.move(_vdex(made), _vdex(target))
+                continue
+            folder = made.name[:-len(target.name)]                  # one image for each jar of the class path
+            for f in list(made.parent.glob("*")):
+                if f.name.startswith(folder) and f.is_file():
+                    shutil.move(f, target.parent / f.name[len(folder):])
+
+
+def _forget_generated(paths: Paths, env: Mapping[str, str]) -> None:
+    """What an earlier build without shipped code generated; nobody reads it any more."""
+    if not _marker(paths).is_file():
+        return
+    prefix = f"{_dex_dir(paths)}/"[1:].replace("/", "@")
+    for f in list(dalvik_cache(paths, env).glob("*")):
+        if f.name.startswith(prefix) and f.is_file():
+            f.unlink(missing_ok=True)
+    _marker(paths).unlink(missing_ok=True)
+
+
 def runtime_ready(paths: Paths, env: Mapping[str, str] | None = None) -> bool:
+    if shipped(paths):
+        return True
     try:
         ready = _marker(paths).read_text(encoding="utf-8") == runtime_key(paths)
     except OSError:
@@ -243,6 +296,10 @@ def runtime_ready(paths: Paths, env: Mapping[str, str] | None = None) -> bool:
 
 def ensure_runtime(paths: Paths, env: Mapping[str, str], report: Callable[[str], None]) -> None:
     """Boot image + ATL's jars for this computer, once per Flatpak build; waits while another process does it."""
+    if shipped(paths):
+        with contextlib.suppress(OSError):
+            _forget_generated(paths, env)
+        return
     if runtime_ready(paths, env):
         return
     with _flock(paths.cache_home / "apk-starter" / "locks" / "runtime.lock"):

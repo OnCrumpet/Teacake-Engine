@@ -1,0 +1,108 @@
+"""confine.py: what an app can and cannot reach. The kernel decides here, so the tests run real processes."""
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from apk_starter import confine
+from apk_starter.apkinfo import ApkInfo
+from apk_starter.paths import Paths
+
+pytestmark = pytest.mark.skipif(confine.landlock_version() < 2 or confine.platform.machine() not in confine.ARCH,
+                                reason="this kernel has no Landlock")
+
+
+def info(*permissions, label="Notes: a/b"):
+    return ApkInfo(path=Path("x.apk"), package="org.example.notes", label=label, version_name="1", version_code=1,
+                   min_sdk=21, target_sdk=35, icon=None, permissions=tuple("android.permission." + p for p in permissions))
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    # /tmp belongs to the app in its sandbox, but these tests keep the "home" there
+    monkeypatch.setattr(confine, "SYSTEM", tuple(s for s in confine.SYSTEM if s != "tmp"))
+    home = tmp_path / "home"
+    for name in ("Downloads", "Pictures", ".config", "data/data/org.example.notes", "data/data/org.example.bank",
+                 "data/apps"):
+        (home / name).mkdir(parents=True)
+    for file in ("Downloads/tax.pdf", "Pictures/cat.jpg", "data/data/org.example.bank/key", "data/apps/a.apk", ".secret"):
+        (home / file).write_text("content")
+    (home / ".config/user-dirs.dirs").write_text(
+        'XDG_DOWNLOAD_DIR="$HOME/Downloads"\nXDG_PICTURES_DIR="$HOME/Pictures"\n')
+    return home
+
+
+def run(home, app, script, denied=(), files=()):
+    paths = Paths(home / "data", home / "cache", Path("/app"))
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    with confine.Confined(paths, app, "id", env, denied, files) as confined:
+        done = subprocess.run([sys.executable, "-c", script], env=confined.child_env(env), cwd="/",
+                              preexec_fn=confined.apply, capture_output=True, text=True)
+    return done.stdout.strip() or done.stderr.strip().rsplit("\n", 1)[-1]
+
+
+def reading(path):
+    return f"print(open({str(path)!r}).read())"
+
+
+def test_reads_its_own_files_only(home):
+    own = home / "data/data/org.example.notes/note"
+    assert run(home, info(), f"open({str(own)!r}, 'w').write('mine'); {reading(own)}") == "mine"
+    assert run(home, info(), reading(home / "data/apps/a.apk")) == "content"
+    for file in ("data/data/org.example.bank/key", ".secret", "Pictures/cat.jpg", "Downloads/tax.pdf"):
+        assert "PermissionError" in run(home, info(), reading(home / file)), file
+    assert "PermissionError" in run(home, info(), f"open({str(home / 'data/apps/a.apk')!r}, 'w')")
+    assert "PermissionError" in run(home, info(), f"import os; print(os.listdir({str(home / 'data/data')!r}))")
+
+
+def test_programs_that_it_starts_are_confined_too(home):
+    script = f"import subprocess; print(subprocess.run(['cat', {str(home / '.secret')!r}]).returncode)"
+    assert run(home, info(), script) == "1"
+
+
+def test_moves_files_between_its_folders(home):
+    own = home / "data/data/org.example.notes"
+    script = f"import os; os.makedirs({str(own / 'a')!r}); open({str(own / 'f')!r}, 'w'); " \
+             f"os.rename({str(own / 'f')!r}, {str(own / 'a/f')!r}); print('moved')"
+    assert run(home, info(), script) == "moved"
+
+
+def test_the_users_files_need_the_permission(home):
+    pictures = reading(home / "Pictures/cat.jpg")
+    assert run(home, info("READ_MEDIA_IMAGES"), pictures) == "content"
+    assert run(home, info("READ_EXTERNAL_STORAGE"), pictures) == "content"
+    assert "PermissionError" in run(home, info("READ_MEDIA_AUDIO"), pictures)
+    assert "PermissionError" in run(home, info("READ_MEDIA_IMAGES"), pictures,
+                                    denied=["android.permission.READ_MEDIA_IMAGES"])
+    assert "PermissionError" in run(home, info("READ_MEDIA_IMAGES"), f"open({str(home / 'Pictures/new')!r}, 'w')")
+    assert run(home, info("WRITE_EXTERNAL_STORAGE"), reading(home / "Downloads/tax.pdf")) == "content"
+
+
+def test_a_file_opened_with_the_app(home):
+    assert run(home, info(), reading(home / "Downloads/tax.pdf"), files=[home / "Downloads/tax.pdf"]) == "content"
+
+
+def test_a_folder_of_its_own_in_downloads(home):
+    script = "import os; dirs = open(os.environ['XDG_CONFIG_HOME'] + '/user-dirs.dirs').read(); " \
+             "folder = dirs.split('XDG_DOWNLOAD_DIR=\"')[1].split('\"')[0]; print(folder); {}"
+    own = home / "Downloads/Notes: ab"
+    assert run(home, info(), script.format("open(folder + '/saved', 'w')")) == str(own)
+    assert (own / "saved").exists()
+    (own / "saved").unlink()
+    assert run(home, info(), script.format("pass")) == str(own)
+    assert not own.exists()                             # nothing saved, no trace
+
+
+def test_the_internet_needs_the_permission(home):
+    script = "import socket; socket.socket(socket.{}); print('socket')"
+    for family in ("AF_INET", "AF_INET6"):
+        assert "PermissionError" in run(home, info(), script.format(family))
+        assert run(home, info("INTERNET"), script.format(family)) in ("socket", "OSError: [Errno 97] Address family "
+                                                                      "not supported by protocol")
+    assert run(home, info(), script.format("AF_UNIX")) == "socket"
+
+
+def test_no_io_uring(home):
+    script = "import ctypes; l = ctypes.CDLL(None, use_errno=True); print(l.syscall(425, 1, None), ctypes.get_errno())"
+    assert run(home, info("INTERNET"), script) == "-1 38"

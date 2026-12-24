@@ -62,6 +62,12 @@ build-options:
   env:
     JAVA_HOME: /usr/lib/sdk/openjdk21/jvm/openjdk-21
 
+# ART's boot image and the code of ATL's jars, once for everybody instead of at everybody's first start. After all
+# modules, since flatpak-builder strips each module's ELF files, which these are too.
+cleanup-commands:
+  - PYTHONPATH=/app/share/apk-starter python3 -c 'from apk_starter import dexopt, paths; import os;
+    dexopt.ship_runtime(paths.Paths.from_env(os.environ))'
+
 modules:
   # Not in org.gnome.Sdk//51 (tools/sdk-probe.sh): libbsd (+ libmd) for
   # bionic_translation, OpenXR headers for ATL (the loader is dlopen()ed

@@ -94,6 +94,12 @@ def build_command(paths: Paths, apk_path: Path, *, size: tuple[int, int], sdk: i
     return cmd + atl_args
 
 
+def software_graphics(dev: Path = Path("/dev")) -> bool:
+    """No graphics card that programs can compute with. GTK then draws with Mesa's Vulkan for the processor, which
+    takes a third more time than its OpenGL and 45 MB more memory for a small app."""
+    return not any(dev.glob("dri/renderD*")) and not (dev / "nvidiactl").exists()
+
+
 def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]:
     env = dict(base)
     data = paths.data(pkg)
@@ -124,6 +130,8 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     env.pop("ATL_APP_ICON", None)
     if paths.icon(pkg).is_file():
         env["ATL_APP_ICON"] = str(paths.icon(pkg))     # for ATL's title bar; ATL cannot draw adaptive icons
+    if "GSK_RENDERER" not in env and software_graphics():
+        env["GSK_RENDERER"] = "gl"
     art = f"{paths.prefix}/lib/art"
     old = base.get("LD_LIBRARY_PATH", "")
     env["LD_LIBRARY_PATH"] = f"{art}:{old}" if old else art

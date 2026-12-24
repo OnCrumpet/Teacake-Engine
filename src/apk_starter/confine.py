@@ -1,0 +1,215 @@
+"""Every app keeps to its own files, and to itself if it does not ask for the internet, as on Android.
+
+Android gives each app a Linux user ID of its own; in the Flatpak all apps run as the same user with the same
+folders. The kernel can take rights away from a process and everything it starts, for good: files with Landlock, the
+network with a seccomp filter. Both cost next to nothing, and unlike a sandbox of its own (isolation.py) the app keeps
+what the Flatpak has: game controllers, Bluetooth, the system bus, WebKit's processes, the document portal.
+
+An app can use:
+- its data folder and XDG folders of its own; ART's code and the installed APKs read only, as on Android;
+- microG's data (Play Services run in the app's own process) and the keyring of ATL's accounts;
+- the user's Pictures, Videos, Music and Documents (read only) and Downloads, if its manifest names the permission for
+  them and it is not switched off in the window. Without it, it gets a folder of its own in Downloads;
+- the internet, if its manifest asks for android.permission.INTERNET.
+
+Install, uninstall and starting another app go over a socket to the Starter, which stays outside (isolation.py).
+
+What it does not close: the app has the desktop's session bus as the Flatpak has it, so a program made to break out can
+have the portal start a process beside it (org.freedesktop.portal.Flatpak, which WebKit needs); and what a display
+server or sound server lets every program do."""
+import ctypes
+import errno
+import os
+import platform
+import re
+import secrets
+import shutil
+import socket
+import struct
+import sys
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
+
+from . import isolation, shaders
+from .apkinfo import ApkInfo
+from .paths import Paths
+
+OFF_ENV = "APK_STARTER_CONFINE"         # "0": as before, every app can read what the Flatpak can
+P = "android.permission."
+ALL_FILES = ("MANAGE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE")
+MEDIA = {"PICTURES": (*ALL_FILES, "READ_MEDIA_IMAGES"), "VIDEOS": (*ALL_FILES, "READ_MEDIA_VIDEO"),
+         "MUSIC": (*ALL_FILES, "READ_MEDIA_AUDIO"), "DOCUMENTS": ALL_FILES, "DOWNLOAD": ALL_FILES}
+# The sandbox's folders without anything of the user in them; /home and /var (where Flatpak shows the data of all
+# apps once more) are missing here on purpose
+SYSTEM = ("app", "usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "proc", "sys", "dev", "tmp", "run",
+          "data", "storage", "sdcard", "system", "apex")
+
+# linux/landlock.h; the system calls have the same numbers on all of Linux's architectures
+CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
+VERSION = 1                             # LANDLOCK_CREATE_RULESET_VERSION
+PATH_BENEATH = 1
+EXECUTE, WRITE_FILE, READ_FILE, READ_DIR, TRUNCATE = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 14
+ALL = (1 << 15) - 1                     # up to TRUNCATE (version 3)
+READ = EXECUTE | READ_FILE | READ_DIR
+FILE = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE       # what a rule for a single file may hold
+PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP = 38, 22
+
+# asm/unistd: socket, io_uring_setup (could open sockets past the filter; Android keeps it from apps as well)
+ARCH = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}
+IO_URING_SETUP = 425
+
+_libc = ctypes.CDLL(None, use_errno=True)
+
+
+def landlock_version() -> int:
+    """0 without Landlock."""
+    return max(0, _libc.syscall(CREATE_RULESET, None, ctypes.c_size_t(0), VERSION))
+
+
+def enabled(env: Mapping[str, str]) -> bool:
+    """Version 1 (before Linux 5.19) would not let an app move a file from one of its folders to another."""
+    return (Path("/.flatpak-info").is_file() and env.get(OFF_ENV) != "0" and platform.machine() in ARCH
+            and landlock_version() >= 2)
+
+
+def has(info: ApkInfo, denied: Iterable[str], names: Iterable[str]) -> bool:
+    """Does the manifest name one of the permissions, and did the user leave it on?"""
+    off = set(denied)
+    return any(P + n in info.permissions and P + n not in off for n in names)
+
+
+def _ruleset(rules: list[tuple[Path, int]]) -> int:
+    handled = ALL if landlock_version() >= 3 else ALL & ~TRUNCATE
+    attr = struct.pack("Q", handled)
+    ruleset = _libc.syscall(CREATE_RULESET, attr, ctypes.c_size_t(len(attr)), 0)
+    if ruleset < 0:
+        raise OSError(ctypes.get_errno(), "landlock_create_ruleset")
+    os.set_inheritable(ruleset, False)
+    for path, rights in rules:
+        try:
+            fd = os.open(path, os.O_PATH | os.O_CLOEXEC)
+        except OSError:
+            continue                    # not there
+        try:
+            allowed = rights & handled if os.path.isdir(f"/proc/self/fd/{fd}") else rights & handled & FILE
+            if _libc.syscall(ADD_RULE, ruleset, PATH_BENEATH, struct.pack("=Qi", allowed, fd), 0) < 0:
+                raise OSError(ctypes.get_errno(), "landlock_add_rule", str(path))
+        except BaseException:
+            os.close(ruleset)
+            raise
+        finally:
+            os.close(fd)
+    return ruleset
+
+
+def _filter(internet: bool) -> bytes:
+    """seccomp-bpf: no sockets of the internet protocols (Android's kernel answers EACCES as well)."""
+    arch, sys_socket = ARCH[platform.machine()]
+    load, equal, answer = 0x20, 0x15, 0x06                      # BPF_LD|W|ABS, BPF_JMP|JEQ|K, BPF_RET|K
+    allow, refuse = 0x7FFF0000, 0x00050000                      # SECCOMP_RET_ALLOW, SECCOMP_RET_ERRNO
+    program = [(load, 0, 0, 4), (equal, 1, 0, arch), (answer, 0, 0, refuse | errno.ENOSYS),
+               (load, 0, 0, 0), (0x35, 0, 1, 0x40000000), (answer, 0, 0, refuse | errno.ENOSYS),    # JGE: x32's calls
+               (equal, 0, 1, IO_URING_SETUP), (answer, 0, 0, refuse | errno.ENOSYS)]
+    if not internet:
+        program += [(equal, 0, 4, sys_socket), (load, 0, 0, 16), (equal, 1, 0, socket.AF_INET),
+                    (equal, 0, 1, socket.AF_INET6), (answer, 0, 0, refuse | errno.EACCES)]
+    program.append((answer, 0, 0, allow))
+    return b"".join(struct.pack("HBBI", *line) for line in program)
+
+
+class Confined(isolation.Sandbox):
+    """For one start of an app: its folders, the socket to the Starter, and apply() for the new process."""
+
+    def __init__(self, paths: Paths, info: ApkInfo, app_id: str, env: Mapping[str, str], denied: Iterable[str],
+                 files: Iterable[Path] = (), graphics: Mapping[str, str] | None = None):
+        super().__init__(paths, info.package, app_id, env)
+        self.graphics = graphics or env         # the app's environment, which chooses GTK's renderer
+        self.info, self.denied, self.files = info, tuple(denied), tuple(files)
+        # the process IDs of two Flatpak instances are often the same
+        self.relay = self.sockets / f"{secrets.token_hex(8)}.relay"
+        self.downloads: Path | None = None
+        self.apply: Callable[[], None] | None = None
+
+    def open(self) -> None:
+        self.sockets.mkdir(parents=True, exist_ok=True)
+        if len(os.fsencode(self.relay)) > isolation.SUN_PATH_MAX:
+            raise OSError(f"socket path too long for the app's sandbox: {self.relay}")
+        self._prepare_home(self._desktop_config())
+        # fontconfig's list of all fonts takes seconds to make; the Starter asks for fonts at each start and so keeps
+        # it (androidroot.py). Read only for the app
+        shared = self.paths.cache_home / "fontconfig"
+        shared.mkdir(exist_ok=True)
+        cache = self.home / "cache/fontconfig"
+        if not cache.is_symlink():
+            shutil.rmtree(cache, ignore_errors=True)
+        isolation._link(cache, shared)
+        shaders.copy_to(self.paths, self.graphics, self.home / "cache")
+        self.apply = self._prepare(self._rules())
+        self._start_relay()
+
+    def _user_dirs(self) -> dict[str, Path]:
+        home = Path(self.env.get("HOME", "/"))
+        return isolation.user_dirs(Path(self.env.get("XDG_CONFIG_HOME") or home / ".config"), home)
+
+    def _own_downloads(self, folder: Path) -> Path:
+        name = re.sub(r"[/\x00-\x1f\"$`\\]", "", self.info.label).strip(" .") or self.pkg
+        own = folder / name[:80]
+        own.mkdir(exist_ok=True)
+        config = self.home / "config/user-dirs.dirs"           # where ATL and GLib look for the folder
+        lines = [l for l in config.read_text(encoding="utf-8").splitlines() if "XDG_DOWNLOAD_DIR" not in l]
+        config.write_text("\n".join([*lines, f'XDG_DOWNLOAD_DIR="{own}"', ""]), encoding="utf-8")
+        return own
+
+    def _rules(self) -> list[tuple[Path, int]]:
+        rw, ro, _rw_try, _ro_try = self.exposed()
+        ro.append(self.paths.cache_home / "fontconfig")
+        home = Path(self.env.get("HOME", "/"))
+        ro += [*self._desktop_config().values(), home / ".themes", home / ".local/share/themes"]
+        code = Path(__file__).resolve().parent.parent
+        rules = [(Path("/", name), ALL) for name in SYSTEM]
+        rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
+        for name, folder in self._user_dirs().items():
+            if name not in MEDIA or not folder.is_dir():
+                continue
+            if has(self.info, self.denied, MEDIA[name]):
+                rules.append((folder, ALL if name == "DOWNLOAD" else READ))
+            elif name == "DOWNLOAD":
+                try:
+                    self.downloads = self._own_downloads(folder)
+                    rules.append((self.downloads, ALL))
+                except (OSError, UnicodeError) as e:
+                    print(f"apk-starter: no folder in Downloads for {self.pkg}: {e}", file=sys.stderr)
+        return rules
+
+    def _prepare(self, rules: list[tuple[Path, int]]) -> Callable[[], None]:
+        """Everything is made here: between fork() and exec() only the three calls remain."""
+        ruleset = _ruleset(rules)
+        self._ruleset_fd = ruleset
+        code = _filter(has(self.info, (), ("INTERNET",)))
+        buffer = ctypes.create_string_buffer(code, len(code))
+        program = ctypes.create_string_buffer(struct.pack("HP", len(code) // 8, ctypes.addressof(buffer)))
+        prctl, syscall, zero = _libc.prctl, _libc.syscall, ctypes.c_ulong(0)
+
+        def apply() -> None:
+            keep = buffer                                       # `program` points into it
+            if (prctl(PR_SET_NO_NEW_PRIVS, ctypes.c_ulong(1), zero, zero, zero)
+                    or syscall(RESTRICT_SELF, ruleset, 0)
+                    or prctl(PR_SET_SECCOMP, ctypes.c_ulong(2), program, zero, zero)):
+                raise OSError(ctypes.get_errno(), "the app cannot be confined")
+            del keep
+        return apply
+
+    def child_env(self, env: Mapping[str, str]) -> dict[str, str]:
+        kept = {k: env[k] for k in isolation.NOT_INHERITED if k in env and k != isolation.RELAY_ENV}
+        return {**super().child_env(env), **kept}
+
+    def close(self) -> None:
+        super().close()
+        if self.apply is not None:
+            os.close(self._ruleset_fd)
+            self.apply = None
+        if self.downloads is not None:
+            try:
+                self.downloads.rmdir()                          # nothing was saved there
+            except OSError:
+                pass

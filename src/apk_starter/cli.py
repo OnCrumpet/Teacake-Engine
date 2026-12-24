@@ -13,11 +13,13 @@ import threading
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
-from . import androidroot, dexopt, diag, i18n, isolation, splits
+from . import androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
+from .permissions import denied_permissions
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
@@ -409,6 +411,7 @@ def data_size(paths: Paths, pkg: str) -> int:
 
 def _delete_data(paths: Paths, pkg: str) -> None:
     try:
+        shutil.rmtree(paths.data_home / "sandbox" / pkg, ignore_errors=True)     # isolation.py, confine.py
         shutil.rmtree(paths.data(pkg), ignore_errors=False)
     except FileNotFoundError:
         pass
@@ -572,7 +575,9 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
             print(f"apk-starter: {line}", file=sys.stderr)
         return 1 if errors else 0
     if args.install:
-        install_files(paths, [Path(args.install), *map(Path, more)], lang_from_env(env), env)
+        # APK_STARTER_START_FOLLOWS: another launcher starts the app right after, FULL then follows as for a double click
+        install_files(paths, [Path(args.install), *map(Path, more)], lang_from_env(env), env,
+                      flt=dexopt.QUICK if env.get("APK_STARTER_START_FOLLOWS") else dexopt.FULL)
         return 0
     if args.setup_microg:
         setup_microg(paths, lang_from_env(env), env)
@@ -670,7 +675,11 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     if paths.meta(info.package).is_file():         # «last started» in the window
         with contextlib.suppress(OSError):
             paths.started(info.package).touch()
-    background = threading.Thread(target=_compile_later, args=(paths, env, later), daemon=True)
+    def in_background() -> None:
+        if confine.enabled(env):
+            shaders.make(paths, child_env)              # for the next app's first start
+        _compile_later(paths, env, later)
+    background = threading.Thread(target=in_background, daemon=True)
     background.start()
     ended: dict = {}
     try:
@@ -680,6 +689,11 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         elif isolation.enabled(env):               # a sandbox of its own, as Android's user ID per app
             with isolation.Sandbox(paths, info.package, app_id, env) as sandbox:
                 rc = run_atl(sandbox.command(cmd, child_env), dict(env), None, {}, ended)
+        elif confine.enabled(env):                 # in this sandbox, but only with its own files
+            opened = [Path(unquote(urlsplit(a[6:]).path)) for a in atl_args if a.startswith("--uri=file:")]
+            with confine.Confined(paths, info, app_id, env, denied_permissions(mine.denied), opened,
+                                  child_env) as confined:
+                rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply)
         else:
             rc = run_atl(cmd, child_env, None, {}, ended)
         _tell_crash(env, info.label, rc, ended.get("gpu_lost", False))
