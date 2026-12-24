@@ -667,6 +667,16 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			    }
 		    }))
 			return;
+		/* AOSP: Settings' ConfirmDeviceCredentialActivity (KeyguardManager.createConfirmDeviceCredentialIntent()) */
+		if (KeyguardManager.ACTION_CONFIRM_DEVICE_CREDENTIAL.equals(intent.getAction())) {
+			android.atl.ScreenLock.confirm(this, intent.getCharSequenceExtra(KeyguardManager.EXTRA_TITLE), intent.getCharSequenceExtra(KeyguardManager.EXTRA_DESCRIPTION), new java.util.function.Consumer<Boolean>() {
+				@Override
+				public void accept(Boolean confirmed) {
+					deliverActivityResult(requestCode, confirmed ? RESULT_OK : RESULT_CANCELED, new Intent());
+				}
+			});
+			return;
+		}
 		String process;
 		if (intent.getComponent() != null && android.atl.ATLLoadedAppManager.startInstalledApp(getPackageName(), intent.getComponent().getPackageName())) {
 			return;

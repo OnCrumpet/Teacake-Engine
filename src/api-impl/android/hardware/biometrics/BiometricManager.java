@@ -177,7 +177,7 @@ public class BiometricManager {
 
 	/**
 	 * AOSP PreAuthInfo.getInternalStatus() and Utils.authenticatorStatusToBiometricConstant() for ATL's sensors
-	 * (the fprintd fingerprint sensor, if present) without a device credential: the BiometricConstants code.
+	 * (the fprintd fingerprint sensor, if present) and the device credential (android.atl.ScreenLock): the BiometricConstants code.
 	 * @hide
 	 */
 	static int preAuthenticateStatus(int authenticators) {
@@ -186,7 +186,7 @@ public class BiometricManager {
 			return BiometricConstants.BIOMETRIC_ERROR_IDENTITY_CHECK_NOT_ACTIVE;
 		final boolean biometricRequested = (authenticators & Authenticators.BIOMETRIC_WEAK) != 0;
 		final boolean credentialRequested = (authenticators & Authenticators.DEVICE_CREDENTIAL) != 0;
-		final boolean credentialAvailable = false; // TrustManager.isDeviceSecure(): ATL has no lock screen
+		final boolean credentialAvailable = true; // TrustManager.isDeviceSecure(): the user chooses the PIN when it is first asked for
 		if (biometricRequested) {
 			/* the sensor is STRONG, so it is strong enough for any request; then getStatusForBiometricAuthenticator() */
 			final int sensorStatus;
@@ -220,7 +220,7 @@ public class BiometricManager {
 	/**
 	 * Gets the last time (SystemClock.elapsedRealtime()) the user successfully authenticated using one of the
 	 * given authenticators. AOSP returns BIOMETRIC_NO_AUTHENTICATION when the device has no secure lock screen,
-	 * whatever was authenticated before; ATL has no lock screen (see preAuthenticateStatus()).
+	 * whatever was authenticated before; ATL does not keep the time.
 	 */
 	public long getLastAuthenticationTime(int authenticators) {
 		if (authenticators == 0

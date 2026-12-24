@@ -500,7 +500,13 @@ public class BiometricPrompt implements BiometricConstants {
 			});
 			return;
 		}
-		new PromptSession(crypto, executor, callback).start(cancel);
+		final boolean credentialAllowed = (authenticators & BiometricManager.Authenticators.DEVICE_CREDENTIAL) != 0;
+		final int biometrics = authenticators & BiometricManager.Authenticators.BIOMETRIC_WEAK;
+		final PromptSession session = new PromptSession(crypto, executor, callback, credentialAllowed);
+		if (credentialAllowed && (biometrics == 0 || BiometricManager.preAuthenticateStatus(biometrics) != BIOMETRIC_SUCCESS))
+			session.startCredential(cancel);
+		else
+			session.start(cancel);
 	}
 
 	/* the dialog (SystemUI AuthContainerView/AuthBiometricView) and the sensor session of one authenticate() */
@@ -510,9 +516,11 @@ public class BiometricPrompt implements BiometricConstants {
 		private final AuthenticationCallback mCallback;
 		private android.app.AlertDialog mDialog;
 		private FprintdSensor.Session mSensor;
+		private final boolean mCredentialAllowed;
 		private boolean mDone;
 
-		PromptSession(CryptoObject crypto, Executor executor, AuthenticationCallback callback) {
+		PromptSession(CryptoObject crypto, Executor executor, AuthenticationCallback callback, boolean credentialAllowed) {
+			mCredentialAllowed = credentialAllowed;
 			mCrypto = crypto;
 			mExecutor = executor;
 			mCallback = callback;
@@ -533,7 +541,36 @@ public class BiometricPrompt implements BiometricConstants {
 			return text.append(status).toString();
 		}
 
-		void start(CancellationSignal cancel) {
+		/* SystemUI's AuthCredentialView: the PIN instead of the sensor */
+		void startCredential(CancellationSignal cancel) {
+			StringBuilder description = new StringBuilder();
+			for (CharSequence part : new CharSequence[] {mPromptInfo.subtitle, mPromptInfo.description}) {
+				if (!TextUtils.isEmpty(part))
+					description.append(description.length() == 0 ? "" : "\n\n").append(part);
+			}
+			mDialog = android.atl.ScreenLock.confirm(mContext, mPromptInfo.title, description, new java.util.function.Consumer<Boolean>() {
+				@Override
+				public void accept(Boolean confirmed) {
+					if (!confirmed)
+						onUserCancel();
+					else if (end())
+						post(new Runnable() {
+							@Override
+							public void run() {
+								mCallback.onAuthenticationSucceeded(new AuthenticationResult(mCrypto, AUTHENTICATION_RESULT_TYPE_DEVICE_CREDENTIAL));
+							}
+						});
+				}
+			});
+			cancel.setOnCancelListener(new CancellationSignal.OnCancelListener() {
+				@Override
+				public void onCancel() {
+					onError(BIOMETRIC_ERROR_CANCELED);
+				}
+			});
+		}
+
+		void start(final CancellationSignal cancel) {
 			mDialog = new android.app.AlertDialog.Builder(mContext).create(); // the constructors are protected like AOSP
 			mDialog.setTitle(mPromptInfo.useDefaultTitle
 			                     ? mContext.getString(com.android.internal.R.string.biometric_dialog_default_title)
@@ -587,8 +624,19 @@ public class BiometricPrompt implements BiometricConstants {
 							.show();
 					}
 				});
+			} else if (mCredentialAllowed) {
+				/* SystemUI's "Use PIN" in the place of the negative button */
+				mDialog.setButton(DialogInterface.BUTTON_NEGATIVE, "Use PIN", new DialogInterface.OnClickListener() {
+					@Override
+					public void onClick(DialogInterface dialog, int which) {
+						if (end()) {
+							mDone = false;
+							startCredential(cancel);
+						}
+					}
+				});
 			} else {
-				/* no negative button and no fallback option ("Cancel"; device credential is never set up) */
+				/* no negative button and no fallback option ("Cancel") */
 				mDialog.setButton(DialogInterface.BUTTON_NEGATIVE, mContext.getString(android.R.string.cancel), new DialogInterface.OnClickListener() {
 					@Override
 					public void onClick(DialogInterface dialog, int which) {
@@ -619,7 +667,8 @@ public class BiometricPrompt implements BiometricConstants {
 			if (mDone)
 				return false;
 			mDone = true;
-			mSensor.stop();
+			if (mSensor != null)
+				mSensor.stop();
 			mDialog.dismiss();
 			return true;
 		}

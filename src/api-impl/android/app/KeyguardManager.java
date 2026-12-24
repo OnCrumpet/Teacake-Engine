@@ -17,8 +17,9 @@ public class KeyguardManager {
 		return new KeyguardLock();
 	}
 
+	/* the user chooses the PIN when an app first asks for it (android.atl.ScreenLock) */
 	public boolean isDeviceSecure() {
-		return false;
+		return true;
 	}
 
 	/* AOSP isDeviceLocked(): the trust manager's answer for the user; ATL shows no lock screen, as isKeyguardLocked() */
