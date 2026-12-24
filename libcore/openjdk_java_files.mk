@@ -78,6 +78,7 @@ openjdk_javadoc_files := \
     ojluni/src/main/java/java/io/Reader.java \
     ojluni/src/main/java/java/io/SequenceInputStream.java \
     ojluni/src/main/java/java/io/SerialCallbackContext.java \
+    ojluni/src/main/java/java/io/Serial.java \
     ojluni/src/main/java/java/io/Serializable.java \
     ojluni/src/main/java/java/io/SerializablePermission.java \
     ojluni/src/main/java/java/io/StreamCorruptedException.java \
@@ -1122,6 +1123,17 @@ openjdk_javadoc_files := \
     ojluni/src/main/java/java/util/stream/WhileOps.java \
     ojluni/src/main/java/java/util/stream/package-info.java \
     ojluni/src/main/java/java/util/JumboEnumSet.java \
+    ojluni/src/main/java/java/util/SequencedCollection.java \
+    ojluni/src/main/java/java/util/SequencedSet.java \
+    ojluni/src/main/java/java/util/SequencedMap.java \
+    ojluni/src/main/java/java/util/ReverseOrderListView.java \
+    ojluni/src/main/java/java/util/ReverseOrderDequeView.java \
+    ojluni/src/main/java/java/util/ReverseOrderSortedSetView.java \
+    ojluni/src/main/java/java/util/ReverseOrderSortedMapView.java \
+    ojluni/src/main/java/jdk/internal/util/ArraysSupport.java \
+    ojluni/src/main/java/jdk/internal/access/JavaUtilCollectionAccess.java \
+    ojluni/src/main/java/jdk/internal/access/SharedSecrets.java \
+    ojluni/src/main/java/jdk/internal/util/NullableKeyValueHolder.java \
     ojluni/src/main/java/java/util/LinkedHashMap.java \
     ojluni/src/main/java/java/util/LinkedHashSet.java \
     ojluni/src/main/java/java/util/LinkedList.java \
