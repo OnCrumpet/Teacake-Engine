@@ -88,8 +88,8 @@
 
 /* the app's lib dir and data dirs, "<apk>!/lib/<abi>" of the APK and each split APK (LoadedApk.makePaths()), the
  * lib dirs of other packages whose code the app loads */
-#define LDPATH_BUFSIZE	  8192
-#define LDPATH_MAX	  64
+/* An app has a path here for each of its split APKs: a store's bundle can have more than a hundred. */
+#define LDPATH_MAX	  1024
 
 #define LDPRELOAD_BUFSIZE 512
 #define LDPRELOAD_MAX	  8
@@ -162,7 +162,7 @@ static inline int apkenv_validate_soinfo(soinfo *si)
 	       si == &apkenv_libdl_info;
 }
 
-static char apkenv_ldpaths_buf[LDPATH_BUFSIZE];
+static char *apkenv_ldpaths_buf;
 static const char *apkenv_ldpaths[LDPATH_MAX + 1];
 
 /* set by bionic_android_dlopen_ext for the next library it loads, under apkenv_dl_lock */
@@ -1743,7 +1743,13 @@ apkenv_load_library(const char *name, const bool try_glibc, int glibc_flag, void
 				DEBUG("Loaded %s with glibc dlopen\n", name);
 				return NULL;
 			} else {
-				DEBUG("failed to load %s with glibc dlopen (error: %s)\n", name, dlerror());
+				const char *error = dlerror();
+				DEBUG("failed to load %s with glibc dlopen (error: %s)\n", name, error);
+				/* a file that is there and did not load: glibc says why */
+				if (name[0] == '/' && access(name, F_OK) == 0) {
+					DL_ERR("shim bionic linker: %s", error);
+					return NULL;
+				}
 			}
 		}
 		DL_ERR("shim bionic linker: library '%s' not found", name);
@@ -3465,23 +3471,18 @@ fail:
 
 void dl_parse_library_path(const char *path, char *delim)
 {
-	size_t len;
-	char *apkenv_ldpaths_bufp = apkenv_ldpaths_buf;
+	char *copy = strdup(path);
+	if (!copy)
+		return;
+	char *rest = copy;
 	int i = 0;
 
-	len = apkenv_strlcpy(apkenv_ldpaths_buf, path, sizeof(apkenv_ldpaths_buf));
-
-	while (i < LDPATH_MAX && (apkenv_ldpaths[i] = strsep(&apkenv_ldpaths_bufp, delim))) {
+	while (i < LDPATH_MAX && (apkenv_ldpaths[i] = strsep(&rest, delim))) {
 		if (*apkenv_ldpaths[i] != '\0')
 			++i;
 	}
+	apkenv_ldpaths[i] = NULL;
 
-	/* Forget the last path if we had to truncate; this occurs if the 2nd to
-	 * last char isn't '\0' (i.e. not originally a delim). */
-	if (i > 0 && len >= sizeof(apkenv_ldpaths_buf) &&
-	    apkenv_ldpaths_buf[sizeof(apkenv_ldpaths_buf) - 2] != '\0') {
-		apkenv_ldpaths[i - 1] = NULL;
-	} else {
-		apkenv_ldpaths[i] = NULL;
-	}
+	free(apkenv_ldpaths_buf);
+	apkenv_ldpaths_buf = copy;
 }
