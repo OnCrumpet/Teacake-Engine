@@ -15,33 +15,60 @@ public abstract class KeyGenerator extends KeyGeneratorSpi {
 	protected javax.crypto.KeyGenerator keyGenerator;
 	protected AlgorithmParameterSpec params;
 
+	private final String algorithm;
+	private final int defaultKeySizeBits;
+
+	private KeyGenerator(String algorithm, int defaultKeySizeBits) {
+		this.algorithm = algorithm;
+		this.defaultKeySizeBits = defaultKeySizeBits;
+	}
+
 	public static class AES extends KeyGenerator {
-		@Override
-		protected void engineInit(AlgorithmParameterSpec params, SecureRandom random)
-		    throws InvalidAlgorithmParameterException {
-			try {
-				keyGenerator = javax.crypto.KeyGenerator.getInstance("AES", "BC");
-				this.params = params;
-				keyGenerator.init(keySize(params, 128), random);
-			} catch (NoSuchAlgorithmException | NoSuchProviderException e) {
-				e.printStackTrace();
-				throw new UnsupportedOperationException("Unimplemented method 'engineInit'");
-			}
+		public AES() {
+			super("AES", 128);
+		}
+	}
+
+	public static class HmacSHA1 extends KeyGenerator {
+		public HmacSHA1() {
+			super("HmacSHA1", 160);
+		}
+	}
+
+	public static class HmacSHA224 extends KeyGenerator {
+		public HmacSHA224() {
+			super("HmacSHA224", 224);
+		}
+	}
+
+	public static class HmacSHA256 extends KeyGenerator {
+		public HmacSHA256() {
+			super("HmacSHA256", 256);
+		}
+	}
+
+	public static class HmacSHA384 extends KeyGenerator {
+		public HmacSHA384() {
+			super("HmacSHA384", 384);
 		}
 	}
 
 	public static class HmacSHA512 extends KeyGenerator {
-		@Override
-		protected void engineInit(AlgorithmParameterSpec params, SecureRandom random)
-		    throws InvalidAlgorithmParameterException {
-			try {
-				keyGenerator = javax.crypto.KeyGenerator.getInstance("HmacSHA512", "BC");
-				this.params = params;
-				keyGenerator.init(keySize(params, 512), random);
-			} catch (NoSuchAlgorithmException | NoSuchProviderException e) {
-				e.printStackTrace();
-				throw new UnsupportedOperationException("Unimplemented method 'engineInit'");
-			}
+		public HmacSHA512() {
+			super("HmacSHA512", 512);
+		}
+	}
+
+	@Override
+	protected void engineInit(AlgorithmParameterSpec params, SecureRandom random)
+	    throws InvalidAlgorithmParameterException {
+		try {
+			keyGenerator = javax.crypto.KeyGenerator.getInstance(algorithm, "BC");
+			this.params = params;
+			keyGenerator.init(keySize(params, defaultKeySizeBits), random);
+		} catch (NoSuchAlgorithmException | NoSuchProviderException e) {
+			e.printStackTrace();
+			throw new UnsupportedOperationException("Unimplemented method 'engineInit'");
 		}
 	}
 

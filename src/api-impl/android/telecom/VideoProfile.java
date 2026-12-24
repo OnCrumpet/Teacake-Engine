@@ -122,4 +122,75 @@ public class VideoProfile implements Parcelable {
 	private static boolean hasState(int videoState, int state) {
 		return (videoState & state) == state;
 	}
+
+	public static final class CameraCapabilities implements Parcelable {
+
+				private final int mWidth;
+
+				private final int mHeight;
+
+				private final boolean mZoomSupported;
+
+				private final float mMaxZoom;
+
+				public CameraCapabilities(int width, int height) {
+			this(width, height, false, 1.0f);
+		}
+
+				public CameraCapabilities(int width,  int height,
+								   boolean zoomSupported,  float maxZoom) {
+			mWidth = width;
+			mHeight = height;
+			mZoomSupported = zoomSupported;
+			mMaxZoom = maxZoom;
+		}
+
+				public static final @android.annotation.NonNull Parcelable.Creator<CameraCapabilities> CREATOR =
+				new Parcelable.Creator<CameraCapabilities> () {
+										@Override
+					public CameraCapabilities createFromParcel(Parcel source) {
+						int width = source.readInt();
+						int height = source.readInt();
+						boolean supportsZoom = source.readByte() != 0;
+						float maxZoom = source.readFloat();
+
+						return new CameraCapabilities(width, height, supportsZoom, maxZoom);
+					}
+
+					@Override
+					public CameraCapabilities[] newArray(int size) {
+						return new CameraCapabilities[size];
+					}
+				};
+
+				@Override
+		public int describeContents() {
+			return 0;
+		}
+
+				@Override
+		public void writeToParcel(Parcel dest, int flags) {
+			dest.writeInt(getWidth());
+			dest.writeInt(getHeight());
+			dest.writeByte((byte) (isZoomSupported() ? 1 : 0));
+			dest.writeFloat(getMaxZoom());
+		}
+
+				public int getWidth() {
+			return mWidth;
+		}
+
+				public int getHeight() {
+			return mHeight;
+		}
+
+				public boolean isZoomSupported() {
+			return mZoomSupported;
+		}
+
+				public float getMaxZoom() {
+			return mMaxZoom;
+		}
+	}
+
 }

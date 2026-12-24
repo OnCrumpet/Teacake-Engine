@@ -200,7 +200,8 @@ public abstract class Context {
 		provider.put("KeyStore.AndroidKeyStore", "android.security.keystore.AndroidKeyStore");
 		provider.put("KeyStore.AndroidCAStore", "android.security.keystore.AndroidCAStore");
 		provider.put("KeyGenerator.AES", "android.security.keystore.KeyGenerator$AES");
-		provider.put("KeyGenerator.HmacSHA512", "android.security.keystore.KeyGenerator$HmacSHA512");
+		for (String hmac : new String[] {"HmacSHA1", "HmacSHA224", "HmacSHA256", "HmacSHA384", "HmacSHA512"})
+			provider.put("KeyGenerator." + hmac, "android.security.keystore.KeyGenerator$" + hmac);
 		provider.put("KeyPairGenerator.RSA", "android.security.keystore.AndroidKeyStoreKeyPairGeneratorSpi$RSA");
 		provider.put("KeyPairGenerator.EC", "android.security.keystore.AndroidKeyStoreKeyPairGeneratorSpi$EC");
 		Security.addProvider(provider);
@@ -1615,6 +1616,12 @@ public abstract class Context {
      * @see android.telephony.euicc.EuiccManager
      */
     public static final String EUICC_SERVICE = "euicc";
+
+    /** Use with getSystemService() to retrieve a {@link android.app.usage.NetworkStatsManager}. */
+    public static final String NETWORK_STATS_SERVICE = "netstats";
+
+    /** Use with getSystemService() to retrieve a {@link android.os.HardwarePropertiesManager}. */
+    public static final String HARDWARE_PROPERTIES_SERVICE = "hardware_properties";
 
     /**
      * Use with {@link #getSystemService(String)} to retrieve an

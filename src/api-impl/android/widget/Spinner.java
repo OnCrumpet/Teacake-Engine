@@ -7,6 +7,7 @@ import android.database.DataSetObserver;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 
 public class Spinner extends AbsSpinner implements android.content.DialogInterface.OnClickListener {
@@ -20,6 +21,10 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	private Observer observer;
 	private Drawable popupBackground;
 	private Context mPopupContext;
+	/* no initial values here: the super constructor can already set an adapter (android:entries) */
+	private boolean updating;
+	private Runnable selectionReporter;
+	private View selectedView;
 
 	/** AOSP getPopupContext(): the context of the popup theme (constructor argument), else the spinner's context */
 	public Context getPopupContext() {
@@ -87,6 +92,9 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		return native_gtkEventPropagation();
 	}
 
+	private native void native_setSelection(long widget, int position);
+
+	@Override
 	public void setAdapter(SpinnerAdapter adapter) {
 		if (observer == null)
 			observer = new Observer();
@@ -96,7 +104,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		super.setAdapter(adapter);
 		if (adapter != null)
 			adapter.registerDataSetObserver(observer);
-		gtk(() -> native_setAdapter(widget, adapter));
+		updateItems();
 	}
 
 	public SpinnerAdapter getAdapter() {
@@ -104,20 +112,97 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	}
 
 	@Override
-	public void setOnItemSelectedListener(AdapterView.OnItemSelectedListener listener) {
-		gtk(() -> native_setOnItemSelectedListener(listener));
+	public void setSelection(int position) {
+		super.setSelection(position);
+		setSelectedPositionInt(position);
+		updateSelection();
 	}
-	private native void native_setOnItemSelectedListener(AdapterView.OnItemSelectedListener listener);
+
+	@Override
+	void setSelectionInt(int position, boolean animate) {
+		super.setSelectionInt(position, animate);
+		setSelectedPositionInt(position);
+		updateSelection();
+	}
+
+	/* gives the drop-down the items of the adapter, and the selection again, which GTK loses with the old items */
+	private void updateItems() {
+		gtk(() -> {
+			updating = true;
+			native_setAdapter(widget, getAdapter());
+			updating = false;
+		});
+		updateSelection();
+	}
+
+	private void updateSelection() {
+		gtk(() -> {
+			updating = true;
+			native_setSelection(widget, getSelectedItemPosition());
+			updating = false;
+		});
+		reportSelection();
+	}
+
+	/* AOSP tells the listener of a new selection in the next layout, never inside setAdapter() or setSelection(),
+	 * and only when the spinner is in a window; a listener that is set before that layout is told, too */
+	private void reportSelection() {
+		if (selectionReporter == null)
+			selectionReporter = () -> {
+				if (isAttachedToWindow())
+					checkSelectionChanged();
+			};
+		removeCallbacks(selectionReporter);
+		post(selectionReporter);
+	}
+
+	@Override
+	protected void onAttachedToWindow() {
+		super.onAttachedToWindow();
+		reportSelection();
+	}
+
+	/* called by the drop-down when its selection changes, which is the user's choice unless updating is set */
+	private void onItemChosen(int position) {
+		if (updating)
+			return;
+		setNextSelectedPositionInt(position);
+		setSelectedPositionInt(position);
+		checkSelectionChanged();
+	}
+
+	/* called when the drop-down shows the selected item: the view for it */
+	private View bindSelectedView(SpinnerAdapter adapter, int position, View convertView) {
+		selectedView = adapter.getView(position, convertView, this);
+		return selectedView;
+	}
+
+	/* AOSP: the child that shows the selected item, which the listener gets */
+	@Override
+	public View getSelectedView() {
+		int position = getSelectedItemPosition();
+		if (position < 0 || position >= getCount())
+			return null;
+		if (selectedView == null)
+			selectedView = getAdapter().getView(position, null, this);
+		return selectedView;
+	}
 
 	private class Observer extends DataSetObserver {
 
 		@Override
 		public void onChanged() {
-			gtk(() -> native_setAdapter(widget, getAdapter()));
+			/* AOSP handleDataChanged(): the position stays, as far as there still is an item */
+			int position = getSelectedItemPosition();
+			if (position >= getCount() || position < 0)
+				position = position < 0 && getCount() > 0 ? 0 : getCount() - 1;
+			setNextSelectedPositionInt(position);
+			setSelectedPositionInt(position);
+			updateItems();
 		}
 		@Override
 		public void onInvalidated() {
-			gtk(() -> native_setAdapter(widget, getAdapter()));
+			updateItems();
 		}
 	}
 

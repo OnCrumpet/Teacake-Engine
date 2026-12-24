@@ -998,9 +998,11 @@ public class Window {
 			setFlags(flag, flag & ~forcedWindowFlags);
 	}
 
-	/* AOSP PhoneWindow.setContentView(int): inflates the layout into the content, as Activity.setContentView(int) does here */
+	/* AOSP PhoneWindow.setContentView(int): inflates the layout into the content, whose layout parameters its
+	 * first view gets; a <merge> layout puts all its views there */
 	public void setContentView(int layoutResID) {
-		setContentView(LayoutInflater.from(context).inflate(layoutResID, null, false));
+		prepareContentParent();
+		LayoutInflater.from(context).inflate(layoutResID, mContentParent);
 	}
 
 	/* AOSP PhoneWindow.setContentView(View, LayoutParams): the content is the view with the given layout parameters */
@@ -1010,6 +1012,11 @@ public class Window {
 	}
 
 	public void setContentView(View view) {
+		prepareContentParent();
+		mContentParent.addView(view);
+	}
+
+	private void prepareContentParent() {
 		installDecor();
 		mContentParentExplicitlySet = true;
 		if (decorView.getBackground() == null) {
@@ -1019,7 +1026,6 @@ public class Window {
 			ta.recycle();
 		}
 		mContentParent.removeAllViews();
-		mContentParent.addView(view);
 	}
 
 	/* AOSP PhoneWindow.addContentView(): the view is added to the content next to what is there, with the given

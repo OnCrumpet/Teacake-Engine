@@ -109,7 +109,9 @@ public class Path {
 	}
 
 	public void arcTo(float left, float top, float right, float bottom, float startAngle, float sweepAngle, boolean forceMoveTo) {
-		native_arc_to(getBuilder(), left, top, right, bottom, startAngle, sweepAngle, forceMoveTo);
+		/* SkPath::arcTo(): the first arc of a path starts it, there is no line to it */
+		boolean first = path != 0 ? native_is_empty(path) : builder == 0;
+		native_arc_to(getBuilder(), left, top, right, bottom, startAngle, sweepAngle, forceMoveTo || first);
 	}
 
 	public void cubicTo(float x1, float y1, float x2, float y2, float x3, float y3) {
@@ -299,7 +301,7 @@ public class Path {
 	}
 
 	public boolean isEmpty() {
-		return path == 0 && builder == 0;
+		return (path == 0 && builder == 0) || native_is_empty(getGskPath());
 	}
 
 	public void incReserve(int additionalPoints) {}
@@ -443,6 +445,7 @@ public class Path {
 	private static native void native_close(long builder);
 	private static native void native_move_to(long builder, float x, float y);
 	private static native void native_line_to(long builder, float x, float y);
+	private static native boolean native_is_empty(long path);
 	private static native void native_cubic_to(long builder, float x1, float y1, float x2, float y2, float x3, float y3);
 	private static native void native_quad_to(long builder, float x1, float y1, float x2, float y2);
 	private static native void native_arc_to(long builder, float left, float top, float right, float bottom, float startAngle, float sweepAngle, boolean forceMoveTo);

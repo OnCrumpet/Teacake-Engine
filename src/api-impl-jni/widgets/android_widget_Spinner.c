@@ -64,6 +64,40 @@ static void bind_listitem_cb(GtkListItemFactory *factory, GtkListItem *list_item
 	(*env)->DeleteLocalRef(env, this);
 }
 
+/* the item in the button is the spinner's selected view, in the list of the popup are the adapter's drop-down views */
+static void bind_button_item_cb(GtkListItemFactory *factory, GtkListItem *list_item, WrapperWidget *spinner)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = (*env)->NewLocalRef(env, spinner->jobj);
+	if (!this)
+		return;
+
+	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_list_item_get_child(list_item));
+	RangeListModel *model = RANGE_LIST_ITEM(gtk_list_item_get_item(list_item))->model;
+	jobject view = (*env)->CallObjectMethod(env, this, _METHOD(_CLASS(this), "bindSelectedView", "(Landroid/widget/SpinnerAdapter;ILandroid/view/View;)Landroid/view/View;"),
+	                                        model->adapter, gtk_list_item_get_position(list_item), wrapper ? wrapper->jobj : NULL);
+	if ((*env)->ExceptionCheck(env))
+		(*env)->ExceptionDescribe(env);
+	if (view)
+		gtk_list_item_set_child(list_item, gtk_widget_get_parent(GTK_WIDGET(_PTR(_GET_LONG_FIELD(_REF(view), "widget")))));
+	(*env)->DeleteLocalRef(env, this);
+}
+
+static void on_selected_changed(GtkDropDown *dropdown, GParamSpec *pspec, WrapperWidget *spinner)
+{
+	JNIEnv *env = get_jni_env();
+	guint index = gtk_drop_down_get_selected(dropdown);
+	if (index == GTK_INVALID_LIST_POSITION)
+		return;
+	jobject this = (*env)->NewLocalRef(env, spinner->jobj);
+	if (!this)
+		return;
+	(*env)->CallVoidMethod(env, this, _METHOD(_CLASS(this), "onItemChosen", "(I)V"), index);
+	if ((*env)->ExceptionCheck(env))
+		(*env)->ExceptionDescribe(env);
+	(*env)->DeleteLocalRef(env, this);
+}
+
 /* the list in the drop-down's popup */
 static GtkWidget *find_list_view(GtkWidget *widget)
 {
@@ -80,11 +114,17 @@ static GtkWidget *find_list_view(GtkWidget *widget)
 JNIEXPORT jlong JNICALL Java_android_widget_Spinner_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	WrapperWidget *wrapper = g_object_ref_sink(WRAPPER_WIDGET(wrapper_widget_new()));
-	GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
-	g_signal_connect(factory, "bind", G_CALLBACK(bind_listitem_cb), wrapper);
+	GtkListItemFactory *button_factory = gtk_signal_list_item_factory_new();
+	g_signal_connect(button_factory, "bind", G_CALLBACK(bind_button_item_cb), wrapper);
+	GtkListItemFactory *list_factory = gtk_signal_list_item_factory_new();
+	g_signal_connect(list_factory, "bind", G_CALLBACK(bind_listitem_cb), wrapper);
 	RangeListModel *model = g_object_new(range_list_model_get_type(), NULL);
 	GtkWidget *dropdown = gtk_drop_down_new(G_LIST_MODEL(model), NULL);
-	gtk_drop_down_set_factory(GTK_DROP_DOWN(dropdown), factory);
+	gtk_drop_down_set_factory(GTK_DROP_DOWN(dropdown), button_factory);
+	gtk_drop_down_set_list_factory(GTK_DROP_DOWN(dropdown), list_factory);
+	g_object_unref(button_factory);
+	g_object_unref(list_factory);
+	g_signal_connect(dropdown, "notify::selected", G_CALLBACK(on_selected_changed), wrapper);
 	model->list_view = dropdown;
 	model->jobject = _WEAK_REF(this);
 	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), dropdown);
@@ -111,30 +151,9 @@ JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setAdapter(JNIEnv *en
 	g_list_model_items_changed(G_LIST_MODEL(model), 0, old_n_items, model->n_items);
 }
 
-static void on_selected_changed(GtkDropDown *dropdown, GParamSpec *pspec, jobject listener)
+JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setSelection(JNIEnv *env, jobject this, jlong widget_ptr, jint position)
 {
-	JNIEnv *env = get_jni_env();
-	int index = gtk_drop_down_get_selected(dropdown);
-	gpointer selected = gtk_drop_down_get_selected_item(dropdown);
-	if (!selected)
-		return;
-	RangeListModel *model = RANGE_LIST_ITEM(selected)->model;
-	/* the listener asks the spinner for its selection (getSelectedItem()), which only knows what Java set */
-	jobject spinner = (*env)->NewLocalRef(env, model->jobject);
-	if (spinner) {
-		(*env)->CallVoidMethod(env, spinner, _METHOD(_CLASS(spinner), "setNextSelectedPositionInt", "(I)V"), index);
-		(*env)->CallVoidMethod(env, spinner, _METHOD(_CLASS(spinner), "setSelectedPositionInt", "(I)V"), index);
-		if ((*env)->ExceptionCheck(env))
-			(*env)->ExceptionDescribe(env);
-		(*env)->DeleteLocalRef(env, spinner);
-	}
-	J__AdapterView__OnItemSelectedListener__onItemSelected(env, listener, model->jobject, NULL, index, (long)0);
-}
-
-JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setOnItemSelectedListener(JNIEnv *env, jobject this, jobject listener)
-{
-	GtkDropDown *dropdown = GTK_DROP_DOWN(_PTR(_GET_LONG_FIELD(this, "widget")));
-	g_signal_connect(dropdown, "notify::selected", G_CALLBACK(on_selected_changed), _REF(listener));
+	gtk_drop_down_set_selected(GTK_DROP_DOWN(_PTR(widget_ptr)), position < 0 ? GTK_INVALID_LIST_POSITION : position);
 }
 
 /* the view's background is drawn by its WrapperWidget (the View natives work on the GtkDropDown, whose parent is

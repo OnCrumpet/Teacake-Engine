@@ -878,8 +878,9 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	 * length of the response that is a download */
 	@Export
 	void internalDownloadStart(String url, String contentDisposition, String mimeType, long contentLength) {
+		// Chromium gives empty texts for what the server did not say
 		if (downloadListener != null)
-			downloadListener.onDownloadStart(internalToAppUrl(url), getSettings().getUserAgentString(), contentDisposition, mimeType, contentLength);
+			downloadListener.onDownloadStart(internalToAppUrl(url), getSettings().getUserAgentString(), contentDisposition != null ? contentDisposition : "", mimeType != null ? mimeType : "", contentLength);
 	}
 
 	@Export

@@ -65,13 +65,14 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1attribute(JNIEnv *e
 		case 1: // RelativeSizeSpan
 			attr = pango_attr_scale_new(value);
 			break;
+		/* Pango takes the alpha 0 for "not set" and draws the color opaque */
 		case 2: // ForegroundColorSpan
 			attr = pango_attr_foreground_new(color_channel(color, 16), color_channel(color, 8), color_channel(color, 0));
-			alpha = pango_attr_foreground_alpha_new(color_channel(color, 24));
+			alpha = pango_attr_foreground_alpha_new(MAX(1, color_channel(color, 24)));
 			break;
 		case 3: // BackgroundColorSpan
 			attr = pango_attr_background_new(color_channel(color, 16), color_channel(color, 8), color_channel(color, 0));
-			alpha = pango_attr_background_alpha_new(color_channel(color, 24));
+			alpha = pango_attr_background_alpha_new(MAX(1, color_channel(color, 24)));
 			break;
 		case 4: // StyleSpan BOLD
 			attr = pango_attr_weight_new(PANGO_WEIGHT_BOLD);

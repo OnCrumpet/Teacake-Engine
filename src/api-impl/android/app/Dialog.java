@@ -145,7 +145,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 	}
 
 	public void setContentView(int layoutResId) {
-		setContentView(LayoutInflater.from(context).inflate(layoutResId, null));
+		getWindow().setContentView(layoutResId);
 	}
 
 	public void setContentView(View view, ViewGroup.LayoutParams lp) {

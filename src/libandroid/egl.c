@@ -998,7 +998,11 @@ static gboolean queue_texture(gpointer data)
 		g_object_unref(atl_surface);
 		return G_SOURCE_REMOVE;
 	}
-	struct atl_surface_buffer *buffer = atl_surface->front_buffer;
+	struct atl_surface_buffer *buffer = g_atomic_pointer_exchange(&atl_surface->front_buffer, NULL);
+	if (!buffer) { // an earlier call already showed it (see bionic_eglSwapBuffers())
+		g_object_unref(atl_surface);
+		return G_SOURCE_REMOVE;
+	}
 	if (!buffer->texture_builder) {
 		GLuint texture_id;
 		GdkGLContext *gtk_gl_context = gdk_surface_create_gl_context(gtk_native_get_surface(gtk_widget_get_native(GTK_WIDGET(atl_surface->surface_view_widget))), NULL);
@@ -1048,7 +1052,11 @@ EGLBoolean bionic_eglSwapBuffers(EGLDisplay display, EGLSurface surface)
 	glFlush();
 	if (atl_surface->back_buffer) {
 		g_async_queue_timeout_pop(atl_surface->vsync, 50000); // 50ms
-		atl_surface->front_buffer = atl_surface->back_buffer;
+		/* A frame that the main thread did not get to show yet is replaced, and its buffer is free again. Each buffer
+		 * is shown once: one that came back twice would be drawn into, or made again, while GTK reads it */
+		struct atl_surface_buffer *skipped = g_atomic_pointer_exchange(&atl_surface->front_buffer, atl_surface->back_buffer);
+		if (skipped)
+			g_async_queue_push(atl_surface->unused_buffers, skipped);
 		atl_surface->back_buffer = NULL;
 		g_idle_add_full(G_PRIORITY_HIGH_IDLE + 20, queue_texture, g_object_ref(atl_surface), NULL);
 	}

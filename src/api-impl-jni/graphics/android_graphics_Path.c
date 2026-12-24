@@ -56,42 +56,38 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1line_1to(JNIEnv *env, 
 	gsk_path_builder_line_to(_PTR(builder_ptr), x, y);
 }
 
-/* translated to gsk_path_builder_svg_arc_to, maybe there are more performant ways to implement this? */
-void Java_android_graphics_Path_native_1arc_1to(JNIEnv *env, jclass this, jlong builder_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom,
-                                                jfloat start_angle_deg, jfloat sweep_angle_deg, jboolean force_move_to)
+/* like SkPath::arcTo() conics of at most 90 degrees; gsk_path_builder_svg_arc_to() has to find the center again
+ * from the end points, which never ends for some small arcs, and gives nothing when both are the same point */
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1arc_1to(JNIEnv *env, jclass this, jlong builder_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom,
+                                                                  jfloat start_angle_deg, jfloat sweep_angle_deg, jboolean force_move_to)
 {
 	GskPathBuilder *builder = _PTR(builder_ptr);
 
-	/* compute ellipse center and radii */
-	const graphene_point_t center = GRAPHENE_POINT_INIT((left + right) / 2.0,
-	                                                    (top + bottom) / 2.0);
-	const double rx = fabs(right - left) / 2.0;
-	const double ry = fabs(bottom - top) / 2.0;
+	if (!(right >= left && bottom >= top) || !isfinite(left + top + right + bottom) || !isfinite(start_angle_deg) || !isfinite(sweep_angle_deg))
+		return;
 
-	/* compute points on the ellipse from angles */
-	const double start_angle = DEG2RAD(start_angle_deg);
-	const double end_angle = DEG2RAD(start_angle_deg + sweep_angle_deg);
+	const double x = (left + right) / 2.0;
+	const double y = (top + bottom) / 2.0;
+	const double rx = (right - left) / 2.0;
+	const double ry = (bottom - top) / 2.0;
+	double angle = DEG2RAD(start_angle_deg);
+	const double sweep = DEG2RAD(fmod(sweep_angle_deg, 360.0));
 
-	graphene_point_t p1;
-	graphene_point_t p2;
-	graphene_point_init(&p1,
-	                    center.x + rx * cos(start_angle),
-	                    center.y + ry * sin(start_angle));
-	graphene_point_init(&p2,
-	                    center.x + rx * cos(end_angle),
-	                    center.y + ry * sin(end_angle));
-
-	/* handle force_move_to */
+	const graphene_point_t start = GRAPHENE_POINT_INIT(x + rx * cos(angle), y + ry * sin(angle));
 	if (force_move_to)
-		gsk_path_builder_move_to(builder, p1.x, p1.y);
-	else if (!graphene_point_equal(gsk_path_builder_get_current_point(builder), &p1))
-		gsk_path_builder_line_to(builder, p1.x, p1.y);
+		gsk_path_builder_move_to(builder, start.x, start.y);
+	else if (!graphene_point_near(gsk_path_builder_get_current_point(builder), &start, 1.0 / (1 << 12)))
+		gsk_path_builder_line_to(builder, start.x, start.y);
 
-	/* compute flags */
-	const gboolean large_arc_flag = (fabs(sweep_angle_deg) >= 180.0);
-	const gboolean sweep_flag = (sweep_angle_deg > 0.0);
-
-	gsk_path_builder_svg_arc_to(builder, rx, ry, 0.0, large_arc_flag, sweep_flag, p2.x, p2.y);
+	const int parts = ceil(fabs(sweep) / G_PI_2 - 1e-6);
+	const double half = parts ? sweep / parts / 2 : 0;
+	const double weight = cos(half);
+	for (int i = 0; i < parts; i++) {
+		const double end = angle + 2 * half;
+		gsk_path_builder_conic_to(builder, x + rx * cos(angle + half) / weight, y + ry * sin(angle + half) / weight,
+		                          x + rx * cos(end), y + ry * sin(end), weight);
+		angle = end;
+	}
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1cubic_1to(JNIEnv *env, jclass this, jlong builder_ptr, jfloat x1, jfloat y1, jfloat x2, jfloat y2, jfloat x3, jfloat y3)
@@ -183,6 +179,11 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1path(JNIEnv *env,
 		};
 		gsk_path_foreach(path, GSK_PATH_FOREACH_ALLOW_QUAD | GSK_PATH_FOREACH_ALLOW_CUBIC | GSK_PATH_FOREACH_ALLOW_CONIC, path_foreach_transform, &data);
 	}
+}
+
+JNIEXPORT jboolean JNICALL Java_android_graphics_Path_native_1is_1empty(JNIEnv *env, jclass this, jlong path_ptr)
+{
+	return gsk_path_is_empty(_PTR(path_ptr));
 }
 
 JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1transform(JNIEnv *env, jclass this, jlong path_ptr, jlong matrix_ptr)

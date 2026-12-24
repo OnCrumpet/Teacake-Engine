@@ -279,8 +279,6 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		super();
 	}
 
-	public View root_view;
-
 	public final Application getApplication() {
 		return (Application)getApplicationContext();
 	}
@@ -493,9 +491,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public void setContentView(int layoutResID) throws Exception {
 		Slog.i(TAG, "- setContentView - yay!");
 
-		root_view = getLayoutInflater().inflate(layoutResID, null, false);
-
-		window.setContentView(root_view);
+		window.setContentView(layoutResID);
 		initWindowDecorActionBar();
 		onContentChanged();
 	}

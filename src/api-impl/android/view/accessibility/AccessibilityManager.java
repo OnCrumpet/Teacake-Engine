@@ -121,6 +121,19 @@ public class AccessibilityManager {
 		}
 	}
 
+	/* the high contrast text setting does not exist here, so it is off and never changes */
+	public interface HighContrastTextStateChangeListener {
+		void onHighContrastTextStateChanged(boolean enabled);
+	}
+
+	public boolean isHighContrastTextEnabled() {
+		return false;
+	}
+
+	public void addHighContrastTextStateChangeListener(Executor executor, HighContrastTextStateChangeListener listener) {}
+
+	public void removeHighContrastTextStateChangeListener(HighContrastTextStateChangeListener listener) {}
+
 	public void interrupt() {
 		if (!isEnabled()) {
 			throw new IllegalStateException("Accessibility off. Did you forget to check that?");

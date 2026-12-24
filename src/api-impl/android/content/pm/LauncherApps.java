@@ -49,6 +49,12 @@ public class LauncherApps {
         return profiles;
     }
 
+    /* the only user is the full system user (UserManager.USER_TYPE_FULL_SYSTEM) */
+    @Nullable
+    public LauncherUserInfo getLauncherUserInfo(@NonNull UserHandle user) {
+        return isOwnUser(user) ? new LauncherUserInfo.Builder("android.os.usertype.full.SYSTEM", user.getIdentifier()).build() : null;
+    }
+
     /* AOSP getActivityList(): the launcher activities (ACTION_MAIN, CATEGORY_LAUNCHER) of the package, or of all
      * packages for null */
     public List<LauncherActivityInfo> getActivityList(String packageName, UserHandle user) {
@@ -142,6 +148,112 @@ public class LauncherApps {
 
     public boolean hasShortcutHostPermission() {
         return false;
+    }
+
+    /* AOSP: only the launcher that the user chose may see and start shortcuts, others get a SecurityException. An app
+     * here is never that launcher (hasShortcutHostPermission()), and there are none to show */
+    @Nullable
+    public List<ShortcutInfo> getShortcuts(@NonNull ShortcutQuery query, @NonNull UserHandle user) {
+        return Collections.emptyList();
+    }
+
+    public void pinShortcuts(@NonNull String packageName, @NonNull List<String> shortcutIds, @NonNull UserHandle user) {}
+
+    public void startShortcut(@NonNull String packageName, @NonNull String shortcutId, @Nullable Rect sourceBounds, @Nullable Bundle startActivityOptions, @NonNull UserHandle user) {
+        throw new android.content.ActivityNotFoundException("Shortcut could not be started");
+    }
+
+    public void startShortcut(@NonNull ShortcutInfo shortcut, @Nullable Rect sourceBounds, @Nullable Bundle startActivityOptions) {
+        startShortcut(shortcut.getPackage(), shortcut.getId(), sourceBounds, startActivityOptions, shortcut.getUserHandle());
+    }
+
+    @Nullable
+    public android.graphics.drawable.Drawable getShortcutIconDrawable(@NonNull ShortcutInfo shortcut, int density) {
+        return null;
+    }
+
+    @Nullable
+    public android.graphics.drawable.Drawable getShortcutBadgedIconDrawable(@NonNull ShortcutInfo shortcut, int density) {
+        return null;
+    }
+
+    /* AOSP: the request that a launcher is asked to confirm, null in any other intent */
+    @Nullable
+    public PinItemRequest getPinItemRequest(Intent intent) {
+        return null;
+    }
+
+    public static class ShortcutQuery {
+        public static final int FLAG_MATCH_DYNAMIC = 1 << 0;
+        public static final int FLAG_MATCH_PINNED = 1 << 1;
+        public static final int FLAG_KEY_FIELDS_ONLY = 1 << 2;
+        public static final int FLAG_MATCH_MANIFEST = 1 << 3;
+        public static final int FLAG_MATCH_CACHED = 1 << 4;
+        public static final int FLAG_MATCH_PINNED_BY_ANY_LAUNCHER = 1 << 10;
+        public static final int FLAG_GET_PERSONS_DATA = 1 << 11;
+
+        public ShortcutQuery setChangedSince(long changedSince) {
+            return this;
+        }
+
+        public ShortcutQuery setPackage(@Nullable String packageName) {
+            return this;
+        }
+
+        public ShortcutQuery setShortcutIds(@Nullable List<String> shortcutIds) {
+            return this;
+        }
+
+        public ShortcutQuery setLocusIds(@Nullable List<android.content.LocusId> locusIds) {
+            return this;
+        }
+
+        public ShortcutQuery setActivity(@Nullable ComponentName activity) {
+            return this;
+        }
+
+        public ShortcutQuery setQueryFlags(int queryFlags) {
+            return this;
+        }
+    }
+
+    /* ATL makes none, see getPinItemRequest() */
+    public static final class PinItemRequest {
+        public static final int REQUEST_TYPE_SHORTCUT = 1;
+        public static final int REQUEST_TYPE_APPWIDGET = 2;
+
+        private PinItemRequest() {}
+
+        public int getRequestType() {
+            return REQUEST_TYPE_SHORTCUT;
+        }
+
+        @Nullable
+        public ShortcutInfo getShortcutInfo() {
+            return null;
+        }
+
+        @Nullable
+        public android.appwidget.AppWidgetProviderInfo getAppWidgetProviderInfo(Context context) {
+            return null;
+        }
+
+        @Nullable
+        public Bundle getExtras() {
+            return null;
+        }
+
+        public boolean isValid() {
+            return false;
+        }
+
+        public boolean accept(@Nullable Bundle options) {
+            return false;
+        }
+
+        public boolean accept() {
+            return false;
+        }
     }
 
     @NonNull
