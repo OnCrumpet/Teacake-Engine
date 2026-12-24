@@ -341,7 +341,31 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw(JNIEnv *env, jobjec
 	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	struct AndroidPaint *android_paint = _PTR(paint_ptr);
 
-	android_paint_append_layout(snapshot, pango_layout, android_paint);
+	if (android_paint->alignment == PANGO_ALIGN_LEFT) {
+		android_paint_append_layout(snapshot, pango_layout, android_paint);
+		return;
+	}
+
+	/* AOSP Layout.drawText() hands each line to Canvas.drawText(), where the paint's own alignment
+	 * (Paint.setTextAlign()) moves it by half or all of its width */
+	PangoLayoutIter *pango_iter = pango_layout_get_iter(pango_layout);
+	bool first = true, last;
+	do {
+		PangoRectangle line;
+		pango_layout_iter_get_line_extents(pango_iter, NULL, &line);
+		last = pango_layout_iter_at_last_line(pango_iter);
+		float top = first ? -1e5f : (float)line.y / PANGO_SCALE;
+		float bottom = last ? 1e5f : (float)(line.y + line.height) / PANGO_SCALE;
+		float width = (float)line.width / PANGO_SCALE;
+		gtk_snapshot_save(snapshot);
+		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(-1e5f, top, 2e5f, bottom - top));
+		gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(android_paint->alignment == PANGO_ALIGN_CENTER ? -width / 2 : -width, 0));
+		android_paint_append_layout(snapshot, pango_layout, android_paint);
+		gtk_snapshot_pop(snapshot);
+		gtk_snapshot_restore(snapshot);
+		first = false;
+	} while (!last && pango_layout_iter_next_line(pango_iter));
+	pango_layout_iter_free(pango_iter);
 }
 
 JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNIEnv *env, jobject object, jlong layout, jobject canvas, jobject paint)
