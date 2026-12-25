@@ -947,6 +947,16 @@ public class Canvas {
 		throw new IllegalArgumentException("Software rendering doesn't support drawRenderNode");
 	}
 
+	/** @hide what GTK draws of a view, into the bitmap (GtkDrawing) */
+	public void atl_drawRenderNode(RenderNode node) {
+		if (bitmap == null)
+			return;
+		synchronized (bitmap) {
+			bind();
+			gsk_canvas.drawRenderNode(node);
+		}
+	}
+
 	public void disableZ() {}
 
 	public void drawColor(long color) {

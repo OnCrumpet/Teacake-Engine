@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <string.h>
 
 #include "../defines.h"
 #include "../generated_headers/android_media_ImageReader.h"
@@ -6,6 +7,7 @@
 
 /* the AHardwareBuffers of ImageReader images of a hardware producer (ImageReader.queueHardwareBuffer()) */
 
+int AHardwareBuffer_allocate(const AHardwareBuffer_Desc *desc, struct AHardwareBuffer **outBuffer);
 int AHardwareBuffer_lockPlanes(struct AHardwareBuffer *buffer, uint64_t usage, int32_t fence, const ARect *rect, AHardwareBuffer_Planes *outPlanes);
 int AHardwareBuffer_unlock(struct AHardwareBuffer *buffer, int32_t *fence);
 void AHardwareBuffer_release(struct AHardwareBuffer *buffer);
@@ -54,4 +56,29 @@ JNIEXPORT jint JNICALL Java_android_media_ImageReader_nativeLockPlanes(JNIEnv *e
 JNIEXPORT void JNICALL Java_android_media_ImageReader_nativeUnlock(JNIEnv *env, jclass class, jlong buffer)
 {
 	AHardwareBuffer_unlock(_PTR(buffer), NULL);
+}
+
+/* a new AHardwareBuffer with the pixels of Surface.lockCanvas(), 0 if there is no memory. Without a render node GBM has
+ * none for the GPU: then the buffer is one of the CPU, which eglCreateImage() copies into a texture (egl.c) */
+JNIEXPORT jlong JNICALL Java_android_media_ImageReader_nativeCreateBuffer(JNIEnv *env, jclass class, jobject pixels, jint row_stride, jint width, jint height, jint format, jlong usage)
+{
+	const uint64_t cpu = 3 | 3 << 4; /* AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, _WRITE_OFTEN */
+	AHardwareBuffer_Desc desc = {.width = width, .height = height, .layers = 1, .format = format, .usage = usage | cpu};
+	struct AHardwareBuffer *buffer;
+	if (AHardwareBuffer_allocate(&desc, &buffer)) {
+		desc.usage = cpu;
+		if (AHardwareBuffer_allocate(&desc, &buffer))
+			return 0;
+		buffer->desc.usage = usage | cpu;
+	}
+	AHardwareBuffer_Planes planes;
+	if (AHardwareBuffer_lockPlanes(buffer, 3 << 4, -1, NULL, &planes)) {
+		AHardwareBuffer_release(buffer);
+		return 0;
+	}
+	const char *from = (*env)->GetDirectBufferAddress(env, pixels);
+	for (int y = 0; y < height; y++)
+		memcpy((char *)planes.planes[0].data + (size_t)y * planes.planes[0].rowStride, from + (size_t)y * row_stride, (size_t)width * 4);
+	AHardwareBuffer_unlock(buffer, NULL);
+	return _INTPTR(buffer);
 }

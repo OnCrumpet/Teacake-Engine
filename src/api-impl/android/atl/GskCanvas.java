@@ -657,6 +657,11 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	@Override
+	public void atl_drawRenderNode(android.graphics.RenderNode node) {
+		drawRenderNodeOfView(node);
+	}
+
+	@Override
 	public void drawRenderNode(android.graphics.RenderNode node) {
 		drawRenderNodeOfView(node);
 	}

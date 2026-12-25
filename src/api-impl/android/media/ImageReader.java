@@ -3,6 +3,7 @@ package android.media;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.ImageFormat;
+import android.graphics.PixelFormat;
 import android.hardware.DataSpace;
 import android.hardware.HardwareBuffer;
 import android.os.Handler;
@@ -284,6 +285,25 @@ public class ImageReader implements AutoCloseable {
 		return true;
 	}
 
+	/** @hide whether Surface.lockCanvas() can draw for this reader: RGBA, or PRIVATE, where the producer chooses */
+	public boolean atl_takesBitmap() {
+		return mFormat == PixelFormat.RGBA_8888 || mFormat == PixelFormat.RGBX_8888 || mFormat == ImageFormat.PRIVATE;
+	}
+
+	/** @hide queue what Surface.lockCanvas() drew: in a hardware buffer for the GPU or if the reader has no planes */
+	public void queuePixels(long timestampNs, java.nio.ByteBuffer pixels, int rowStride) {
+		if (mFormat != ImageFormat.PRIVATE && (mUsage & HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE) == 0) {
+			queueImage(timestampNs, new java.nio.ByteBuffer[] {pixels}, new int[] {rowStride}, new int[] {4});
+			return;
+		}
+		int format = mFormat == PixelFormat.RGBX_8888 ? HardwareBuffer.RGBX_8888 : HardwareBuffer.RGBA_8888;
+		long buffer = nativeCreateBuffer(pixels, rowStride, mWidth, mHeight, format, mUsage);
+		if (buffer != 0)
+			queueHardwareBuffer(timestampNs, buffer, mWidth, mHeight);
+	}
+
+	private static native long nativeCreateBuffer(java.nio.ByteBuffer pixels, int rowStride, int width, int height, int format, long usage);
+
 	/** @hide the producer side for a hardware buffer (an AHardwareBuffer, of which the reader takes over one
 	 * reference) of a producer such as MediaCodec, its size being the buffer's (AOSP: the consumer's default size
 	 * only applies to a producer that sets none); false, and the buffer released, while the reader is full or
@@ -468,6 +488,13 @@ public class ImageReader implements AutoCloseable {
 			if (mPlanes == null)
 				mPlanes = createPlanes();
 			return mPlanes.clone();
+		}
+
+		/* AOSP: the buffer that the image is in; null for an image of a producer without one (the camera) */
+		@Override
+		public HardwareBuffer getHardwareBuffer() {
+			throwISEIfImageIsInvalid();
+			return mBuffer == 0 ? null : HardwareBuffer.atl_of(mBuffer);
 		}
 
 		/* AImage_getHardwareBuffer() */

@@ -28,6 +28,8 @@
 
 void AHardwareBuffer_acquire(struct AHardwareBuffer *buffer);
 void AHardwareBuffer_release(struct AHardwareBuffer *buffer);
+int AHardwareBuffer_lock(struct AHardwareBuffer *buffer, uint64_t usage, int32_t fence, const ARect *rect, void **outVirtualAddress);
+int AHardwareBuffer_unlock(struct AHardwareBuffer *buffer, int32_t *fence);
 int AHardwareBuffer_allocate(const AHardwareBuffer_Desc *desc, struct AHardwareBuffer **out);
 
 /* The tables below are used by every app thread with a GL context (EGL: any thread), so they go under one lock. */
@@ -576,6 +578,44 @@ G_DEFINE_TYPE(ATLSurface, atl_surface, G_TYPE_OBJECT)
 #ifndef EGL_NATIVE_BUFFER_ANDROID
 #define EGL_NATIVE_BUFFER_ANDROID 0x3140
 #endif
+
+/* the image of a buffer in the CPU's memory (no render node): a copy of its pixels in a texture of the current context */
+static EGLImage image_of_pixels(EGLDisplay dpy, struct AHardwareBuffer *ahb)
+{
+	EGLContext context = eglGetCurrentContext();
+	void *pixels;
+	if (context == EGL_NO_CONTEXT || (ahb->desc.format != 1 && ahb->desc.format != 2) /* RGBA, RGBX */ ||
+	    AHardwareBuffer_lock(ahb, 3 /* AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN */, -1, NULL, &pixels))
+		return EGL_NO_IMAGE;
+	GLuint texture;
+	GLint bound, row_length, alignment, skip_pixels, skip_rows, unpack_buffer;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+	glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length);
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+	glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels);
+	glGetIntegerv(GL_UNPACK_SKIP_ROWS, &skip_rows);
+	glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack_buffer);
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, ahb->strides[0] / 4);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+	glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+	glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ahb->desc.width, ahb->desc.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
+	glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels);
+	glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows);
+	glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpack_buffer);
+	glBindTexture(GL_TEXTURE_2D, bound);
+	AHardwareBuffer_unlock(ahb, NULL);
+	EGLImage image = eglCreateImage(dpy, context, EGL_GL_TEXTURE_2D, (EGLClientBuffer)(uintptr_t)texture, NULL);
+	glDeleteTextures(1, &texture); /* the image keeps the pixels */
+	return image;
+}
+
 EGLImage bionic_eglCreateImage(EGLDisplay dpy, EGLContext ctx, EGLenum target, EGLClientBuffer buffer, const EGLAttrib *attrib_list)
 {
 	EGLAttrib attribs[64];
@@ -583,8 +623,10 @@ EGLImage bionic_eglCreateImage(EGLDisplay dpy, EGLContext ctx, EGLenum target, E
 	bool native = target == EGL_NATIVE_BUFFER_ANDROID;
 	if (native) {
 		struct AHardwareBuffer *ahb = ahb_from_client_buffer(buffer);
-		if (!ahb || !ahb->dmabuf)
+		if (!ahb)
 			return EGL_NO_IMAGE;
+		if (!ahb->dmabuf)
+			return image_of_pixels(dpy, ahb);
 		static const EGLAttrib plane_attribs[3][5] = {
 			{EGL_DMA_BUF_PLANE0_FD_EXT, EGL_DMA_BUF_PLANE0_OFFSET_EXT, EGL_DMA_BUF_PLANE0_PITCH_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT},
 			{EGL_DMA_BUF_PLANE1_FD_EXT, EGL_DMA_BUF_PLANE1_OFFSET_EXT, EGL_DMA_BUF_PLANE1_PITCH_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_LO_EXT, EGL_DMA_BUF_PLANE1_MODIFIER_HI_EXT},

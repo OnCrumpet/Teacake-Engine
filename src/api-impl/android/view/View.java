@@ -13,6 +13,7 @@ import android.animation.ValueAnimator;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.atl.GskCanvas;
+import android.atl.GtkDrawing;
 import android.atl.InputTrace;
 import android.atl.annotation.Export;
 import android.content.Context;
@@ -1673,20 +1674,20 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	@Export
 	public void onDraw(Canvas canvas) {
-		if (canvas instanceof GskCanvas)
-			native_drawContent(widget, ((GskCanvas)canvas).snapshot);
+		if (widget != 0)
+			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawContent(widget, snapshot));
 	}
 
 	@Export
 	protected void dispatchDraw(Canvas canvas) {
-		if (canvas instanceof GskCanvas)
-			native_drawChildren(widget, ((GskCanvas)canvas).snapshot);
+		if (widget != 0)
+			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawChildren(widget, snapshot));
 	}
 
 	@Export
 	public void draw(Canvas canvas) {
-		if (canvas instanceof GskCanvas)
-			native_drawBackground(widget, ((GskCanvas)canvas).snapshot);
+		if (widget != 0)
+			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawBackground(widget, snapshot));
 		onDraw(canvas);
 		// HACK: catch non critical exceptions happening in some composeUI apps
 		try {

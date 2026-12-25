@@ -1210,8 +1210,8 @@ XrResult bionic_xrGetInstanceProcAddr(XrInstance instance, const char *name, PFN
 	return xr_lazy_call("xrGetInstanceProcAddr", instance, name, func);
 }
 
-/* VK_ANDROID_external_memory_android_hardware_buffer: ATL has no AHardwareBuffer (AHardwareBuffer_allocate()
- * fails, unsupported_ndk.c), so a buffer given here can only be invalid */
+/* VK_ANDROID_external_memory_android_hardware_buffer is not offered (vulkan_swapchain.c), but AOSP's libvulkan
+ * exports its functions */
 VkResult bionic_vkGetAndroidHardwareBufferPropertiesANDROID(VkDevice device, const struct AHardwareBuffer *buffer,
                                                             VkAndroidHardwareBufferPropertiesANDROID *pProperties)
 {

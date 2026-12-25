@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Slog;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class JobScheduler {
 	// constants of API 36 that native code and reflection look up by name
@@ -34,8 +35,8 @@ public class JobScheduler {
 
 	private static final String TAG = "JobScheduler";
 
-	/* pending jobs per namespace, the default namespace is null like in AOSP */
-	private static Map<String, Map<Integer, JobInfo>> namespaces = new HashMap<>();
+	/* pending jobs per namespace, the default namespace is null like in AOSP; apps ask from any thread */
+	private static Map<String, Map<Integer, JobInfo>> namespaces = Collections.synchronizedMap(new HashMap<>());
 	private static IdentityHashMap<Class<? extends JobService>, JobService> runningServices = new IdentityHashMap<>();
 
 	private final Context context;
@@ -57,10 +58,10 @@ public class JobScheduler {
 		this.pendingJobs = pendingJobs(namespace);
 	}
 
-	static Map<Integer, JobInfo> pendingJobs(String namespace) {
+	static synchronized Map<Integer, JobInfo> pendingJobs(String namespace) {
 		Map<Integer, JobInfo> jobs = namespaces.get(namespace);
 		if (jobs == null) {
-			jobs = new HashMap<>();
+			jobs = new ConcurrentHashMap<>();
 			namespaces.put(namespace, jobs);
 		}
 		return jobs;
@@ -103,7 +104,7 @@ public class JobScheduler {
 	};
 
 	/* the services that run jobs through a JobServiceEngine (AOSP binds them; here they live on like a JobService) */
-	private static Map<String, JobServiceEngine> engines = new HashMap<>();
+	private static Map<String, JobServiceEngine> engines = new ConcurrentHashMap<>();
 
 	/* AOSP JobScheduler.enqueue(): the work goes to the job with this id that is running, else the job is started with
 	 * it; the service takes it with JobParameters.dequeueWork() */

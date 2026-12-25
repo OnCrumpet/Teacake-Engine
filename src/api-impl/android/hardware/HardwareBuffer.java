@@ -4,10 +4,8 @@ import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 
-/* AOSP core/java/android/hardware/HardwareBuffer.java (android-16), Java side only. ATL has no gralloc /
- * AHardwareBuffer allocator, so nCreateHardwareBuffer() and nReadHardwareBufferFromParcel() always yield 0
- * and nIsSupported() false: create() and createFromParcel() take AOSP's failure paths, and no live buffer
- * exists (mNativeObject stays 0, every instance reads as closed). */
+/* AOSP core/java/android/hardware/HardwareBuffer.java (android-16): the Java side of an AHardwareBuffer
+ * (libandroid/hardware_buffer.c). A buffer cannot travel in a Parcel: ATL's binder has no gralloc handles. */
 public final class HardwareBuffer implements Parcelable, AutoCloseable {
 	public static final int RGBA_8888 = 1;
 	public static final int RGBX_8888 = 2;
@@ -55,9 +53,17 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 	/** @hide AOSP: @Retention(SOURCE) @LongDef(flag = true, value = {USAGE_*}) */
 	public @interface Usage {};
 
-	private long mNativeObject;
+	private long mNativeObject; /* one reference to an AHardwareBuffer; also read by AHardwareBuffer_fromHardwareBuffer() */
 
-	private HardwareBuffer() {
+	/** @hide takes over a reference to the AHardwareBuffer */
+	public HardwareBuffer(long nativeObject) {
+		mNativeObject = nativeObject;
+	}
+
+	/** @hide the HardwareBuffer of an AHardwareBuffer that belongs to somebody else */
+	public static HardwareBuffer atl_of(long nativeObject) {
+		nativeAcquire(nativeObject);
+		return new HardwareBuffer(nativeObject);
 	}
 
 	private static void checkArguments(int width, int height, int format, int layers) {
@@ -77,6 +83,9 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 
 	public static HardwareBuffer create(int width, int height, int format, int layers, long usage) {
 		checkArguments(width, height, format, layers);
+		long buffer = nativeCreate(width, height, format, layers, usage);
+		if (buffer != 0)
+			return new HardwareBuffer(buffer);
 		throw new IllegalArgumentException("Unable to create a HardwareBuffer, either the " +
 				"dimensions passed were too large, too many image layers were requested, " +
 				"or an invalid set of usage flags or invalid format was passed");
@@ -84,38 +93,45 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 
 	public static boolean isSupported(int width, int height, int format, int layers, long usage) {
 		checkArguments(width, height, format, layers);
-		return false;
+		return nativeIsSupported(width, height, format, layers, usage);
 	}
 
 	public int getWidth() {
-		checkClosed("width");
-		return 0;
+		return (int)describe("width", 0);
 	}
 
 	public int getHeight() {
-		checkClosed("height");
-		return 0;
+		return (int)describe("height", 1);
 	}
 
 	public int getFormat() {
-		checkClosed("format");
-		return 0;
+		return (int)describe("format", 2);
 	}
 
 	public int getLayers() {
-		checkClosed("layer count");
-		return 0;
+		return (int)describe("layer count", 3);
 	}
 
 	public long getUsage() {
-		checkClosed("usage");
-		return 0;
+		return describe("usage", 4);
 	}
 
 	public long getId() {
-		checkClosed("id");
-		return 0;
+		return describe("id", 5);
 	}
+
+	private synchronized long describe(String name, int index) {
+		checkClosed(name);
+		long[] description = new long[6];
+		nativeDescribe(mNativeObject, description);
+		return description[index];
+	}
+
+	private static native long nativeCreate(int width, int height, int format, int layers, long usage);
+	private static native boolean nativeIsSupported(int width, int height, int format, int layers, long usage);
+	private static native void nativeDescribe(long buffer, long[] description);
+	private static native void nativeAcquire(long buffer);
+	private static native void nativeRelease(long buffer);
 
 	private void checkClosed(String name) {
 		if (isClosed()) {
@@ -125,8 +141,19 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 	}
 
 	@Override
-	public void close() {
+	public synchronized void close() {
+		if (mNativeObject != 0)
+			nativeRelease(mNativeObject);
 		mNativeObject = 0;
+	}
+
+	@Override
+	protected void finalize() throws Throwable {
+		try {
+			close();
+		} finally {
+			super.finalize();
+		}
 	}
 
 	public boolean isClosed() {

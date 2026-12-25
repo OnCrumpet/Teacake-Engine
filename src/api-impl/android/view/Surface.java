@@ -199,11 +199,10 @@ public class Surface implements android.os.Parcelable {
 	volatile int atl_height;
 
 	/* the Surface of an ImageReader: a buffer of the reader's size, which unlockCanvasAndPost() queues as an image;
-	 * only the 4-byte RGBA formats can be drawn into here */
+	 * only the 4-byte RGBA formats and PRIVATE, which becomes one, can be drawn into here */
 	private void lockReaderBuffer() {
-		int format = atl_imageReader.getImageFormat();
-		if (format != android.graphics.PixelFormat.RGBA_8888 && format != android.graphics.PixelFormat.RGBX_8888)
-			throw new UnsupportedOperationException("drawing into an ImageReader of format " + format + " is not implemented");
+		if (!atl_imageReader.atl_takesBitmap())
+			throw new UnsupportedOperationException("drawing into an ImageReader of format " + atl_imageReader.getImageFormat() + " is not implemented");
 		lockedBitmap = android.graphics.Bitmap.createBitmap(atl_imageReader.getWidth(), atl_imageReader.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
 	}
 
@@ -226,11 +225,11 @@ public class Surface implements android.os.Parcelable {
 		if (widget == 0 && lockedBitmap != null) {
 			if (!isValid())
 				throw new IllegalStateException("Surface has no native object.");
-			if (atl_imageReader != null) { // one plane of RGBA bytes, as a reader of these formats has
+			if (atl_imageReader != null) { // RGBA bytes
 				java.nio.ByteBuffer pixels = java.nio.ByteBuffer.allocateDirect(lockedBitmap.getByteCount());
 				lockedBitmap.copyPixelsToBuffer(pixels);
 				pixels.rewind();
-				atl_imageReader.queueImage(System.nanoTime(), new java.nio.ByteBuffer[] {pixels}, new int[] {lockedBitmap.getRowBytes()}, new int[] {4});
+				atl_imageReader.queuePixels(System.nanoTime(), pixels, lockedBitmap.getRowBytes());
 				lockedBitmap.recycle();
 			} else {
 				surfaceTexture.queueBitmap(lockedBitmap, System.nanoTime());

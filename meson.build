@@ -292,6 +292,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/location/com_android_server_location_provider_DesktopLocationProvider.c',
                                                                   	'src/api-impl-jni/bluetooth/com_android_bluetooth_bluez_BluezBus.c',
                                                                   	'src/api-impl-jni/telephony/com_android_internal_telephony_ModemManagerPhone.c',
+                                                                  	'src/api-impl-jni/hardware/android_hardware_HardwareBuffer.c',
                                                                   	'src/api-impl-jni/hardware/android_hardware_camera2_impl_ExternalCameraDevice.c',
                                                                   	'src/api-impl-jni/media/android_media_ImageReader.c',
                                                                   	'src/api-impl-jni/media/android_media_MediaCodec.c',

@@ -41,9 +41,6 @@ int AHardwareBuffer_readFromParcel(const void *parcel, void **outBuffer)
 	return STATUS_INVALID_OPERATION;
 }
 int AHardwareBuffer_writeToParcel(const void *buffer, void *parcel) { return STATUS_BAD_VALUE; }
-/* hardware_buffer_jni.cpp: an android.hardware.HardwareBuffer in ATL never holds a native buffer */
-void *AHardwareBuffer_fromHardwareBuffer(JNIEnv *env, jobject hardwareBufferObj) { return NULL; }
-jobject AHardwareBuffer_toHardwareBuffer(JNIEnv *env, void *hardwareBuffer) { return NULL; }
 
 /* display_luts.cpp: ADisplayLuts(Entry) are plain data, refcounted like the AOSP RefBase objects */
 #define ADISPLAYLUTS_ONE_DIMENSION 1

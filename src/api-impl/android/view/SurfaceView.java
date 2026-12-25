@@ -364,12 +364,12 @@ public class SurfaceView extends View {
 	public void draw(android.graphics.Canvas canvas) {
 		/* a render thread that draws the view into the surface's own canvas (a common mistake that works on Android)
 		 * gets only what the view draws */
-		boolean surface = canvas instanceof android.atl.GskCanvas && android.os.Looper.getMainLooper().isCurrentThread();
+		boolean surface = canvas instanceof android.atl.GskCanvas && widget != 0 && android.os.Looper.getMainLooper().isCurrentThread();
 		if (surface && !isAboveParent())
-			native_drawContent(widget, ((android.atl.GskCanvas)canvas).snapshot);
+			android.atl.GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawContent(widget, snapshot));
 		super.draw(canvas);
 		if (surface && isAboveParent())
-			native_drawContent(widget, ((android.atl.GskCanvas)canvas).snapshot);
+			android.atl.GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawContent(widget, snapshot));
 	}
 
 	/* AOSP: View.onDraw() draws nothing; the surface is drawn in draw() */

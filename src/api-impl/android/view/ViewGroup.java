@@ -8,7 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.Animation;
 import android.view.animation.LayoutAnimationController;
 import android.annotation.UnsupportedAppUsage;
-import android.atl.GskCanvas;
+import android.atl.GtkDrawing;
 import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.TypedArray;
@@ -1810,8 +1810,8 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	}
 
 	public boolean drawChild(Canvas canvas, View child, long drawingTime) {
-		if (canvas instanceof GskCanvas && child.widget != 0) // a child built on another thread gets its widget when added
-			native_drawChild(widget, child.widget, ((GskCanvas)canvas).snapshot);
+		if (widget != 0 && child.widget != 0) // a child built on another thread gets its widget when added
+			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawChild(widget, child.widget, snapshot));
 		return false;
 	}
 

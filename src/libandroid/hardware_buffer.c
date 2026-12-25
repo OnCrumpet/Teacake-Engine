@@ -739,3 +739,24 @@ const struct native_handle *AHardwareBuffer_getNativeHandle(const struct AHardwa
 {
 	return buffer ? buffer->native_handle : NULL;
 }
+
+/* hardware_buffer_jni.cpp: the buffer of an android.hardware.HardwareBuffer, which keeps its reference */
+struct AHardwareBuffer *AHardwareBuffer_fromHardwareBuffer(JNIEnv *env, jobject hardware_buffer)
+{
+	jclass class = (*env)->GetObjectClass(env, hardware_buffer);
+	jfieldID field = (*env)->GetFieldID(env, class, "mNativeObject", "J");
+	(*env)->DeleteLocalRef(env, class);
+	return field ? (struct AHardwareBuffer *)(intptr_t)(*env)->GetLongField(env, hardware_buffer, field) : NULL;
+}
+
+jobject AHardwareBuffer_toHardwareBuffer(JNIEnv *env, struct AHardwareBuffer *buffer)
+{
+	jclass class = (*env)->FindClass(env, "android/hardware/HardwareBuffer");
+	jmethodID constructor = class ? (*env)->GetMethodID(env, class, "<init>", "(J)V") : NULL;
+	if (!constructor || !buffer)
+		return NULL;
+	AHardwareBuffer_acquire(buffer);
+	jobject hardware_buffer = (*env)->NewObject(env, class, constructor, (jlong)(intptr_t)buffer);
+	(*env)->DeleteLocalRef(env, class);
+	return hardware_buffer;
+}

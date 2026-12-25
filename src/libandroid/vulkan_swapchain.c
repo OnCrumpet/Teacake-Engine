@@ -246,6 +246,36 @@ static const char *const sync_extensions[] = {
 	"VK_KHR_external_semaphore", "VK_KHR_external_semaphore_fd", "VK_KHR_external_fence", "VK_KHR_external_fence_fd",
 };
 
+/* Mesa's lavapipe announces VK_ANDROID_external_memory_android_hardware_buffer on every system, without the functions
+ * that belong to it. An app that finds it calls them (Flutter for each web view, video or camera picture), and one
+ * that does not uses OpenGL ES, where ATL's hardware buffers work (egl.c). */
+static VkResult atl_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice pdev, const char *layer, uint32_t *count, VkExtensionProperties *properties)
+{
+	uint32_t all_count = 0;
+	VkResult ret = vkEnumerateDeviceExtensionProperties(pdev, layer, &all_count, NULL);
+	if (ret != VK_SUCCESS)
+		return ret;
+	VkExtensionProperties *all = g_new(VkExtensionProperties, all_count);
+	ret = vkEnumerateDeviceExtensionProperties(pdev, layer, &all_count, all);
+	if (ret != VK_SUCCESS) {
+		g_free(all);
+		return ret;
+	}
+	uint32_t kept = 0;
+	for (uint32_t i = 0; i < all_count; i++) {
+		if (!strcmp(all[i].extensionName, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME))
+			continue;
+		if (properties && kept < *count)
+			properties[kept] = all[i];
+		kept++;
+	}
+	g_free(all);
+	if (properties && kept > *count)
+		return VK_INCOMPLETE;
+	*count = kept;
+	return VK_SUCCESS;
+}
+
 static VkResult atl_vkCreateDevice(VkPhysicalDevice pdev, const VkDeviceCreateInfo *create_info, const VkAllocationCallbacks *allocator, VkDevice *device)
 {
 	uint32_t available_count = 0;
@@ -670,6 +700,7 @@ PFN_vkVoidFunction atl_vk_remote_proc(VkInstance instance, const char *name)
 	if (!instance || !vkGetInstanceProcAddr(instance, name))
 		return NULL;
 	PROC(vkCreateDevice)
+	PROC(vkEnumerateDeviceExtensionProperties)
 	PROC(vkGetPhysicalDeviceSurfaceSupportKHR)
 	PROC(vkGetPhysicalDeviceSurfaceCapabilities2KHR)
 	PROC(vkGetPhysicalDeviceSurfaceFormatsKHR)
@@ -684,6 +715,7 @@ PFN_vkVoidFunction atl_vk_remote_proc(VkInstance instance, const char *name)
 #define EXPORT(ret, fn, params, args) \
 	ret bionic_##fn params { return atl_##fn args; }
 EXPORT(VkResult, vkCreateDevice, (VkPhysicalDevice p, const VkDeviceCreateInfo *c, const VkAllocationCallbacks *a, VkDevice *d), (p, c, a, d))
+EXPORT(VkResult, vkEnumerateDeviceExtensionProperties, (VkPhysicalDevice p, const char *l, uint32_t *n, VkExtensionProperties *e), (p, l, n, e))
 EXPORT(void, vkDestroyDevice, (VkDevice d, const VkAllocationCallbacks *a), (d, a))
 EXPORT(PFN_vkVoidFunction, vkGetDeviceProcAddr, (VkDevice d, const char *n), (d, n))
 EXPORT(VkResult, vkGetPhysicalDeviceSurfaceSupportKHR, (VkPhysicalDevice p, uint32_t q, VkSurfaceKHR s, VkBool32 *r), (p, q, s, r))
