@@ -374,6 +374,7 @@ public class Layout {
 	 * paragraph, then the line spacing below every line but the last */
 	private void buildLines() {
 		Spanned sp = replacementText;
+		float[] pad = includePad ? fontPadding() : null;
 		int n = 0;
 		for (Para p : paras) {
 			p.firstLine = n;
@@ -403,9 +404,11 @@ public class Layout {
 				native_get_line_metrics(p.layout, l, metrics);
 				int above = metrics[0];
 				int below = metrics[1];
+				fm.ascent = above;
+				fm.descent = below;
+				fm.top = pad != null ? above - (int)Math.ceil(-above * pad[0]) : above;
+				fm.bottom = pad != null ? below + (int)Math.ceil(below * pad[1]) : below;
 				if (chooseHt.length > 0) {
-					fm.ascent = fm.top = above;
-					fm.descent = fm.bottom = below;
 					int start = lineStart(p, l), end = lineEnd(p, l);
 					for (int i = 0; i < chooseHt.length; i++) {
 						if (chooseHt[i] instanceof LineHeightSpan.WithDensity)
@@ -415,6 +418,14 @@ public class Layout {
 					}
 					above = fm.ascent;
 					below = fm.descent;
+				}
+				if (pad != null && line == 0) {
+					topPadding = fm.top - above;
+					above = fm.top;
+				}
+				if (pad != null && line == Math.min(n, maxLines) - 1) {
+					bottomPadding = fm.bottom - below;
+					below = fm.bottom;
 				}
 				int extra = 0;
 				if (needMultiply && line != n - 1) {
@@ -430,6 +441,35 @@ public class Layout {
 			}
 		}
 		lineTops[n] = v;
+	}
+
+	/* --- the font padding (setIncludePad()) ---
+	 * StaticLayout.out(): the first line starts at the top of the font's bounding box instead of its ascent, the last
+	 * ends at its bottom instead of the descent. Pango's lines go from ascent to descent; without paragraphs the
+	 * Pango layout lies below topPadding. */
+	private boolean includePad;
+	private int topPadding;    // <= 0, as getTopPadding()
+	private int bottomPadding; // >= 0
+
+	/* the space above the ascent and below the descent of the paint's font, as parts of these */
+	private float[] fontPadding() {
+		Paint.FontMetrics fm = new Paint.FontMetrics();
+		paint.getFontMetrics(fm);
+		return new float[] {fm.ascent < 0 ? Math.max(0, fm.top / fm.ascent - 1) : 0,
+		                    fm.descent > 0 ? Math.max(0, fm.bottom / fm.descent - 1) : 0};
+	}
+
+	/* for the subclasses, when the layout is complete */
+	void setIncludePad(boolean includePad) {
+		this.includePad = includePad;
+		topPadding = bottomPadding = 0;
+		if (paras != null) {
+			buildLines();
+		} else if (includePad && getLineCount() > 0) {
+			float[] pad = fontPadding();
+			topPadding = -(int)Math.ceil(-native_get_line_ascent(layout, 0) * pad[0]);
+			bottomPadding = (int)Math.ceil(native_get_line_descent(layout, getLineCount() - 1) * pad[1]);
+		}
 	}
 
 	/* the offsets in the text of the start and the end of line l of the paragraph (the last ends after the line break) */
@@ -554,6 +594,7 @@ public class Layout {
 			setParagraphStyle(spacing_mult, spacing_add, justify, 0, 0);
 		else if (spacing_mult != 1 || spacing_add != 0)
 			native_set_paragraph_style(layout, spacing_mult, spacing_add, false, 0, 0);
+		setIncludePad(includePad);
 		if (oldParas == null) {
 			native_free(old);
 		} else {
@@ -684,7 +725,7 @@ public class Layout {
 			return lineTops[getLineCount()];
 		if (native_get_line_count(layout) > maxLines)
 			return getLineBottom(maxLines - 1);
-		return native_get_height(layout);
+		return native_get_height(layout) - topPadding + bottomPadding;
 	}
 
 	public void draw(Canvas canvas) {
@@ -702,11 +743,17 @@ public class Layout {
 	}
 
 	private void drawLayout(Canvas canvas) {
+		if (topPadding != 0) {
+			canvas.save();
+			canvas.translate(0, -topPadding);
+		}
 		if (canvas instanceof GskCanvas)
 			native_draw(layout, ((GskCanvas)canvas).snapshot, paint.paint);
 		else
 			native_draw_custom_canvas(layout, canvas, paint);
 		drawReplacements(canvas);
+		if (topPadding != 0)
+			canvas.restore();
 	}
 
 	public void draw(Canvas canvas, Path selectionHighlight, Paint paint, int selectionOffset) {
@@ -782,7 +829,7 @@ public class Layout {
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
 			return lineTops[line + 1] - lineDescents[line];
-		return native_get_line_baseline(layout, line);
+		return native_get_line_baseline(layout, line) - topPadding;
 	}
 
 	public int getLineAscent(int line) {
@@ -790,7 +837,7 @@ public class Layout {
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
 			return lineAscents[line];
-		return native_get_line_ascent(layout, line);
+		return native_get_line_ascent(layout, line) + (line == 0 ? topPadding : 0);
 	}
 
 	public int getLineDescent(int line) {
@@ -798,12 +845,12 @@ public class Layout {
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
 			return lineDescents[line];
-		return native_get_line_descent(layout, line);
+		return native_get_line_descent(layout, line) + (line == getLineCount() - 1 ? bottomPadding : 0);
 	}
 
-	public int getTopPadding() { return -5; }
+	public int getTopPadding() { return topPadding; }
 
-	public int getBottomPadding() { return 5; }
+	public int getBottomPadding() { return bottomPadding; }
 
 	public boolean isRtlCharAt(int offset) { return false; }
 
@@ -835,7 +882,7 @@ public class Layout {
 				line++;
 			return line;
 		}
-		return native_get_line_for_vertical(layout, y);
+		return native_get_line_for_vertical(layout, y + topPadding);
 	}
 
 	public int getOffsetForHorizontal(int line, float x) {
@@ -873,8 +920,8 @@ public class Layout {
 		if (paras != null)
 			return lineTops[line];
 		if (line == getLineCount())
-			return line > 0 ? native_get_line_bottom(layout, line - 1) : 0;
-		return native_get_line_top(layout, line);
+			return line > 0 ? getLineBottom(line - 1) : 0;
+		return line == 0 ? native_get_line_top(layout, 0) : native_get_line_top(layout, line) - topPadding;
 	}
 
 	/* AOSP Layout.getLineExtra(): the line spacing added below the line; the base class has none */
@@ -891,7 +938,7 @@ public class Layout {
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
 			return lineTops[line + 1];
-		return native_get_line_bottom(layout, line);
+		return native_get_line_bottom(layout, line) - topPadding + (line == getLineCount() - 1 ? bottomPadding : 0);
 	}
 
 	/* AOSP Layout.getLineBottom(int, boolean) (API 34): getLineTop(line + 1), less getLineExtra(line) without the

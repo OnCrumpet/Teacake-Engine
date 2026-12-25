@@ -1,4 +1,6 @@
 #include <glib.h>
+#include <hb.h>
+#include <math.h>
 #include <string.h>
 #include <gsk/gsk.h>
 #include <gtk/gtk.h>
@@ -267,6 +269,51 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1text_1align(JNIE
 	paint->alignment = align;
 }
 
+/* how far the bounding box of the font (yMax and yMin of the head table, Skia's FontMetrics.top and bottom) goes beyond
+ * its ascent and descent, in pixels */
+void atl_font_padding(PangoFont *font, float *top, float *bottom)
+{
+	/* kept with the font as the two paddings in 1/64 pixels and a bit that says so: threads can ask at the same time */
+	const GQuark quark = g_quark_from_static_string("atl-font-padding");
+	uintptr_t kept = (uintptr_t)g_object_get_qdata(G_OBJECT(font), quark);
+	if (!kept) {
+		float padding[2] = {0, 0};
+		hb_font_t *hb_font = pango_font_get_hb_font(font);
+		hb_blob_t *head = hb_face_reference_table(hb_font_get_face(hb_font), HB_TAG('h', 'e', 'a', 'd'));
+		unsigned int length;
+		const uint8_t *data = (const uint8_t *)hb_blob_get_data(head, &length);
+		hb_font_extents_t extents;
+		if (length >= 44 && hb_font_get_h_extents(hb_font, &extents)) {
+			int units_per_em = data[18] << 8 | data[19];
+			int y_min = (int16_t)(data[38] << 8 | data[39]);
+			int y_max = (int16_t)(data[42] << 8 | data[43]);
+			/* the size the font is laid out at, from the HarfBuzz font like its ascent and descent:
+			 * pango's font description and metrics of a bitmap font (color emoji) are those of its
+			 * strike (109 px for Noto Color Emoji), which made an 18 px flag label 146 px high */
+			int x_scale, y_scale;
+			hb_font_get_scale(hb_font, &x_scale, &y_scale);
+			float size = (float)y_scale / PANGO_SCALE;
+			if (units_per_em) {
+				padding[0] = MAX(0, y_max * size / units_per_em - (float)extents.ascender / PANGO_SCALE);
+				padding[1] = MAX(0, -y_min * size / units_per_em + (float)extents.descender / PANGO_SCALE);
+			}
+		}
+		hb_blob_destroy(head);
+		kept = (uintptr_t)1 << 63 | (uintptr_t)(uint32_t)(padding[0] * 64) << 31 | ((uint32_t)(padding[1] * 64) & 0x7fffffff);
+		g_object_set_qdata(G_OBJECT(font), quark, (gpointer)kept);
+	}
+	*top = (kept >> 31 & 0xffffffff) / 64.f;
+	*bottom = (kept & 0x7fffffff) / 64.f;
+}
+
+static void paint_font_padding(PangoContext *context, struct AndroidPaint *paint, float *top, float *bottom)
+{
+	*top = *bottom = 0;
+	g_autoptr(PangoFont) font = pango_context_load_font(context, paint->font);
+	if (font)
+		atl_font_padding(font, top, bottom);
+}
+
 JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1font_1metrics(JNIEnv *env, jclass clazz, jlong paint_ptr, jobject metrics)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
@@ -276,10 +323,12 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1font_1metrics(
 	if (metrics) {
 		float ascent = (float)pango_font_metrics_get_ascent(font_metrics) / PANGO_SCALE;
 		float descent = (float)pango_font_metrics_get_descent(font_metrics) / PANGO_SCALE;
-		_SET_FLOAT_FIELD(metrics, "top", -ascent);
+		float top, bottom;
+		paint_font_padding(context, paint, &top, &bottom);
+		_SET_FLOAT_FIELD(metrics, "top", -ascent - top);
 		_SET_FLOAT_FIELD(metrics, "ascent", -ascent);
 		_SET_FLOAT_FIELD(metrics, "descent", descent);
-		_SET_FLOAT_FIELD(metrics, "bottom", descent);
+		_SET_FLOAT_FIELD(metrics, "bottom", descent + bottom);
 		_SET_FLOAT_FIELD(metrics, "leading", height - ascent - descent);
 	}
 	pango_font_metrics_unref(font_metrics);
@@ -295,10 +344,12 @@ JNIEXPORT jint JNICALL Java_android_graphics_Paint_native_1get_1font_1metrics_1i
 	if (metrics) {
 		int ascent = ceil((float)pango_font_metrics_get_ascent(font_metrics) / PANGO_SCALE);
 		int descent = ceil((float)pango_font_metrics_get_descent(font_metrics) / PANGO_SCALE);
-		_SET_INT_FIELD(metrics, "top", -ascent);
+		float top, bottom;
+		paint_font_padding(context, paint, &top, &bottom);
+		_SET_INT_FIELD(metrics, "top", -ascent - (int)ceilf(top));
 		_SET_INT_FIELD(metrics, "ascent", -ascent);
 		_SET_INT_FIELD(metrics, "descent", descent);
-		_SET_INT_FIELD(metrics, "bottom", descent);
+		_SET_INT_FIELD(metrics, "bottom", descent + (int)ceilf(bottom));
 		_SET_INT_FIELD(metrics, "leading", height - ascent - descent);
 	}
 	pango_font_metrics_unref(font_metrics);

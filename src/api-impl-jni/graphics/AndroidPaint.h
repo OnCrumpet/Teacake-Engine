@@ -17,6 +17,8 @@ static inline void color_filter_from_matrix(const float m[20], graphene_matrix_t
 	graphene_vec4_init(color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
 }
 
+void atl_font_padding(PangoFont *font, float *top, float *bottom);
+
 struct AndroidPaint {
 	GdkRGBA color;
 	GskStroke *gsk_stroke;

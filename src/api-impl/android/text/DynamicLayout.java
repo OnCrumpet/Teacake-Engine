@@ -50,6 +50,7 @@ public class DynamicLayout extends Layout {
 			setHyphenation(false);
 		if (maxLines != Integer.MAX_VALUE)
 			setMaxLines(maxLines, ellipsize);
+		setIncludePad(includepad);
 
 		/* AOSP: the watcher is a span of the base text; a display text that is not the base is a transformed copy
 		 * that the caller keeps up to date itself */

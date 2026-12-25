@@ -10,11 +10,13 @@ public class StaticLayout extends Layout {
 	                    TextUtils.TruncateAt ellipsize, int ellipsizedWidth, int maxLines) {
 		super(source, bufstart, bufend, paint, outerwidth, align, spacingmult, spacingadd);
 		mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : outerwidth;
+		setIncludePad(includepad);
 	}
 
 	public StaticLayout(CharSequence source, TextPaint paint, int outerwidth, Alignment align, float spacingmult, float spacingadd, boolean includepad) {
 		super(source, paint, outerwidth, align, spacingmult, spacingadd);
 		mEllipsizedWidth = outerwidth;
+		setIncludePad(includepad);
 	}
 
 	public StaticLayout(CharSequence source, int start, int end, TextPaint paint, int outerwidth, Alignment align, float spacingmult, float spacingadd, boolean includepad, TextUtils.TruncateAt ellipsize, int ellipsizedWidth) {
@@ -22,11 +24,13 @@ public class StaticLayout extends Layout {
 		if (ellipsize != null)
 			native_set_ellipsize(layout, ellipsize == null ? 0 : ellipsize.ordinal() + 1, ellipsizedWidth);
 		mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : outerwidth;
+		setIncludePad(includepad);
 	}
 
 	public StaticLayout(CharSequence source, int start, int end, TextPaint paint, int outerwidth, Alignment align, float spacingmult, float spacingadd, boolean includepad) {
 		super(source, start, end, paint, outerwidth, align, spacingmult, spacingadd);
 		mEllipsizedWidth = outerwidth;
+		setIncludePad(includepad);
 	}
 
 	public static class Builder {
@@ -88,9 +92,6 @@ public class StaticLayout extends Layout {
 			return this;
 		}
 
-		/* AOSP adds the space between the font's top/bottom and its ascent/descent above the first and below
-		 * the last line; Pango's lines are the logical extents of the font, with that space (the paddings
-		 * Layout.getTopPadding()/getBottomPadding() answer are fixed), so the value is kept and not applied */
 		public Builder setIncludePad(boolean includepad) {
 			this.includePad = includepad;
 			return this;
@@ -162,6 +163,7 @@ public class StaticLayout extends Layout {
 			if (hyphenationFrequency >= 0)
 				layout.setHyphenation(hyphenationFrequency != 0);
 			layout.setMaxLines(maxLines, ellipsize);
+			layout.setIncludePad(includePad);
 			layout.mUseBoundsForWidth = useBoundsForWidth;
 			layout.mFallbackLineSpacing = useLineSpacingFromFallbacks;
 			layout.mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : layout.getWidth();

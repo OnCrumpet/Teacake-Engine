@@ -44,6 +44,7 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
 	public BoringLayout(CharSequence source, TextPaint paint, int outerwidth, Layout.Alignment align, float spacingMult, float spacingAdd, BoringLayout.Metrics metrics, boolean includePad) {
 		super(source, paint, outerwidth, align, spacingMult, spacingAdd);
 		mEllipsizedWidth = outerwidth;
+		setIncludePad(includePad);
 	}
 
 	public BoringLayout(CharSequence source, TextPaint paint, int outerWidth, Layout.Alignment align, float spacingMult, float spacingAdd, BoringLayout.Metrics metrics, boolean includePad, TextUtils.TruncateAt ellipsize, int ellipsizedWidth) {
