@@ -632,6 +632,8 @@ gboolean wrapper_widget_lets_pointer_through(WrapperWidget *wrapper)
 {
 	if (wrapper->touch_root || !wrapper->jobj)
 		return FALSE;
+	if (wrapper->passes_pointer)
+		return TRUE;
 	JNIEnv *env = get_jni_env();
 	gboolean ret = J__View__letsPointerThrough(env, wrapper->jobj);
 	if ((*env)->ExceptionCheck(env)) {

@@ -939,29 +939,34 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 			webChromeClient.onCloseWindow(this);
 	}
 
-	/* a link with target="_blank" or window.open(). As in Chromium (AwContentsClientBridge, AwWebContentsDelegate
-	 * ::AddNewContents()): without setSupportMultipleWindows() the page opens in this view, with it the app gives a
-	 * view for it. WebKit wants the new page at once where Android lets the app take its time, so the new view loads
-	 * the address by itself and the two pages do not know each other (window.opener). */
+	/* a page opens a window: without setSupportMultipleWindows() it opens in this view */
 	@Export
 	void internalNewWindow(String url, boolean userGesture) {
-		if (!userGesture && !getSettings().getJavaScriptCanOpenWindowsAutomatically())
-			return;
-		if (!getSettings().supportMultipleWindows()) {
+		if (!getSettings().supportMultipleWindows() && (userGesture || getSettings().getJavaScriptCanOpenWindowsAutomatically()))
 			openPage(url);
-			return;
-		}
-		if (webChromeClient == null)
-			return;
+	}
+
+	/* whether the page gets a window of its own from internalCreateWindow() */
+	@Export
+	boolean internalOpensWindows(boolean userGesture) {
+		return webChromeClient != null && getSettings().supportMultipleWindows() &&
+		    (userGesture || getSettings().getJavaScriptCanOpenWindowsAutomatically());
+	}
+
+	/* view: the WebKitWebView of the new window, which the next new WebView takes */
+	@Export
+	boolean internalCreateWindow(String url, boolean userGesture, long view) {
 		Handler handler = new Handler(Looper.getMainLooper()) {
 			@Override
 			public void handleMessage(android.os.Message message) {
-				WebView view = ((WebViewTransport)message.obj).getWebView();
-				if (view != null && !view.isDestroyed())
-					view.openPage(url);
+				WebView webView = ((WebViewTransport)message.obj).getWebView();
+				boolean taken = webView != null && !webView.isDestroyed() && webView.webkitWidget() == view;
+				native_windowCreated(view);
+				if (webView != null && !webView.isDestroyed() && !taken)
+					webView.openPage(url);
 			}
 		};
-		webChromeClient.onCreateWindow(this, false, userGesture, handler.obtainMessage(0, new WebViewTransport()));
+		return webChromeClient.onCreateWindow(this, false, userGesture, handler.obtainMessage(0, new WebViewTransport()));
 	}
 
 	private void openPage(String url) {
@@ -2398,6 +2403,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	private native String native_getDataHistoryUrl(long widget);
 	private native String[] native_getHistory(long widget, int[] currentIndex);
 	private native void native_loadUrl(long widget, String url);
+	private static native void native_windowCreated(long view);
 	private native long native_enterFullscreen(long widget, long fullScreenWidget);
 	private native long native_exitFullscreen(long widget, long placeholder);
 	private static native void native_finishFileChooser(long request, String[] paths);

@@ -1399,29 +1399,104 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1watchResources(JNIEnv
 		g_signal_connect(web_view, "resource-load-started", G_CALLBACK(resource_load_started_cb), NULL);
 }
 
-static void open_new_window(WrapperWidget *wrapper, WebKitNavigationAction *action)
+static GdkRGBA web_view_accent_color(GtkWidget *web_view);
+static void drop_new_window(WebKitWebView *view);
+
+static WebKitWebView *new_web_view(WebKitWebView *related, WebKitSettings *settings)
+{
+	WebKitUserContentManager *own_content_manager = webkit_user_content_manager_new();
+	GtkWidget *webview = g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "user-content-manager", own_content_manager, "settings", settings, NULL);
+	g_object_unref(own_content_manager);
+	// the page gets this color when it is created, see web_view_css_changed()
+	GdkRGBA accent_color = web_view_accent_color(webview);
+	g_object_set_data_full(G_OBJECT(webview), "atl-accent-color", gdk_rgba_copy(&accent_color), (GDestroyNotify)gdk_rgba_free);
+	// never finalized, see park_web_view()
+	return g_object_ref(WEBKIT_WEB_VIEW(webview));
+}
+
+/* A window that a page opens (window.open(), a link with a target): the page may go on using it at once
+ * (postMessage(), w.document), so WebKit wants its view now, while the app hands over its WebView in a message
+ * (WebChromeClient.onCreateWindow()). The view for the window is made here, and the next WebView that the app
+ * creates gets it (native_constructor()); an app that hands over one it had before loads the URL there. */
+static WebKitWebView *new_window_view = NULL;
+
+static GtkWidget *create_cb(WebKitWebView *web_view, WebKitNavigationAction *action, WrapperWidget *wrapper)
 {
 	JNIEnv *env = get_jni_env();
 	jobject this = webview_jobject(env, wrapper);
 	if (!this)
-		return;
-	J__WebView__internalNewWindow(env, this, _JSTRING(webkit_uri_request_get_uri(webkit_navigation_action_get_request(action))),
-	                              webkit_navigation_action_is_user_gesture(action));
+		return NULL;
+	jboolean gesture = webkit_navigation_action_is_user_gesture(action);
+	jstring uri = _JSTRING(webkit_uri_request_get_uri(webkit_navigation_action_get_request(action)));
+	WebKitWebView *view = NULL;
+	if (!J__WebView__internalOpensWindows(env, this, gesture)) {
+		J__WebView__internalNewWindow(env, this, uri, gesture);
+	} else if (!new_window_view) {
+		new_window_view = view = new_web_view(web_view, webkit_web_view_get_settings(web_view));
+		if (!J__WebView__internalCreateWindow(env, this, uri, gesture, _INTPTR(view))) {
+			drop_new_window(view);
+			view = NULL;
+		}
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
 	(*env)->DeleteLocalRef(env, this);
+	return view ? GTK_WIDGET(view) : NULL;
 }
 
-// window.open(); links ask decide_policy() before
-static GtkWidget *create_cb(WebKitWebView *web_view, WebKitNavigationAction *action, WrapperWidget *wrapper)
+/* the app has answered: without a WebView that took the view, the window is gone */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1windowCreated(JNIEnv *env, jclass class, jlong view_ptr)
 {
-	open_new_window(wrapper, action);
-	return NULL;
+	WebKitWebView *view = _PTR(view_ptr);
+	drop_new_window(view);
+}
+
+/* asks the app's WebViewClient.shouldOverrideUrlLoading() */
+static void override_url_loading(WebKitWebView *web_view, WebKitPolicyDecision *decision, const char *uri, WrapperWidget *wrapper)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = webview_jobject(env, wrapper);
+	// a page without its WebView doesn't navigate anywhere
+	jboolean overridden = this ? J__WebView__internalShouldOverrideUrlLoading(env, this, _JSTRING(uri)) : JNI_TRUE;
+	if (this)
+		(*env)->DeleteLocalRef(env, this);
+	if (overridden) {
+		post_set_stage(web_view, POST_NONE);
+		webkit_policy_decision_ignore(decision);
+	} else {
+		intercept_set_document(web_view, uri, TRUE);
+		webkit_policy_decision_use(decision);
+	}
+}
+
+struct frame_question {
+	WebKitPolicyDecision *decision;
+	WrapperWidget *wrapper;
+	char *uri;
+};
+
+static void frame_question_answered(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	struct frame_question *question = user_data;
+	WebKitWebView *web_view = WEBKIT_WEB_VIEW(source);
+	JSCValue *value = webkit_web_view_call_async_javascript_function_finish(web_view, result, NULL);
+	if (value && jsc_value_to_boolean(value))
+		webkit_policy_decision_use(question->decision);
+	else
+		override_url_loading(web_view, question->decision, question->uri, question->wrapper);
+	g_clear_object(&value);
+	g_object_unref(question->decision);
+	g_object_unref(question->wrapper);
+	g_free(question->uri);
+	g_free(question);
 }
 
 static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, WrapperWidget *wrapper)
 {
 	if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) {
-		open_new_window(wrapper, webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision)));
-		webkit_policy_decision_ignore(decision);
+		webkit_policy_decision_use(decision); // goes on in create_cb()
 		return TRUE;
 	}
 	if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
@@ -1468,20 +1543,29 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 			return TRUE;
 		}
 
-		JNIEnv *env = get_jni_env();
-		jobject this = webview_jobject(env, wrapper);
-		// a page without its WebView doesn't navigate anywhere
-		jboolean result = this ? J__WebView__internalShouldOverrideUrlLoading(env, this, _JSTRING(uri)) : JNI_TRUE;
-		if (this)
-			(*env)->DeleteLocalRef(env, this);
-		if (result) {
-			post_set_stage(web_view, POST_NONE);
-			webkit_policy_decision_ignore(decision);
-		} else {
-			intercept_set_document(web_view, uri, TRUE);
+		/* AwContentBrowserClient::ShouldOverrideUrlLoading(): with http(s) and about: only the navigations of the main
+		 * frame can be overridden. WebKitGTK does not tell which frame navigates. about:blank is practically always a
+		 * new frame; for http(s), one that no user started may be a frame of the page: the page is asked first. */
+		if (g_ascii_strncasecmp(uri, "about:", strlen("about:")) == 0) {
 			webkit_policy_decision_use(decision);
+			return TRUE;
 		}
-		return result;
+		if (!redirect && webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_OTHER &&
+		    !webkit_navigation_action_is_user_gesture(action) && g_str_has_prefix(uri, "http")) {
+			struct frame_question *question = g_new0(struct frame_question, 1);
+			question->decision = g_object_ref(decision);
+			question->wrapper = g_object_ref(wrapper);
+			question->uri = g_strdup(uri);
+			GVariantDict arguments;
+			g_variant_dict_init(&arguments, NULL);
+			g_variant_dict_insert(&arguments, "uri", "s", uri);
+			webkit_web_view_call_async_javascript_function(web_view,
+			    "for(const f of document.querySelectorAll('iframe,frame,object,embed'))if((f.src||f.data)===uri)return true;return false;", -1,
+			    g_variant_dict_end(&arguments), NULL, NULL, NULL, frame_question_answered, question);
+			return TRUE;
+		}
+		override_url_loading(web_view, decision, uri, wrapper);
+		return TRUE;
 	}
 	/* a response WebKit can't show, or one to be saved (Content-Disposition: attachment), is a download: as in
 	 * Chromium it goes to the app's DownloadListener (WebView.setDownloadListener()) and isn't loaded */
@@ -1626,6 +1710,17 @@ static void wrapper_finalized(gpointer webview, GObject *wrapper)
 {
 	park_web_view(webview, wrapper);
 	g_queue_push_tail(&parked_web_views, webview);
+}
+
+static void drop_new_window(WebKitWebView *view)
+{
+	if (new_window_view != view)
+		return;
+	new_window_view = NULL;
+	if (gtk_widget_get_parent(GTK_WIDGET(view)))
+		return;
+	park_web_view(view, NULL);
+	g_queue_push_tail(&parked_web_views, view);
 }
 
 // a parked WebKitWebView that is done loading about:blank, or NULL
@@ -2235,8 +2330,11 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	// getUserMedia() is there in Android's WebView (the page asks, onPermissionRequest() decides)
 	webkit_settings_set_enable_media_stream(settings, TRUE);
 	enable_chromium_features(settings);
-	GtkWidget *webview = GTK_WIDGET(take_parked_web_view());
+	GtkWidget *webview = new_window_view && !gtk_widget_get_parent(GTK_WIDGET(new_window_view)) ? GTK_WIDGET(new_window_view) : NULL;
 	if (webview) {
+		// the window a page is opening right now, see create_cb()
+		webkit_web_view_set_settings(WEBKIT_WEB_VIEW(webview), settings);
+	} else if ((webview = GTK_WIDGET(take_parked_web_view()))) {
 		// what a new WebKitWebView has: default settings and background
 		webkit_web_view_set_settings(WEBKIT_WEB_VIEW(webview), settings);
 		webkit_web_view_set_background_color(WEBKIT_WEB_VIEW(webview), &(GdkRGBA){1.f, 1.f, 1.f, 1.f});
@@ -2244,17 +2342,11 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 		history_set_floor(WEBKIT_WEB_VIEW(webview), webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(WEBKIT_WEB_VIEW(webview))), TRUE);
 	} else {
 		WebKitWebView *related = g_weak_ref_get(&related_view);
-		WebKitUserContentManager *own_content_manager = webkit_user_content_manager_new();
-		webview = g_object_new(WEBKIT_TYPE_WEB_VIEW, "related-view", related, "user-content-manager", own_content_manager, "settings", settings, NULL);
-		g_object_unref(own_content_manager);
+		webview = GTK_WIDGET(new_web_view(related, settings));
+		view_watch_web_view_touches(WEBKIT_TYPE_WEB_VIEW);
 		if (related)
 			g_object_unref(related);
 		g_weak_ref_set(&related_view, webview);
-		// the page gets this color when it is created, see web_view_css_changed()
-		GdkRGBA accent_color = web_view_accent_color(webview);
-		g_object_set_data_full(G_OBJECT(webview), "atl-accent-color", gdk_rgba_copy(&accent_color), (GDestroyNotify)gdk_rgba_free);
-		// never finalized, see park_web_view()
-		g_object_ref(webview);
 	}
 	g_object_unref(settings);
 	/* a WebView that follows its page (wrap_content in a scrolling list) is laid out with height 0 until the page

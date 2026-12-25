@@ -819,6 +819,14 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1authenticate
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1watchResources
   (JNIEnv *, jobject, jlong, jboolean);
 
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_windowCreated
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1windowCreated
+  (JNIEnv *, jclass, jlong);
+
 #ifdef __cplusplus
 }
 #endif

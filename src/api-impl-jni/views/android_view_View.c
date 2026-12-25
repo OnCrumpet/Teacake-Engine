@@ -314,6 +314,10 @@ void remove_pointer_fast(GPtrArray *pointer_indices, struct pointer *pointer)
 	pointer->id = 0;
 }
 
+/* the press that pick_web_view_below() had the root view dispatch before GTK got it, and the answer */
+static GdkEvent *dispatched_early = NULL;
+static gboolean dispatched_early_ret;
+
 /* the release event that completed a click whose gesture could not be claimed */
 static GdkEvent *action_up_already_handled = NULL;
 
@@ -370,6 +374,8 @@ static gboolean on_pointer_event(GtkEventControllerLegacy *event_controller, Gdk
 
 	if (event == action_up_already_handled)
 		return true;
+	if (event == dispatched_early && WRAPPER_WIDGET(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(event_controller)))->touch_root)
+		return gtk_event_controller_get_propagation_phase(GTK_EVENT_CONTROLLER(event_controller)) == GTK_PHASE_CAPTURE ? dispatched_early_ret : false;
 
 	uintptr_t id = (uintptr_t)gdk_event_get_event_sequence(event);
 	if (id > MAX_POINTERS - 1) // sequence id is a real pointer for drag and drop events
@@ -842,6 +848,109 @@ static void hover_motion_cb(GtkEventControllerMotion *controller, double x, doub
 		call_hover_callback(wrapper->jobj, ACTION_HOVER_ENTER, x, y, raw_x, raw_y, hover_event_time(GTK_EVENT_CONTROLLER(controller)));
 	}
 	call_hover_callback(wrapper->jobj, ACTION_HOVER_MOVE, x, y, raw_x, raw_y, hover_event_time(GTK_EVENT_CONTROLLER(controller)));
+}
+
+/* the views that lie over a web view and left the running gesture to it */
+static GPtrArray *passed_views = NULL;
+
+static void set_passed_views(GPtrArray *views)
+{
+	for (guint i = 0; passed_views && i < passed_views->len; i++)
+		WRAPPER_WIDGET(g_ptr_array_index(passed_views, i))->passes_pointer = FALSE;
+	g_clear_pointer(&passed_views, g_ptr_array_unref);
+	passed_views = views;
+	for (guint i = 0; passed_views && i < passed_views->len; i++)
+		WRAPPER_WIDGET(g_ptr_array_index(passed_views, i))->passes_pointer = TRUE;
+}
+
+/* GTK sends a press to the widget it picks under the pointer. Where a view that handles its touches itself (a
+ * ComposeView) covers a web view, that is the wrong one if the view answers in its dispatch that nothing of its own
+ * lies there: AOSP then offers the touch to the web view below, but only GTK can hand WebKit an event. So the root
+ * view dispatches such a press before GTK picks, and when the web view is the one that takes it, the views above it
+ * are no targets until the gesture is over. Obsidian lays its page out this way. */
+static void pick_web_view_below(GdkSurface *surface, GdkEvent *event, GType web_view_type, GdkEvent *last_motion)
+{
+	GtkNative *native = gtk_native_get_for_surface(surface);
+	double x, y, off_x, off_y;
+	if (!native || !gdk_event_get_position(event, &x, &y))
+		return;
+	gtk_native_get_surface_transform(native, &off_x, &off_y);
+
+	GtkWidget *web_view = NULL;
+	WrapperWidget *root = NULL;
+	GPtrArray *above = g_ptr_array_new_with_free_func(g_object_unref);
+	for (int i = 0; i < 16; i++) {
+		GtkWidget *picked = gtk_widget_pick(GTK_WIDGET(native), x - off_x, y - off_y, GTK_PICK_DEFAULT);
+		web_view = picked ? gtk_widget_get_ancestor(picked, web_view_type) : NULL;
+		GtkWidget *wrapper = picked && !web_view ? gtk_widget_get_ancestor(picked, wrapper_widget_get_type()) : NULL;
+		if (!wrapper || WRAPPER_WIDGET(wrapper)->touch_root || WRAPPER_WIDGET(wrapper)->passes_pointer)
+			break;
+		WRAPPER_WIDGET(wrapper)->passes_pointer = TRUE;
+		g_ptr_array_add(above, g_object_ref(wrapper));
+	}
+	for (guint i = 0; i < above->len; i++)
+		WRAPPER_WIDGET(g_ptr_array_index(above, i))->passes_pointer = FALSE;
+	for (GtkWidget *w = above->len ? web_view : NULL; w && !root; w = gtk_widget_get_parent(w)) {
+		if (WRAPPER_IS_WIDGET(w) && WRAPPER_WIDGET(w)->touch_root)
+			root = WRAPPER_WIDGET(w);
+	}
+	GtkEventController *controller = root ? g_object_get_data(G_OBJECT(root), "on_intercept_touch_listener") : NULL;
+	if (!controller) {
+		g_ptr_array_unref(above);
+		return;
+	}
+
+	g_object_ref(web_view);
+	gboolean ret = on_event(GTK_EVENT_CONTROLLER_LEGACY(controller), event, NULL);
+	dispatched_early = event;
+	dispatched_early_ret = ret;
+	if (!ret && synthetic_propagation_failed == event && (propagation_handed_over == web_view || gtk_widget_is_ancestor(web_view, propagation_handed_over)) &&
+	    gtk_widget_get_mapped(web_view)) {
+		set_passed_views(above);
+		/* a button press goes where the pointer was seen last */
+		if (last_motion && gdk_event_get_surface(last_motion) == surface && gdk_event_get_event_type(event) == GDK_BUTTON_PRESS) {
+			gboolean handled;
+			g_signal_emit_by_name(surface, "event", last_motion, &handled);
+		}
+	} else {
+		g_ptr_array_unref(above);
+	}
+	g_object_unref(web_view);
+}
+
+/* sees each event before GTK does */
+static gboolean on_surface_event(GSignalInvocationHint *hint, guint n_values, const GValue *values, gpointer web_view_type)
+{
+	static GdkEvent *last_motion = NULL;
+	static gboolean running = FALSE;
+	GdkEvent *event = g_value_peek_pointer(&values[1]);
+	if (running || !event)
+		return TRUE;
+	running = TRUE;
+	GdkEventType type = gdk_event_get_event_type(event);
+	dispatched_early = NULL;
+	if (type == GDK_MOTION_NOTIFY || type == GDK_ENTER_NOTIFY) {
+		if (passed_views && !(gdk_event_get_modifier_state(event) & (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK)))
+			set_passed_views(NULL);
+		if (last_motion)
+			gdk_event_unref(last_motion);
+		last_motion = gdk_event_ref(event);
+	} else if ((type == GDK_BUTTON_PRESS || type == GDK_TOUCH_BEGIN) && pointer_indices && !pointer_indices->len) {
+		set_passed_views(NULL);
+		pick_web_view_below(g_value_get_object(&values[0]), event, (GType)web_view_type, last_motion);
+	}
+	running = FALSE;
+	return TRUE;
+}
+
+/* called for the first web view of the app */
+void view_watch_web_view_touches(GType web_view_type)
+{
+	static gulong hook = 0;
+	if (hook)
+		return;
+	g_type_ensure(GDK_TYPE_SURFACE);
+	hook = g_signal_add_emission_hook(g_signal_lookup("event", GDK_TYPE_SURFACE), 0, on_surface_event, (gpointer)web_view_type, NULL);
 }
 
 void _setOnTouchListener(JNIEnv *env, jobject this, GtkWidget *widget)

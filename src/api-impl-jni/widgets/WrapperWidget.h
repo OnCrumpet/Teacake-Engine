@@ -50,6 +50,7 @@ struct _WrapperWidget {
 	 * its bounds; setClipBounds() and setClipToOutline() clip the view itself */
 	gboolean clip_children;
 	gboolean fades_edges;
+	gboolean passes_pointer; // the running gesture is for the web view below, see pick_web_view_below()
 	gboolean has_clip_bounds;
 	graphene_rect_t clip_bounds;
 	gboolean has_outline_clip;
@@ -87,6 +88,7 @@ int atl_android_meta_state(GdkModifierType state);
 int atl_android_unicode_char(guint keyval);
 void wrapper_widget_set_background(WrapperWidget *wrapper, GdkPaintable *paintable);
 gboolean wrapper_widget_lets_pointer_through(WrapperWidget *wrapper);
+void view_watch_web_view_touches(GType web_view_type); // android_view_View.c
 void wrapper_widget_set_shadow(WrapperWidget *wrapper, graphene_rect_t *rect, float radius, GskPath *path, float z, float alpha);
 void wrapper_widget_set_outline_clip(WrapperWidget *wrapper, gboolean enabled, graphene_rect_t *rect, float radius, GskPath *path);
 void wrapper_widget_update_overflow(GtkWidget *wrapper);
