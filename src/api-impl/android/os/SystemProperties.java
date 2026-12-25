@@ -38,11 +38,13 @@ public class SystemProperties {
 			properties.put("ro.product.cpu.abilist64", abi);
 		}
 		// with a native bridge (ATL passes ro.dalvik.vm.native.bridge and the ABI list it makes possible),
-		// the list goes on with the ABIs the bridge translates, as on an Android device with a bridge
+		// the list goes on with the ABIs the bridge translates, as on an Android device with a bridge; the ABI of the
+		// app's own native code comes first, as AOSP's NativeBridge.cpp (SetupEnvironment()) sets Build.CPU_ABI
 		String nativeBridge = System.getProperty("ro.dalvik.vm.native.bridge");
 		String abiList = System.getProperty("ro.product.cpu.abilist");
 		if (nativeBridge != null && abiList != null) {
 			properties.put("ro.dalvik.vm.native.bridge", nativeBridge);
+			properties.put("ro.product.cpu.abi", abiList.split(",")[0]);
 			properties.put("ro.product.cpu.abilist", abiList);
 			properties.put("ro.product.cpu.abilist64", abiList);
 		}

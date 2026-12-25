@@ -1913,6 +1913,10 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 		webkit_web_context_register_uri_scheme(web_context, JAVA_BRIDGE_SCHEME, java_bridge_request_cb, NULL, NULL);
 		webkit_security_manager_register_uri_scheme_as_cors_enabled(webkit_web_context_get_security_manager(web_context), JAVA_BRIDGE_SCHEME);
 		webkit_security_manager_register_uri_scheme_as_secure(webkit_web_context_get_security_manager(web_context), JAVA_BRIDGE_SCHEME);
+		/* Chromium takes ws: to this computer for secure, WebKit does not, so that a page with an https: URL cannot
+		 * reach the app's own server (Dioxus sends its pages that way). WebKit only knows whole schemes; the script
+		 * below refuses the others as Chromium does. */
+		webkit_security_manager_register_uri_scheme_as_secure(webkit_web_context_get_security_manager(web_context), "ws");
 		asset_scheme_registered = TRUE;
 	}
 	WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview));
@@ -1948,6 +1952,12 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	    "add(navigator,'getBattery',function(){return Promise.resolve(target({charging:true,chargingTime:0,"
 	    "dischargingTime:Infinity,level:1}));});"
 	    "add(window,'webkitAudioContext',window.AudioContext);"
+	    "if(location.protocol==='https:')window.WebSocket=new Proxy(WebSocket,{construct:function(target,args,newTarget){"
+	    "var url;try{url=new URL(args[0],location.href);}catch(e){}"
+	    "if(url&&(url.protocol==='ws:'||url.protocol==='http:')&&!/^(127\\.[0-9.]+|\\[::1\\]|(.+\\.)?localhost)$/.test(url.hostname))"
+	    "throw new DOMException(\"Failed to construct 'WebSocket': An insecure WebSocket connection may not be initiated from "
+	    "a page loaded over HTTPS.\",'SecurityError');"
+	    "return Reflect.construct(target,args,newTarget);}});"
 	    "})();",
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(content_manager, chromium_script);

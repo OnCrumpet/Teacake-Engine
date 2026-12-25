@@ -714,7 +714,9 @@ public class ApplicationInfo extends PackageItemInfo implements android.os.Parce
 	}
 
 	public ApplicationInfo() {
-		if (System.getProperty("os.arch").equals("aarch64")) {
+		if (android.os.Build.SUPPORTED_ABIS.length > 0) {
+			primaryCpuAbi = android.os.Build.SUPPORTED_ABIS[0];
+		} else if (System.getProperty("os.arch").equals("aarch64")) {
 			primaryCpuAbi = "arm64-v8a";
 		} else if (System.getProperty("os.arch").equals("x86_64")) {
 			primaryCpuAbi = "x86_64";

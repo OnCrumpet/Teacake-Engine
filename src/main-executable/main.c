@@ -395,7 +395,9 @@ JNIEnv *create_vm(char *api_impl_jar, char *apk_classpath, char *framework_res_a
 	/* the device has the bridge: ro.dalvik.vm.native.bridge and an ABI list with the bridged ABI after the host's */
 	if (native_bridge()) {
 		options[option_counter++].optionString = g_strdup_printf("-Dro.dalvik.vm.native.bridge=%s", native_bridge());
-		options[option_counter++].optionString = "-Dro.product.cpu.abilist=" NATIVE_ARCH "," ATL_NATIVE_BRIDGE_ABI;
+		options[option_counter++].optionString = app_abi && !strcmp(app_abi, ATL_NATIVE_BRIDGE_ABI)
+		    ? "-Dro.product.cpu.abilist=" ATL_NATIVE_BRIDGE_ABI "," NATIVE_ARCH /* Qt 5 takes the first one for its own */
+		    : "-Dro.product.cpu.abilist=" NATIVE_ARCH "," ATL_NATIVE_BRIDGE_ABI;
 	}
 	/* like AndroidRuntime::startVm with ro.dalvik.vm.native.bridge set, ART loads the bridge and leaves its
 	 * initialization to us (init_native_bridge()); unlike the zygote, which loads it for every app, only for an
