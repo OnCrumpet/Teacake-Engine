@@ -835,7 +835,13 @@ public final class Configuration implements Parcelable, Comparable<Configuration
 	 * for this object to be valid.  {@more}
 	 */
 	public Configuration() {
+		unset();
+	}
+
+	/** @hide nothing is set, which updateFrom() leaves as it is: what an override consists of */
+	public void unset() {
 		setToDefaults();
+		fontScale = 0;
 	}
 
 	/**
@@ -849,9 +855,7 @@ public final class Configuration implements Parcelable, Comparable<Configuration
 		fontScale = o.fontScale;
 		mcc = o.mcc;
 		mnc = o.mnc;
-		if (o.locale != null) {
-			locale = (Locale)o.locale.clone();
-		}
+		locale = o.locale == null ? null : (Locale)o.locale.clone();
 		userSetLocale = o.userSetLocale;
 		touchscreen = o.touchscreen;
 		keyboard = o.keyboard;
@@ -1148,7 +1152,7 @@ public final class Configuration implements Parcelable, Comparable<Configuration
 	public void setToDefaults() {
 		fontScale = 1;
 		mcc = mnc = 0;
-		locale = Locale.getDefault();
+		locale = null;
 		userSetLocale = false;
 		touchscreen = TOUCHSCREEN_UNDEFINED;
 		keyboard = KEYBOARD_UNDEFINED;

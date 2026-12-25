@@ -1139,6 +1139,11 @@ void activity_ensure_configuration(void)
 	}
 }
 
+JNIEXPORT void JNICALL Java_android_app_Activity_nativeEnsureConfiguration(JNIEnv *env, jclass class)
+{
+	activity_ensure_configuration();
+}
+
 /* What Back does once the activity let it go back (Activity.onKeyUp()): the callbacks of the
  * OnBackInvokedDispatcher first, then onBackPressed() (on the root activity Activity's own moves the task
  * to the back, as on Android 12+) */

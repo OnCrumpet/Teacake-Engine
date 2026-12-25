@@ -43,7 +43,7 @@ public class ActivityThread {
 	static void setNightMode(int uiModeNight, float contrast) {
 		UiModeManager.notifyContrastChanged(contrast);
 		Configuration config = new Configuration(Context.sys_config);
-		config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | uiModeNight;
+		config.uiMode = (config.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | ATLAppSettings.setDesktopNight(uiModeNight);
 		handleConfigurationChanged(config);
 	}
 

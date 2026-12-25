@@ -28,8 +28,8 @@ import java.util.Objects;
  * control granular locale settings (such as per-app locales).
  *
  * ATL: AOSP keeps the locales per package in the system's locale service and the system applies them as
- * a configuration change of the app. ATL runs one app: its application locales are held in the process (they
- * are not kept for the next start of the app) and applied the way ATL applies a change of the dark mode: the
+ * a configuration change of the app. ATL runs one app: its application locales are kept in a file of its data
+ * folder (ATLAppSettings) and applied the way ATL applies a change of the dark mode: the
  * default Locale and the configuration change, with ActivityThread.handleConfigurationChanged(). The override
  * LocaleConfig is kept in the process as well.
  */
@@ -65,7 +65,7 @@ public class LocaleManager {
 		if (!appPackageName.equals(mContext.getPackageName())) {
 			return;
 		}
-		Locale target;
+		final Locale target;
 		synchronized (LocaleManager.class) {
 			if (locales.equals(sApplicationLocales)) {
 				return;
@@ -73,10 +73,21 @@ public class LocaleManager {
 			sApplicationLocales = locales;
 			target = locales.isEmpty() ? sSystemLocales.get(0) : locales.get(0);
 		}
-		Locale.setDefault(target);
-		Configuration config = new Configuration(Context.sys_config);
-		config.setLocale(target);
-		ActivityThread.handleConfigurationChanged(config);
+		ATLAppSettings.setLocales(locales);
+		ATLAppSettings.changeConfiguration(() -> {
+			Locale.setDefault(target);
+			Configuration config = new Configuration(Context.sys_config);
+			config.setLocale(target);
+			return config;
+		});
+	}
+
+	/** the app's choice from its last start, before the default locale changes to it */
+	static void restore(LocaleList locales) {
+		synchronized (LocaleManager.class) {
+			sSystemLocales = LocaleList.getDefault();
+			sApplicationLocales = locales;
+		}
 	}
 
 	/**

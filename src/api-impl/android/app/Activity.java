@@ -1508,6 +1508,9 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	/* Activity.mCurrentConfig: the configuration the activity was created with or last told about */
 	private Configuration mCurrentConfig;
 
+	/* for the shown activity */
+	static native void nativeEnsureConfiguration();
+
 	/* ActivityRecord.ensureActivityConfiguration() with shouldRelaunchLocked(), after a change of the global
 	 * configuration (ActivityThread.handleConfigurationChanged()): for the shown activity right away, for
 	 * the others when they come back. The activity is relaunched if its configChanges do not handle the
@@ -3622,8 +3625,6 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public void atl_attach_title(CharSequence title) {
 		this.title = title;
 	}
-
-	public void applyOverrideConfiguration(Configuration overrideConfiguration) {}
 
 	public ComponentName getCallingActivity() {
 		return resultActivity == null ? null : resultActivity.getComponentName();

@@ -22,7 +22,7 @@ public class UiModeManager {
 	}
 
 	public int getNightMode() {
-		return Context.sys_config.uiMode & Configuration.UI_MODE_NIGHT_MASK;
+		return ATLAppSettings.desktopNight() == Configuration.UI_MODE_NIGHT_YES ? MODE_NIGHT_YES : MODE_NIGHT_NO;
 	}
 
 	public static final int MODE_NIGHT_AUTO = 0;
@@ -44,9 +44,12 @@ public class UiModeManager {
 	 * the night mode of the desktop and has nothing to change */
 	public void setNightMode(int mode) {}
 
-	/* AOSP stores a night mode for this app only and restarts its activities with it; ATL keeps following
-	 * the desktop (the app's own theme switch then has no effect, but it does not crash) */
-	public void setApplicationNightMode(int mode) {}
+	/* AOSP stores a night mode for this app only and restarts its activities with it */
+	public void setApplicationNightMode(int mode) {
+		if (mode < MODE_NIGHT_AUTO || mode > MODE_NIGHT_CUSTOM)
+			throw new IllegalArgumentException("Unknown mode: " + mode);
+		ATLAppSettings.setNightMode(mode);
+	}
 
 	/* the contrast of the desktop (the contrast setting of the XDG settings portal): 0 for the
 	 * default, 1 for high contrast, which on Android is the highest level of the contrast setting */

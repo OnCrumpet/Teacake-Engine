@@ -248,6 +248,7 @@ public class Resources {
 		mClassLoader = classLoader == null ? ClassLoader.getSystemClassLoader() : classLoader;
 		mAssets = assets;
 		mMetrics.setToDefaults();
+		mConfiguration.setToDefaults();
 		if (compatInfo != null) {
 			mCompatibilityInfo = compatInfo;
 		}

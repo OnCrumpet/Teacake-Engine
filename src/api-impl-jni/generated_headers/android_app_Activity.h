@@ -237,6 +237,14 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeMoveTaskToBack
 JNIEXPORT void JNICALL Java_android_app_Activity_nativeBackInvoked
   (JNIEnv *, jobject);
 
+/*
+ * Class:     android_app_Activity
+ * Method:    nativeEnsureConfiguration
+ * Signature: ()V
+ */
+JNIEXPORT void JNICALL Java_android_app_Activity_nativeEnsureConfiguration
+  (JNIEnv *, jclass);
+
 #ifdef __cplusplus
 }
 #endif

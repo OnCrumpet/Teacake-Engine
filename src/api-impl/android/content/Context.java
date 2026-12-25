@@ -235,6 +235,8 @@ public abstract class Context {
 
 	static {
 		sys_config = new Configuration();
+		sys_config.setToDefaults();
+		sys_config.locale = java.util.Locale.getDefault();
 		native_updateConfig(sys_config);
 		/* GTK draws the logical pixels at the monitor's scale: resources are chosen for the density
 		 * of the device pixels (see Resources.updateConfiguration), the app works at DENSITY_DEVICE */
@@ -246,6 +248,7 @@ public abstract class Context {
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
 		application_info.dataDir = Environment.getAppInternalDirectory(primary_application.pkg.packageName).getPath();
 		application_info.deviceProtectedDataDir = application_info.dataDir + "/user_de";
+		android.app.ATLAppSettings.load(new File(application_info.dataDir));
 		application_info.nativeLibraryDir = android.atl.ATLPaths.app_lib_dir.getPath();
 		// like ActivityThread.handleBindApplication
 		if ((application_info.flags & ApplicationInfo.FLAG_LARGE_HEAP) != 0)
