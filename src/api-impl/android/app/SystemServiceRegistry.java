@@ -665,6 +665,13 @@ public final class SystemServiceRegistry {
                 return new TelephonyRegistryManager(ctx);
             }});
 
+        registerService(Context.TETHERING_SERVICE, android.net.TetheringManager.class,
+                new CachedServiceFetcher<android.net.TetheringManager>() {
+            @Override
+            public android.net.TetheringManager createService(ContextImpl ctx) {
+                return new android.net.TetheringManager();
+            }});
+
         registerService(Context.NSD_SERVICE, NsdManager.class,
                 new CachedServiceFetcher<NsdManager>() {
             @Override

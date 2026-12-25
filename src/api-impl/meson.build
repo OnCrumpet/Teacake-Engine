@@ -1164,6 +1164,8 @@ srcs = [
 	'android/net/SSLSessionCache.java',
 	'android/net/StaticIpConfiguration.java',
 	'android/net/TelephonyNetworkSpecifier.java',
+	'android/net/TetheringInterface.java',
+	'android/net/TetheringManager.java',
 	'android/net/TrafficStats.java',
 	'android/net/Uri.java',
 	'android/net/UriCodec.java',
