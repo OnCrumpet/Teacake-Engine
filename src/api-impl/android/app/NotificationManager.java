@@ -125,6 +125,10 @@ public class NotificationManager {
 			return;
 		}
 
+		/* AOSP: the full-screen intent starts when the screen is off or locked (alarms, calls), and otherwise the
+		 * notification pops up. A closed app is like the former. */
+		if (notification.fullScreenIntent != null && desktopPriority(notification) >= G_HIGH && Activity.nativeIsWindowClosed())
+			notification.fullScreenIntent.send();
 		android.util.Log.d("NotificationManager", "notify(" + tag + ", " + id + ", " + notification + ") called");
 		int priority = desktopPriority(notification);
 		if (priority < 0)

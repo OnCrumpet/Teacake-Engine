@@ -1,12 +1,25 @@
 package android.app;
 
+import android.atl.ATLLoadedApp;
+import android.atl.annotation.Export;
+import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
 import android.os.SystemClock;
-import android.text.format.DateUtils;
 import android.util.Slog;
+import java.io.File;
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class AlarmManager {
 	// constants of API 36 that native code and reflection look up by name
@@ -25,45 +38,197 @@ public class AlarmManager {
 	public static final int ELAPSED_REALTIME = 3;
 	public static final int ELAPSED_REALTIME_WAKEUP = 2;
 
-	/* the alarms set with a PendingIntent; AOSP's AlarmManagerService keeps one alarm per
-	 * PendingIntent (PendingIntent.get*() gives the same object for the same arguments) */
+	/* the alarms set with a PendingIntent; AOSP's AlarmManagerService keeps one alarm per PendingIntent and holds the
+	 * alarms of an app that is not running. Here they are written to a file in the app's data directory: the next
+	 * start of the app reads it, and the launcher starts the app without a window when an alarm that is to wake
+	 * the device is due (apk_starter/alarms.py). */
 	private static final Handler sHandler = new Handler(Looper.getMainLooper());
-	private static final HashMap<PendingIntent, Runnable> sAlarms = new HashMap<>();
-	/* the pending alarm clocks (setAlarmClock()) by PendingIntent, for getNextAlarmClock(); under sAlarms */
-	private static final HashMap<PendingIntent, AlarmClockInfo> sClocks = new HashMap<>();
+	private static final LinkedHashMap<PendingIntent, Alarm> sAlarms = new LinkedHashMap<>();
 
-	/* AOSP: "If there is already an alarm scheduled for the same IntentSender, that previous alarm
-	 * will first be canceled." */
 	/* AOSP AlarmManagerService: an alarm rings 5 seconds from now at the earliest (MIN_FUTURITY), and a repeating one
-	 * not more often than once a minute (MIN_INTERVAL). Without that an app whose alarm starts a service that sets the
-	 * alarm again for "now" (Complica4) would never come to anything else. */
+	 * at most once a minute (MIN_INTERVAL) */
 	private static final long MIN_FUTURITY = 5000;
 	private static final long MIN_INTERVAL = 60000;
+	/* the clock of the Handler stands still while the computer sleeps, so the time is looked at now and then */
+	private static final long CHECK_INTERVAL = 60000;
+	/* an alarm clock that could not ring for this long (the computer was off) does not ring any more */
+	private static final long ALARM_CLOCK_TOO_LATE = 10 * 60000;
+
+	private static final class Alarm {
+		final PendingIntent operation;
+		final boolean elapsed; // elapsedRealtime(), else currentTimeMillis()
+		long time;
+		final long period;     // 0: once
+		boolean wake;          // starts the app when it is not running
+		AlarmClockInfo clock;
+
+		Alarm(PendingIntent operation, boolean elapsed, long time, long period, boolean wake) {
+			this.operation = operation;
+			this.elapsed = elapsed;
+			this.time = time;
+			this.period = period;
+			this.wake = wake;
+		}
+
+		long delay() {
+			return time - (elapsed ? SystemClock.elapsedRealtime() : System.currentTimeMillis());
+		}
+	}
 
 	private static long delayUntil(int type, long triggerTime) {
 		long now = type == ELAPSED_REALTIME_WAKEUP || type == ELAPSED_REALTIME ? SystemClock.elapsedRealtime() : System.currentTimeMillis();
 		return Math.max(MIN_FUTURITY, triggerTime - now);
 	}
 
-	private static void schedule(PendingIntent operation, Runnable r, long delay) {
+	private static Alarm schedule(int type, long triggerTime, long period, boolean wake, PendingIntent operation) {
+		boolean elapsed = type == ELAPSED_REALTIME_WAKEUP || type == ELAPSED_REALTIME;
+		long now = elapsed ? SystemClock.elapsedRealtime() : System.currentTimeMillis();
+		Alarm alarm = new Alarm(operation, elapsed, now + delayUntil(type, triggerTime), period, wake && type == RTC_WAKEUP);
 		synchronized (sAlarms) {
-			sClocks.remove(operation);
-			Runnable old = sAlarms.put(operation, r);
-			if (old != null)
-				sHandler.removeCallbacks(old);
+			sAlarms.remove(operation);
+			sAlarms.put(operation, alarm);
 		}
-		sHandler.postDelayed(r, delay);
+		changed();
+		return alarm;
 	}
 
-	/* a one-shot alarm is gone once it went off */
-	private static void delivered(PendingIntent operation, Runnable r) {
-		synchronized (sAlarms) {
-			if (sAlarms.get(operation) == r) {
-				sAlarms.remove(operation);
-				sClocks.remove(operation);
+	private static final Runnable sCheck = new Runnable() {
+		@Override
+		public void run() {
+			List<Alarm> due = new ArrayList<>();
+			synchronized (sAlarms) {
+				for (Alarm alarm : sAlarms.values()) {
+					if (alarm.delay() <= 0)
+						due.add(alarm);
+				}
+				for (Alarm alarm : due) {
+					if (alarm.period == 0)
+						sAlarms.remove(alarm.operation); // a one-shot alarm is gone once it went off
+					else // AOSP: the times that were missed count as one
+						alarm.time += alarm.period * (1 + -alarm.delay() / alarm.period);
+				}
 			}
+			for (Alarm alarm : due) {
+				Slog.i(TAG, "delivering alarm: " + alarm.operation);
+				alarm.operation.send();
+			}
+			changed();
+		}
+	};
+
+	private static final Runnable sSave = new Runnable() {
+		@Override
+		public void run() {
+			save();
+		}
+	};
+
+	/* waits for the next alarm and writes the file, once for all changes that come together */
+	private static void changed() {
+		long delay = CHECK_INTERVAL;
+		synchronized (sAlarms) {
+			for (Alarm alarm : sAlarms.values())
+				delay = Math.min(delay, alarm.delay());
+			sHandler.removeCallbacks(sCheck);
+			if (!sAlarms.isEmpty())
+				sHandler.postDelayed(sCheck, Math.max(0, delay));
+			sHandler.removeCallbacks(sSave);
+			sHandler.postDelayed(sSave, 100);
 		}
 	}
+
+	private static boolean sRestored;
+	private static String sSaved = "";
+
+	private static File file() {
+		return new File(ATLLoadedApp.getPrimaryApplication().getApplication().getDataDir(), "atl_alarms");
+	}
+
+	/* {"at": milliseconds since 1970, "wake": .., "every": period, "clock": .., "type", "code", "flags", "intent"} per line */
+	private static void save() {
+		if (!sRestored)
+			return;
+		StringBuilder lines = new StringBuilder();
+		synchronized (sAlarms) {
+			for (Alarm alarm : sAlarms.values()) {
+				try {
+					JSONObject line = alarm.operation.toJson();
+					if (line == null)
+						continue;
+					line.put("at", alarm.elapsed ? (System.currentTimeMillis() + alarm.delay()) / 1000 * 1000 : alarm.time);
+					line.put("wake", alarm.wake);
+					line.put("every", alarm.period);
+					line.put("clock", alarm.clock != null);
+					lines.append(line).append('\n');
+				} catch (JSONException e) {
+					Slog.w(TAG, "cannot write " + alarm.operation + ": " + e);
+				}
+			}
+		}
+		String text = lines.toString();
+		if (text.equals(sSaved))
+			return;
+		File file = file();
+		File part = new File(file.getPath() + ".part");
+		try {
+			Files.write(part.toPath(), text.getBytes(StandardCharsets.UTF_8));
+			if (part.renameTo(file))
+				sSaved = text;
+		} catch (IOException e) {
+			Slog.w(TAG, "cannot write the alarms: " + e);
+		}
+	}
+
+	/* after Application.onCreate() of the main process: the alarms that were set before this start */
+	@Export
+	static void restore() {
+		boolean missed = false;
+		try {
+			sSaved = new String(Files.readAllBytes(file().toPath()), StandardCharsets.UTF_8);
+			for (String text : sSaved.split("\n")) {
+				if (text.isEmpty())
+					continue;
+				JSONObject line = new JSONObject(text);
+				long at = line.getLong("at");
+				if (line.getBoolean("clock") && System.currentTimeMillis() - at > ALARM_CLOCK_TOO_LATE) {
+					missed = true;
+					continue;
+				}
+				PendingIntent operation = PendingIntent.fromJson(line);
+				Alarm alarm = new Alarm(operation, false, at, line.getLong("every"), line.getBoolean("wake"));
+				if (line.getBoolean("clock"))
+					alarm.clock = new AlarmClockInfo(at, null);
+				synchronized (sAlarms) {
+					if (!sAlarms.containsKey(operation)) // else the app has set it anew
+						sAlarms.put(operation, alarm);
+				}
+			}
+		} catch (NoSuchFileException e) {
+		} catch (IOException | JSONException | URISyntaxException | RuntimeException e) {
+			Slog.w(TAG, "cannot read the alarms: " + e);
+		}
+		sRestored = true;
+		changed();
+		if (missed) {
+			/* Android forgets the alarms when it is off and tells the apps when it is on again; alarm clocks then
+			 * set their next one */
+			Application application = ATLLoadedApp.getPrimaryApplication().getApplication();
+			application.sendBroadcast(new Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(application.getPackageName()));
+		}
+	}
+
+	/* whether an app that was started for an alarm still has something to do for the user */
+	@Export
+	static boolean isBusy() {
+		synchronized (sAlarms) {
+			for (Alarm alarm : sAlarms.values()) {
+				if (alarm.delay() < 30000)
+					return true;
+			}
+		}
+		return new NotificationManager().getActiveNotifications().length > 0;
+	}
+
 
 	public void setRepeating(int type, long triggerTime, long interval, PendingIntent operation) {
 		Slog.i(TAG, "setRepeating(" + type + ", " + triggerTime + ", " + interval + ", " + operation + ") called");
@@ -77,25 +242,21 @@ public class AlarmManager {
 		if (operation == null)
 			throw new NullPointerException("cancel() called with a null PendingIntent");
 		synchronized (sAlarms) {
-			sClocks.remove(operation);
-			Runnable old = sAlarms.remove(operation);
-			if (old != null)
-				sHandler.removeCallbacks(old);
+			sAlarms.remove(operation);
 		}
+		changed();
 	}
 
 	/* AOSP AlarmManager.cancelAll(): all alarms of the app */
 	public void cancelAll() {
 		Slog.i(TAG, "cancelAll() called");
 		synchronized (sAlarms) {
-			sClocks.clear();
-			for (Runnable alarm : sAlarms.values())
-				sHandler.removeCallbacks(alarm);
 			sAlarms.clear();
 			for (ListenerAlarm alarm : sListenerAlarms.values())
 				alarm.handler.removeCallbacks(alarm);
 			sListenerAlarms.clear();
 		}
+		changed();
 	}
 
 	/* AOSP AlarmManager.cancel(OnAlarmListener): null throws, an unknown listener is only logged */
@@ -211,35 +372,18 @@ public class AlarmManager {
 
 	public void setInexactRepeating(int type, long triggerTime, long interval, PendingIntent operation) {
 		Slog.i(TAG, "setInexactRepeating(" + type + ", " + triggerTime + ", " + interval + ", " + operation + ") called");
-		final long period = Math.max(MIN_INTERVAL, interval);
-		long delay = delayUntil(type, triggerTime);
-		Slog.i(TAG, "setInexactRepeating() delay: " + DateUtils.formatElapsedTime(delay) + " interval: " + DateUtils.formatElapsedTime(interval));
-		schedule(operation, new Runnable() {
-			@Override
-			public void run() {
-				Slog.i(TAG, "delivering repeating alarm: " + operation);
-				operation.send();
-				sHandler.postDelayed(this, period);
-			}
-		}, delay);
+		schedule(type, triggerTime, Math.max(MIN_INTERVAL, interval), false, operation);
 	}
 
 	public void setExact(int type, long triggerTime, PendingIntent operation) {
 		Slog.i(TAG, "setExact(" + type + ", " + triggerTime + ", " + operation + ") called");
-		long delay = delayUntil(type, triggerTime);
-		Slog.i(TAG, "setExact() delay: " + DateUtils.formatElapsedTime(delay));
-		schedule(operation, new Runnable() {
-			@Override
-			public void run() {
-				delivered(operation, this);
-				Slog.i(TAG, "delivering alarm: " + operation);
-				operation.send();
-			}
-		}, delay);
+		schedule(type, triggerTime, 0, true, operation);
 	}
 
 	public void set(int type, long triggerTime, PendingIntent operation) {
-		setExact(type, triggerTime, operation);
+		Slog.i(TAG, "set(" + type + ", " + triggerTime + ", " + operation + ") called");
+		/* exact up to Android 4.3 */
+		schedule(type, triggerTime, 0, ATLLoadedApp.getPrimaryApplication().getApplication().getApplicationInfo().targetSdkVersion < 19, operation);
 	}
 
 	public void setExactAndAllowWhileIdle(int type, long triggerAtMillis, PendingIntent operation) {
@@ -249,19 +393,17 @@ public class AlarmManager {
 	/* AOSP setAlarmClock(): an exact RTC_WAKEUP alarm at the trigger time that the system also reports as the
 	 * user's next alarm (getNextAlarmClock()) */
 	public void setAlarmClock(AlarmClockInfo info, PendingIntent operation) {
-		setExact(RTC_WAKEUP, info.getTriggerTime(), operation);
-		synchronized (sAlarms) {
-			sClocks.put(operation, info);
-		}
+		Slog.i(TAG, "setAlarmClock(" + info.getTriggerTime() + ", " + operation + ") called");
+		schedule(RTC_WAKEUP, info.getTriggerTime(), 0, true, operation).clock = info;
 	}
 
 	/* AOSP getNextAlarmClock(): the alarm clock that goes off next; the other apps' are not known to ATL */
 	public AlarmClockInfo getNextAlarmClock() {
 		synchronized (sAlarms) {
 			AlarmClockInfo next = null;
-			for (AlarmClockInfo info : sClocks.values())
-				if (next == null || info.getTriggerTime() < next.getTriggerTime())
-					next = info;
+			for (Alarm alarm : sAlarms.values())
+				if (alarm.clock != null && (next == null || alarm.clock.getTriggerTime() < next.getTriggerTime()))
+					next = alarm.clock;
 			return next;
 		}
 	}

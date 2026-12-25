@@ -135,6 +135,19 @@ public class PendingIntent implements Parcelable {
 		}
 	}
 
+	/* for AlarmManager's file: what getIntentSender() made this from; null when it cannot be made again */
+	org.json.JSONObject toJson() throws org.json.JSONException {
+		if (key == null || intent == null || canceled)
+			return null;
+		return new org.json.JSONObject().put("type", type).put("code", requestCode).put("flags", key.flags)
+		    .put("intent", intent.toUri(Intent.URI_INTENT_SCHEME));
+	}
+
+	static PendingIntent fromJson(org.json.JSONObject json) throws org.json.JSONException, java.net.URISyntaxException {
+		Intent intent = Intent.parseUri(json.getString("intent"), Intent.URI_INTENT_SCHEME);
+		return getIntentSender(json.getInt("type"), json.getInt("code"), intent, json.getInt("flags"));
+	}
+
 	public static PendingIntent getBroadcast(Context context, int requestCode, Intent intent, int flags) {
 		return getIntentSender(2, requestCode, intent, flags);
 	}

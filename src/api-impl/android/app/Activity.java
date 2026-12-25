@@ -2714,6 +2714,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	private static native void nativeMoveTaskToBack();
+	static native boolean nativeIsWindowClosed();
 
 	public void setFinishOnTouchOutside(boolean finish) {
 	}

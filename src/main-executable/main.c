@@ -967,7 +967,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	if (!atl_process_name && uri_option && *uri_option && forward_uri_to_running_app(G_APPLICATION(app), uri_option))
 		exit(0);
 	const char *package_name;
-	jobject activity_object;
+	jobject activity_object = NULL;
 	jobject application_object;
 
 	char **apk_classpaths = g_new0(gchar *, nfiles + 1); // +1 for NULL terminator for g_strjoinv
@@ -1145,8 +1145,20 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		}
 	}
 
+	/* started for an alarm that is due while the app is not open (apk_starter/alarms.py): as after its window was closed
+	 * (activity_window_close_request()), no activity and no window until one is started */
+	gboolean alarm_start = !atl_process_name && getenv("ATL_ALARM_START") != NULL;
+
+	if (!d->apk_instrumentation_class && !d->install && !d->install_internal && !atl_process_name) {
+		J__AlarmManager__restore(env);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+	}
+
 	// construct main Activity
-	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name) {
+	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name && !alarm_start) {
 		activity_object = J__Activity__createMainActivity(env, _JSTRING(d->apk_main_activity_class),
 		                                                  _INTPTR(window), (uri_option && *uri_option) ? _JSTRING(uri_option) : NULL);
 		if ((*env)->ExceptionCheck(env)) {
@@ -1334,7 +1346,9 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	GtkDropTarget *drop_target = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_COPY);
 	g_signal_connect(drop_target, "drop", G_CALLBACK(on_drop), NULL);
 	gtk_widget_add_controller(window, GTK_EVENT_CONTROLLER(drop_target));
-	if (!atl_process_name)
+	if (alarm_start)
+		activity_window_start_closed();
+	else if (!atl_process_name)
 		gtk_window_present(GTK_WINDOW(window));
 
 	// set package name as application id for window icon on Wayland. Needs a {package_name}.desktop file defining the icon
@@ -1348,7 +1362,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	if (!atl_process_name && getenv("ATL_NEW_MENU_ENTRY"))
 		atl_new_menu_entry();
 
-	if (!atl_process_name) // in another process, once its window shows (Activity.nativeShowWindowFor())
+	if (!atl_process_name && !alarm_start) // in another process, once its window shows (Activity.nativeShowWindowFor())
 		update_config_for_window(GTK_WINDOW(window));
 
 	if (!d->apk_instrumentation_class && app_icon_path) {
@@ -1385,7 +1399,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 
 	if (!d->apk_instrumentation_class && !atl_process_name) {
-		activity_start(env, activity_object);
+		if (activity_object)
+			activity_start(env, activity_object);
 
 		g_timeout_add(10, G_SOURCE_FUNC(hacky_on_window_focus_changed_callback), env);
 	}
@@ -1415,7 +1430,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 static void activate(GtkApplication *app, struct jni_callback_data *d)
 {
 	if (window) { // this is not the first launch, but a DBus activate request to the running app
-		gtk_window_present(GTK_WINDOW(window));
+		activity_window_present();
 		return;
 	}
 	fprintf(stderr, "error: usage: ./android-translation-layer [app.apk] [-l path/to/activity]\n"

@@ -1045,6 +1045,39 @@ void activity_window_present(void)
 	}
 }
 
+/* ends a process that was started for an alarm, once it has no notification, no foreground service, no window and no
+ * further alarm in the next moments */
+#define ALARM_START_CHECK_SECONDS 10
+static gboolean alarm_start_check(gpointer user_data)
+{
+	if (!window_closed) // the user opened it, now it ends with its window
+		return G_SOURCE_REMOVE;
+	JNIEnv *env = get_jni_env();
+	gboolean busy = foreground_services > 0 || J__AlarmManager__isBusy(env);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	if (busy)
+		return G_SOURCE_CONTINUE;
+	activity_app_quit();
+	return G_SOURCE_REMOVE;
+}
+
+/* the start for an alarm: the app runs as if its window had been closed while a foreground service goes on */
+void activity_window_start_closed(void)
+{
+	window_closed = TRUE;
+	window_hidden = TRUE;
+	gtk_widget_realize(GTK_WIDGET(window));
+	g_timeout_add_seconds(ALARM_START_CHECK_SECONDS, alarm_start_check, NULL);
+}
+
+JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsWindowClosed(JNIEnv *env, jclass class)
+{
+	return window_closed;
+}
+
 void activity_app_quit(void)
 {
 	app_quitting = TRUE;
@@ -2080,6 +2113,10 @@ void activity_start(JNIEnv *env, jobject activity_object)
 	}
 
 	activity_backlog = g_list_prepend(activity_backlog, _REF(activity_object));
+	if (window_closed) { // e.g. the full-screen intent of an alarm
+		window_closed = window_hidden = FALSE;
+		gtk_window_present(window);
+	}
 	/* the decor view is added to AtlPages when the activity is shown (pages_show()) */
 	activity_update_current(env);
 	transition_from = NULL;
