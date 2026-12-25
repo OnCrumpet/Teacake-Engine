@@ -27,9 +27,9 @@ JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1wants_1bitmap_1sca
 	return atl_snapshot_wants_texture_scale();
 }
 
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1set_1bitmap_1scale(JNIEnv *env, jclass this_class, jfloat scale)
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1set_1bitmap_1scale(JNIEnv *env, jclass this_class, jfloat scale_x, jfloat scale_y)
 {
-	atl_snapshot_texture_scale(scale);
+	atl_snapshot_texture_scale(scale_x, scale_y);
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIJ(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong texture_ptr, jint x, jint y, jint width, jint height, jlong paint_ptr)

@@ -309,14 +309,25 @@ public class GskCanvas extends DisplayListCanvas {
 
 	@Override
 	public void scale(float sx, float sy) {
-		native_scale(snapshot, sx, sy);
+		/* A scale of zero (or NaN) leaves nothing of what is drawn. GSK's renderers cannot draw below such a matrix. */
+		if (!(sx != 0 && sy != 0)) {
+			clipRect(0, 0, 0, 0);
+		} else {
+			native_scale(snapshot, sx, sy);
+		}
 		state_stack.peek().preScale(sx, sy);
 	}
 
 	@Override
 	public void concat(Matrix matrix) {
 		if (matrix != null) {
-			native_concat(snapshot, matrix.native_instance);
+			float[] m = new float[9];
+			matrix.getValues(m);
+			float det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+			if (det == 0 || det != det) // as in scale()
+				clipRect(0, 0, 0, 0);
+			else
+				native_concat(snapshot, matrix.native_instance);
 			state_stack.peek().preConcat(matrix);
 		}
 	}
@@ -387,12 +398,10 @@ public class GskCanvas extends DisplayListCanvas {
 		}
 		/* under the bitmap's lock: another thread may change its pixels meanwhile (see Bitmap) */
 		synchronized (bitmap) {
-			if (WANTS_BITMAP_SCALE && !(this instanceof CairoCanvas) && bitmap.getWidth() * bitmap.getHeight() >= 128 * 128) {
-				Matrix matrix = new Matrix();
-				getMatrix(matrix);
+			if (WANTS_BITMAP_SCALE && !(this instanceof CairoCanvas)) {
 				float[] m = new float[9];
-				matrix.getValues(m);
-				native_set_bitmap_scale((float)Math.max(Math.hypot(m[0], m[3]), Math.hypot(m[1], m[4])));
+				state_stack.peek().getValues(m);
+				native_set_bitmap_scale((float)Math.hypot(m[0], m[3]), (float)Math.hypot(m[1], m[4]));
 			}
 			if (src == null)
 				native_drawBitmap(snapshot, imageOf(bitmap), dst.left, dst.top, dst.width(), dst.height(), paint != null ? paint.paint : default_paint.paint);
@@ -752,7 +761,7 @@ public class GskCanvas extends DisplayListCanvas {
 	/* without a graphics card the size in which a bitmap appears is needed to draw it quickly */
 	private static final boolean WANTS_BITMAP_SCALE = native_wants_bitmap_scale();
 	private static native boolean native_wants_bitmap_scale();
-	private static native void native_set_bitmap_scale(float scale);
+	private static native void native_set_bitmap_scale(float scale_x, float scale_y);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
 	protected native void native_strokeRect(long snapshot, float left, float top, float right, float bottom, long paint);

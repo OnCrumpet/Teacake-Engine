@@ -442,11 +442,12 @@ static GdkTexture *halve_texture(GdkTexture *texture)
 }
 
 /* the scale from the coordinates of the next atl_snapshot_append_texture() in this thread to pixels; 0: unknown */
-static __thread float next_texture_scale;
+static __thread float next_texture_scale[2];
 
-void atl_snapshot_texture_scale(float scale)
+void atl_snapshot_texture_scale(float scale_x, float scale_y)
 {
-	next_texture_scale = scale * MAX(atl_display_info.scale_factor, 1);
+	next_texture_scale[0] = scale_x * MAX(atl_display_info.scale_factor, 1);
+	next_texture_scale[1] = scale_y * MAX(atl_display_info.scale_factor, 1);
 }
 
 gboolean atl_snapshot_wants_texture_scale(void)
@@ -459,10 +460,13 @@ gboolean atl_snapshot_wants_texture_scale(void)
  * of it; a picture of some size is drawn from its pixels instead. */
 void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds)
 {
-	float w = bounds->size.width, h = bounds->size.height, scale = next_texture_scale;
-	next_texture_scale = 0;
+	float w = bounds->size.width, h = bounds->size.height;
+	float scale_x = next_texture_scale[0], scale_y = next_texture_scale[1];
+	next_texture_scale[0] = next_texture_scale[1] = 0;
 	int width = gdk_texture_get_width(texture), height = gdk_texture_get_height(texture);
 	if (!(w > 0 && h > 0 && isfinite(w) && isfinite(h) && isfinite(bounds->origin.x) && isfinite(bounds->origin.y)))
+		return;
+	if (scale_x > 0 && scale_y > 0 && MIN(w * scale_x, h * scale_y) < 0.01f) // nor for such a small one: cairo's number format overflows
 		return;
 	if (!draws_with_cairo() || !GDK_IS_MEMORY_TEXTURE(texture) || (gint64)width * height < CAIRO_SURFACE_MIN_PIXELS
 	    || width > G_MAXSHORT || height > G_MAXSHORT || G_BYTE_ORDER != G_LITTLE_ENDIAN) {
@@ -473,8 +477,8 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	/* A picture shown at less than half its size is drawn from a copy that is halved as often as that takes, like the
 	 * mipmaps of a graphics card. cairo would go through all of its pixels each time. */
 	int level = 0;
-	if (scale > 0)
-		for (float ratio = MIN(width / (w * scale), height / (h * scale)); ratio >= 2 && level < 12; ratio /= 2)
+	if (scale_x > 0 && scale_y > 0)
+		for (float ratio = MIN(width / (w * scale_x), height / (h * scale_y)); ratio >= 2 && level < 12; ratio /= 2)
 			level++;
 
 	/* converted once for as long as something shows it: the texture has a weak reference, the drawn node one of its own */
@@ -521,7 +525,7 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	cairo_pattern_t *pattern = cairo_pattern_create_for_surface(surface);
 	cairo_surface_destroy(surface);
 	cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
-	if (scale > 0) // the default looks at more pixels to make a picture smaller, which the copy has done
+	if (scale_x > 0) // the default looks at more pixels to make a picture smaller, which the copy has done
 		cairo_pattern_set_filter(pattern, CAIRO_FILTER_BILINEAR);
 	cairo_matrix_t matrix;
 	cairo_matrix_init_scale(&matrix, gdk_texture_get_width(pixels) / w, gdk_texture_get_height(pixels) / h);
@@ -1046,7 +1050,9 @@ void atl_snapshot_concat_matrix(GtkSnapshot *snapshot, const graphene_matrix_t *
 			return;
 		}
 	}
-	gtk_snapshot_transform_matrix(snapshot, matrix);
+	GskTransform *transform = atl_transform_matrix(NULL, matrix, 0, 0);
+	gtk_snapshot_transform(snapshot, transform);
+	gsk_transform_unref(transform);
 }
 
 /* Touch targets per window, as AOSP's InputDispatcher keeps them: a pointer's gesture belongs to the
