@@ -68,6 +68,7 @@ def test_command_and_env(tmp_path):
                    "-X", f"-Djavax.net.ssl.trustStore={p.prefix}/share/apk-starter/cacerts", "-X", "-verbose:jni"]
     env = build_env(p, "org.example.demo", {"LD_LIBRARY_PATH": "/x", "LANG": "de_CH.UTF-8"})
     assert env["LD_LIBRARY_PATH"] == f"{p.prefix}/lib/art:/x" and env["LANG"] == "de_CH.UTF-8"
+    assert env["PATH"] == "/app/bin:/usr/bin:/system/bin"
     assert env["ANDROID_APP_DATA_DIR"] == str(p.data("org.example.demo")) and env["ATL_UGLY_ENABLE_WEBVIEW"] == "1"
     assert p.data("org.example.demo").is_dir()
     assert "ATL_SYSTEM_TITLEBAR" not in env and env["ATL_TITLEBAR"] == "atl"

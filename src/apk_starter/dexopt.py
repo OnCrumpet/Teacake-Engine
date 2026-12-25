@@ -23,10 +23,12 @@ import os
 import platform
 import shutil
 import signal
+import struct
 import subprocess
 import tempfile
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path, PurePosixPath
 
@@ -41,6 +43,7 @@ FLATPAK_INFO = Path("/.flatpak-info")
 ISAS = {"x86_64": ("x86_64", "-ssse3,-sse4.1,-sse4.2,-avx,-avx2,-popcnt"),
         "aarch64": ("arm64", "-a53,-crc,-lse,-fp16,-dotprod")}
 FULL = "speed"          # what ART uses without a filter, i.e. the code quality apps had so far
+PROFILED = "speed-profile"  # in place of FULL for an app that brings a baseline profile, as on Android
 QUICK = "verify"        # Android's install filter without a profile: no AOT code, 6x faster to make
 STALE_TMP_S = 3600
 PAUSE_POLL_S = 0.2      # how often a running compile looks whether an app is being started
@@ -197,8 +200,44 @@ def _failure(proc: subprocess.CompletedProcess) -> str:
     return lines[-1].strip() if lines else f"exit {proc.returncode}"
 
 
+BASELINE = "assets/dexopt/baseline.prof"
+PROFILE_LIMIT = 32 << 20        # of the unpacked profile; the largest seen has under 1 MB
+
+
+def baseline_profile(location: str) -> bytes | None:
+    """The app's list of the methods that matter (AndroidX profileinstaller writes it for ART), as a profile of the
+    APK at `location`; None if there is none for this ART (format 010).
+
+    Its dex files are called "base.apk" or "classes2.dex" there; ART looks for "<file name of the APK>[!classes2.dex]"
+    (ProfileCompilationInfo::GetProfileDexFileKey()). Everything else stays as it is, and dex2oat checks it."""
+    try:
+        with zipfile.ZipFile(location) as z:
+            info = z.getinfo(BASELINE)
+            if info.file_size > PROFILE_LIMIT:
+                return None
+            raw = z.read(info)
+        count, unpacked, packed = struct.unpack_from("<BII", raw, 8)
+        if raw[:8] != b"pro\x00010\x00" or unpacked > PROFILE_LIMIT:
+            return None
+        body = zlib.decompressobj().decompress(raw[17:17 + packed], PROFILE_LIMIT)
+        name, pos, heads = os.path.basename(location), 0, b""
+        for _index in range(count):
+            size, classes, methods, checksum, ids = struct.unpack_from("<HHIII", body, pos)
+            dex = body[pos + 16:pos + 16 + size].decode("utf-8").rpartition("!")[2].rpartition(":")[2]
+            pos += 16 + size
+            key = (name if dex == "classes.dex" or dex.endswith(".apk") else f"{name}!{dex}").encode()
+            heads += struct.pack("<HHIII", len(key), classes, methods, checksum, ids) + key
+        if len(body) != unpacked or pos > len(body):
+            return None
+    except (OSError, KeyError, ValueError, RuntimeError, EOFError, struct.error, zlib.error, zipfile.BadZipFile):
+        return None
+    body = heads + body[pos:]
+    packed_body = zlib.compress(body, 1)
+    return raw[:8] + struct.pack("<BII", count, len(body), len(packed_body)) + packed_body
+
+
 def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, flt: str, idle: bool,
-             keep: Callable[[], bool] = lambda: True, pausable: bool = True) -> bool:
+             keep: Callable[[], bool] = lambda: True, pausable: bool = True, profile: bytes | None = None) -> bool:
     """Compile into a private directory next to the target, then rename: never rewrite a mapped file.
     False if `keep()` said no after the compile (somebody else was faster): nothing is replaced.
     `pausable`: stopped while another app is being started (urgent()); not for the runtime, which every start needs."""
@@ -211,10 +250,14 @@ def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, 
     if idle:                                        # next to a running app: half of the processor, less memory
         jobs = max(1, jobs // 2)
     try:
+        with_profile = []
+        if profile is not None:
+            (tmp / "profile").write_bytes(profile)
+            with_profile = [f"--profile-file={tmp / 'profile'}"]
         proc = _run(["dex2oat", f"--dex-file={location}", f"--oat-file={tmp / out.name}",
                      f"--instruction-set={isa}", f"--instruction-set-features={features}", "--host",
                      f"--boot-image={boot_image(paths)}", f"--class-loader-context={context}",
-                     f"--compiler-filter={flt}", f"-j{jobs}"],
+                     f"--compiler-filter={flt}", f"-j{jobs}", *with_profile],
                     env, idle, (lambda: urgent_active(paths, own=location)) if pausable else None)
         if proc.returncode != 0 or not (tmp / out.name).is_file():
             raise DexoptError(_failure(proc))
@@ -347,7 +390,9 @@ def app_filter(paths: Paths, location: str) -> str | None:
 
 def compile_app(paths: Paths, env: Mapping[str, str], location: str, flt: str, idle: bool = False,
                 is_urgent: bool = False) -> None:
-    """dex2oat for the APK at `location` (the path ATL is given). Skipped if another process compiles it,
+    """dex2oat for the APK at `location` (the path ATL is given). FULL for an app with a baseline profile means the
+    methods of the profile only, as on Android: a third of the work and a fifth of the disk space (K-9 Mail: 4 s of
+    processor time instead of 12, 24 MB instead of 76), and ART's JIT compiles whatever else gets hot. Skipped if another process compiles it,
     unless `is_urgent` (the app is being started, inside urgent()): then the app gets its code now if it has
     none, whoever else works on it. While an app is being started, the compile of every other app is paused."""
     lock = paths.cache_home / "apk-starter" / "locks" / (cache_file(paths, location).name + ".lock")
@@ -355,8 +400,15 @@ def compile_app(paths: Paths, env: Mapping[str, str], location: str, flt: str, i
         if not got and (not is_urgent or app_filter(paths, location) is not None):
             return
         apk = _apk_id(location)
-        if _dex2oat(paths, env, location, app_context(paths), flt, idle,
-                    keep=(lambda: True) if got else (lambda: app_filter(paths, location) is None)):
+        profile = baseline_profile(location) if flt == FULL else None
+        keep = (lambda: True) if got else (lambda: app_filter(paths, location) is None)
+        try:
+            made = _dex2oat(paths, env, location, app_context(paths), PROFILED if profile else flt, idle, keep, profile=profile)
+        except DexoptError:
+            if not profile:
+                raise
+            made = _dex2oat(paths, env, location, app_context(paths), flt, idle, keep)
+        if made:
             _write(_state_file(paths, location), json.dumps({"key": runtime_key(paths), "apk": apk, "filter": flt}))
 
 

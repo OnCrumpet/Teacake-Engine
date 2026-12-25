@@ -1,8 +1,10 @@
 """Ahead-of-time preparation: boot image, app code (dex2oat) and native libraries, like Android's install dexopt."""
 import json
 import os
+import struct
 import time
 import types
+import zlib
 from pathlib import Path
 
 import pytest
@@ -147,6 +149,34 @@ def test_app_compile_replaces_files_and_remembers_the_filter(art, tmp_path):
     assert dexopt.app_filter(art.paths, loc) is None
 
 
+def _profile(names, tail=b"the methods", version=b"010\0"):
+    body = b"".join(struct.pack("<HHIII", len(n), 1, 2, 3, 4) + n for n in names) + tail
+    packed = zlib.compress(body)
+    return b"pro\0" + version + struct.pack("<BII", len(names), len(body), len(packed)) + packed
+
+
+def test_a_baseline_profile_takes_the_place_of_full(art, tmp_path):
+    apk = make_apk(tmp_path / "demo.apk", manifest=axml_manifest(),
+                   files={dexopt.BASELINE: _profile([b"base.apk", b"classes2.dex"])})
+    body = zlib.decompress(dexopt.baseline_profile(str(apk))[17:])
+    assert body == b"".join(struct.pack("<HHIII", len(n), 1, 2, 3, 4) + n
+                            for n in (b"demo.apk", b"demo.apk!classes2.dex")) + b"the methods"
+    dexopt.compile_app(art.paths, art.env, str(apk), dexopt.QUICK)
+    dexopt.compile_app(art.paths, art.env, str(apk), dexopt.FULL)
+    quick, full = art.calls()
+    assert arg(quick, "--compiler-filter=") == "verify" and not any(a.startswith("--profile") for a in quick["args"])
+    assert arg(full, "--compiler-filter=") == "speed-profile" and arg(full, "--profile-file=").endswith("/profile")
+    assert dexopt.app_filter(art.paths, str(apk)) == dexopt.FULL                 # nothing left to do for it
+
+
+@pytest.mark.parametrize("data", [b"", b"pro\0", _profile([b"base.apk"], version=b"015\0"), _profile([b"base.apk"])[:-12],
+                                  b"pro\x00010\x00" + struct.pack("<BII", 200, 11, 19) + zlib.compress(b"the methods")])
+def test_a_profile_that_cannot_be_read_is_left_out(art, tmp_path, data):
+    apk = make_apk(tmp_path / "demo.apk", manifest=axml_manifest(), files={dexopt.BASELINE: data})
+    dexopt.compile_app(art.paths, art.env, str(apk), dexopt.FULL)
+    assert arg(art.calls()[-1], "--compiler-filter=") == dexopt.FULL
+
+
 def test_app_state_is_stale_after_a_flatpak_update(art, tmp_path):
     loc = str(make_apk(tmp_path / "demo.apk", manifest=axml_manifest()))
     dexopt.ensure_runtime(art.paths, art.env, lambda m: None)
@@ -275,7 +305,7 @@ def test_urgent_compile_keeps_better_code_that_arrived_meanwhile(art, tmp_path, 
     state = {"n": 0}
     keep_real = dexopt._dex2oat
 
-    def dex2oat(paths, env, location, context, flt, idle, keep=lambda: True):
+    def dex2oat(paths, env, location, context, flt, idle, keep=lambda: True, **kwargs):
         def keep_after_full():
             if state["n"] == 0:
                 state["n"] = 1
@@ -283,7 +313,7 @@ def test_urgent_compile_keeps_better_code_that_arrived_meanwhile(art, tmp_path, 
                     {"key": dexopt.runtime_key(paths), "apk": dexopt._apk_id(location), "filter": "speed"}))
                 dexopt.cache_file(paths, location).write_bytes(b"full")
             return keep()
-        return keep_real(paths, env, location, context, flt, idle, keep_after_full)
+        return keep_real(paths, env, location, context, flt, idle, keep_after_full, **kwargs)
     monkeypatch.setattr(dexopt, "_dex2oat", dex2oat)
     with dexopt._flock(lock):
         dexopt.compile_app(art.paths, art.env, loc, "verify", is_urgent=True)

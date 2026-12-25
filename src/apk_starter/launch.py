@@ -132,6 +132,8 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
         env["ATL_APP_ICON"] = str(paths.icon(pkg))     # for ATL's title bar; ATL cannot draw adaptive icons
     if "GSK_RENDERER" not in env and software_graphics():
         env["GSK_RENDERER"] = "gl"
+    # programs that only Android has (getprop); the desktop's own come first
+    env["PATH"] = f"{base.get('PATH', '/app/bin:/usr/bin')}:/system/bin"
     art = f"{paths.prefix}/lib/art"
     old = base.get("LD_LIBRARY_PATH", "")
     env["LD_LIBRARY_PATH"] = f"{art}:{old}" if old else art
