@@ -560,11 +560,12 @@ public class Layout {
 				drawPango(canvas, p.layout, p.x, lineShifts[p.firstLine], lines < p.lineCount ? native_get_line_bottom(p.layout, lines - 1) : -1);
 			} else {
 				for (int l = 0; l < lines; l++) {
-					/* each line on its own: cut to its band, the first from the top and the last to the bottom */
 					canvas.save();
-					canvas.clipRect(-1e6f, l == 0 ? -1e6f : native_get_line_top(p.layout, l) + lineShifts[p.firstLine + l],
-					                1e6f, l == p.lineCount - 1 ? 1e6f : native_get_line_bottom(p.layout, l) + lineShifts[p.firstLine + l]);
-					drawPango(canvas, p.layout, p.x, lineShifts[p.firstLine + l], -1);
+					canvas.translate(p.x, lineShifts[p.firstLine + l]);
+					if (canvas instanceof GskCanvas)
+						native_draw_line(p.layout, ((GskCanvas)canvas).snapshot, paint.paint, l);
+					else
+						native_draw_custom_canvas(p.layout, canvas, paint, l);
 					canvas.restore();
 				}
 			}
@@ -580,7 +581,7 @@ public class Layout {
 		if (canvas instanceof GskCanvas)
 			native_draw(pango, ((GskCanvas)canvas).snapshot, paint.paint);
 		else
-			native_draw_custom_canvas(pango, canvas, paint);
+			native_draw_custom_canvas(pango, canvas, paint, -1);
 		canvas.restore();
 	}
 
@@ -753,7 +754,7 @@ public class Layout {
 		if (canvas instanceof GskCanvas)
 			native_draw(layout, ((GskCanvas)canvas).snapshot, paint.paint);
 		else
-			native_draw_custom_canvas(layout, canvas, paint);
+			native_draw_custom_canvas(layout, canvas, paint, -1);
 		drawReplacements(canvas);
 		if (topPadding != 0)
 			canvas.restore();
@@ -1503,7 +1504,8 @@ public class Layout {
 	protected native void native_set_ellipsize(long layout, int ellipsize_mode, float ellipsize_width);
 	protected native int native_get_ellipsis_count(long layout, int line);
 	protected native void native_draw(long layout, long snapshot, long paint);
-	protected native void native_draw_custom_canvas(long layout, Canvas canvas, Paint paint);
+	protected native void native_draw_custom_canvas(long layout, Canvas canvas, Paint paint, int onlyLine);
+	private native void native_draw_line(long layout, long snapshot, long paint, int line);
 	protected native int native_get_line_for_offset(long layout, int offset);
 	protected native float native_get_primary_horizontal(long layout, int offset);
 	protected native float native_get_secondary_horizontal(long layout, int offset);

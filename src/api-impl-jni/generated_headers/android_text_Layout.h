@@ -240,10 +240,18 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw
 /*
  * Class:     android_text_Layout
  * Method:    native_draw_custom_canvas
- * Signature: (JLandroid/graphics/Canvas;Landroid/graphics/Paint;)V
+ * Signature: (JLandroid/graphics/Canvas;Landroid/graphics/Paint;I)V
  */
 JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas
-  (JNIEnv *, jobject, jlong, jobject, jobject);
+  (JNIEnv *, jobject, jlong, jobject, jobject, jint);
+
+/*
+ * Class:     android_text_Layout
+ * Method:    native_draw_line
+ * Signature: (JJJI)V
+ */
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1line
+  (JNIEnv *, jobject, jlong, jlong, jlong, jint);
 
 /*
  * Class:     android_text_Layout

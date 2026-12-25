@@ -368,13 +368,64 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw(JNIEnv *env, jobjec
 	pango_layout_iter_free(pango_iter);
 }
 
-JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNIEnv *env, jobject object, jlong layout, jobject canvas, jobject paint)
+/* the layout with its lines far apart, so that a clip around one of them cuts off nothing of its letters */
+#define SPACED_LAYOUT_GAP (200 * PANGO_SCALE)
+static PangoLayout *spaced_layout(PangoLayout *layout)
+{
+	PangoLayout *spaced = g_object_get_data(G_OBJECT(layout), "atl-spaced");
+	guint serial = pango_layout_get_serial(layout);
+	if (spaced && GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(layout), "atl-spaced-serial")) == serial)
+		return spaced;
+	spaced = pango_layout_copy(layout);
+	pango_layout_set_line_spacing(spaced, 0);
+	pango_layout_set_spacing(spaced, SPACED_LAYOUT_GAP);
+	g_object_set_data_full(G_OBJECT(layout), "atl-spaced", spaced, g_object_unref);
+	g_object_set_data(G_OBJECT(layout), "atl-spaced-serial", GUINT_TO_POINTER(serial));
+	return spaced;
+}
+
+/* one line, at its place in the layout. The line table of a text with a small line height puts the lines closer
+ * together than their letters are high: AOSP then draws them over each other's bands, nothing is cut. */
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1line(JNIEnv *env, jobject object, jlong layout, jlong snapshot_ptr, jlong paint_ptr, jint line)
+{
+	PangoLayout *spaced = spaced_layout(_PTR(layout));
+	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
+	struct AndroidPaint *android_paint = _PTR(paint_ptr);
+	PangoRectangle to, from;
+	PangoLayoutIter *iter = pango_layout_get_iter(_PTR(layout));
+	PangoLayoutIter *spaced_iter = pango_layout_get_iter(spaced);
+	for (int i = 0; i < line; i++) {
+		pango_layout_iter_next_line(iter);
+		pango_layout_iter_next_line(spaced_iter);
+	}
+	int baseline = pango_layout_iter_get_baseline(iter), spaced_baseline = pango_layout_iter_get_baseline(spaced_iter);
+	pango_layout_iter_get_line_extents(iter, NULL, &to);
+	pango_layout_iter_get_line_extents(spaced_iter, NULL, &from);
+	pango_layout_iter_free(iter);
+	pango_layout_iter_free(spaced_iter);
+
+	float x = android_paint->alignment == PANGO_ALIGN_LEFT ? 0 : (float)to.width / PANGO_SCALE;
+	if (android_paint->alignment == PANGO_ALIGN_CENTER)
+		x /= 2;
+	gtk_snapshot_save(snapshot);
+	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(-x, (float)(baseline - spaced_baseline) / PANGO_SCALE));
+	gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(-1e5f, (float)(from.y - SPACED_LAYOUT_GAP / 2) / PANGO_SCALE, 2e5f, (float)(from.height + SPACED_LAYOUT_GAP) / PANGO_SCALE));
+	android_paint_append_layout(snapshot, spaced, android_paint);
+	gtk_snapshot_pop(snapshot);
+	gtk_snapshot_restore(snapshot);
+}
+
+// only_line: -1 for all lines
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNIEnv *env, jobject object, jlong layout, jobject canvas, jobject paint, jint only_line)
 {
 	PangoLayout *pango_layout = PANGO_LAYOUT(_PTR(layout));
+	int line = 0;
 
 	const gchar *text = pango_layout_get_text(pango_layout);
 	PangoLayoutIter *pango_iter = pango_layout_get_iter(pango_layout);
 	do {
+		if (only_line >= 0 && line++ != only_line)
+			continue;
 		PangoLayoutLine *pango_line = pango_layout_iter_get_line_readonly(pango_iter);
 
 		/* the line's length is in bytes of UTF-8, the Java string counts UTF-16 units: hand over

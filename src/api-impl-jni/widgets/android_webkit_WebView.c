@@ -1,7 +1,10 @@
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <math.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <gio/gunixinputstream.h>
 #include <gio/gunixsocketaddress.h>
 #include <glib/gstdio.h>
@@ -285,14 +288,34 @@ static gboolean intercept_take_document(guint64 page_id, const char *uri)
 	return ask;
 }
 
+// for the pages whose document the app answered, see there
+static const char *worker_script(void)
+{
+	static GBytes *script = NULL;
+	if (g_once_init_enter_pointer(&script))
+		g_once_init_leave_pointer(&script, g_resources_lookup_data("/com/gitlab/android-translation-layer/android-translation-layer/web_worker.js", 0, NULL) ?: g_bytes_new_static("", 1));
+	return g_bytes_get_data(script, NULL); // GLib ends a resource's data with a zero byte
+}
+
+static GHashTable *intercept_origins; // page id -> origin of the document the app answered; under intercept_lock
+
+static char *uri_origin(const char *uri)
+{
+	const char *host = strstr(uri, "://");
+	return host ? g_strndup(uri, host + 3 - uri + strcspn(host + 3, "/?#")) : NULL;
+}
+
 static gboolean frame_scripts_reply(JNIEnv *env, const char *request, GOutputStream *out)
 {
 	(*env)->PushLocalFrame(env, 16);
 	char **field = g_strsplit(request, "\t", 3);
 	jobjectArray scripts = NULL;
+	gboolean answered = FALSE; // by the app: the page's document
 	if (g_strv_length(field) == 3) {
+		gpointer page = GUINT_TO_POINTER(g_ascii_strtoull(field[0], NULL, 10));
 		g_mutex_lock(&intercept_lock);
-		jweak weak = g_hash_table_lookup(intercept_pages, GUINT_TO_POINTER(g_ascii_strtoull(field[0], NULL, 10)));
+		answered = intercept_origins && !g_strcmp0(g_hash_table_lookup(intercept_origins, page), field[1]);
+		jweak weak = g_hash_table_lookup(intercept_pages, page);
 		jobject this = weak ? (*env)->NewLocalRef(env, weak) : NULL;
 		g_mutex_unlock(&intercept_lock);
 		scripts = this ? J__WebView__internalFrameScripts(env, this, _JSTRING(field[1]), field[2][0] == '1') : NULL;
@@ -305,13 +328,17 @@ static gboolean frame_scripts_reply(JNIEnv *env, const char *request, GOutputStr
 	g_strfreev(field);
 	g_autoptr(GString) reply = g_string_new(NULL);
 	jsize count = scripts ? (*env)->GetArrayLength(env, scripts) : 0;
-	g_string_append_printf(reply, "%d\n", count);
+	g_string_append_printf(reply, "%d\n", answered ? MAX(count, 1) + 1 : count);
+	if (answered && !count) // no listener objects
+		g_string_append_printf(reply, "0\n%zu\n%s", strlen(worker_script()), worker_script());
 	for (jsize i = 0; i < count; i++) {
 		jstring script = (*env)->GetObjectArrayElement(env, scripts, i);
 		const char *chars = script ? (*env)->GetStringUTFChars(env, script, NULL) : NULL;
 		g_string_append_printf(reply, "%zu\n%s", chars ? strlen(chars) : 0, chars ? chars : "");
 		if (chars)
 			(*env)->ReleaseStringUTFChars(env, script, chars);
+		if (answered && !i)
+			g_string_append_printf(reply, "%zu\n%s", strlen(worker_script()), worker_script());
 	}
 	(*env)->PopLocalFrame(env, NULL);
 	return g_output_stream_write_all(out, reply->str, reply->len, NULL, NULL, NULL);
@@ -530,6 +557,21 @@ static char *intercept_policy(const char *policy)
 		g_free(*directive);
 		*directive = extended;
 	}
+	// workers start as blobs (web_worker.js): add that to worker-src, or to a copy of what stands in for it
+	const char *stand_ins[] = {"worker-src", "child-src", "script-src", "default-src"};
+	for (int i = 0; i < G_N_ELEMENTS(stand_ins); i++) {
+		for (char **directive = directives; *directive; directive++) {
+			const char *name = *directive + strspn(*directive, " \t\r\n");
+			size_t length = strcspn(name, " \t\r\n");
+			if (length != strlen(stand_ins[i]) || g_ascii_strncasecmp(name, stand_ins[i], length))
+				continue;
+			g_autofree char *others = g_strjoinv(";", directives);
+			if (strstr(name + length, "'none'"))
+				return g_steal_pointer(&others);
+			// of two directives of one name the first counts
+			return g_strdup_printf("worker-src%s blob:;%s", name + length, others);
+		}
+	}
 	return g_strjoinv(";", directives);
 }
 
@@ -666,9 +708,179 @@ static void intercept_asked(GObject *source, GAsyncResult *result, gpointer user
 
 static void main_frame_show(WebKitWebView *web_view, GBytes *response, const char *uri);
 
+/* the files of an origin's private file system for web_worker.js: atl-intercept://atl-files/<operation>/<token>[/<path>].
+ * "find" looks for the file named like the token in WebKit's storage and so learns the origin's folder; "read" gives a
+ * file's bytes; "write" has the smallest size the file had since the last one, its new size, and each changed range as
+ * position, length and bytes (numbers are 64 bits, little endian). */
+struct private_file_question {
+	WebKitURISchemeRequest *request;
+	char *storage; // WebKit's folder with one folder for each origin
+	GBytes *body;
+};
+
+static void private_file_question_free(struct private_file_question *question)
+{
+	g_object_unref(question->request);
+	g_free(question->storage);
+	g_bytes_unref(question->body);
+	g_free(question);
+}
+
+static GHashTable *private_file_folders; // token -> the origin's folder; under intercept_lock
+
+static gboolean private_file_find(const char *storage, const char *token)
+{
+	// <storage>/<top origin>/<origin>/FileSystem, both hashed
+	g_autoptr(GDir) tops = g_dir_open(storage, 0, NULL);
+	const char *top, *origin;
+	while (tops && (top = g_dir_read_name(tops))) {
+		g_autofree char *top_path = g_build_filename(storage, top, NULL);
+		g_autoptr(GDir) origins = g_dir_open(top_path, 0, NULL);
+		while (origins && (origin = g_dir_read_name(origins))) {
+			g_autofree char *folder = g_build_filename(top_path, origin, "FileSystem", NULL);
+			g_autofree char *file = g_build_filename(folder, token, NULL);
+			if (!g_file_test(file, G_FILE_TEST_IS_REGULAR))
+				continue;
+			g_mutex_lock(&intercept_lock);
+			if (!private_file_folders)
+				private_file_folders = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+			g_hash_table_insert(private_file_folders, g_strdup(token), g_steal_pointer(&folder));
+			g_mutex_unlock(&intercept_lock);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+// opens names[0]/names[1]/... below the folder of the token, never anything outside of it; -1 if there is no such file
+static int private_file_open(const char *token, char **names)
+{
+	g_mutex_lock(&intercept_lock);
+	g_autofree char *folder = private_file_folders ? g_strdup(g_hash_table_lookup(private_file_folders, token)) : NULL;
+	g_mutex_unlock(&intercept_lock);
+	int fd = folder && names[0] ? open(folder, O_PATH | O_DIRECTORY | O_CLOEXEC) : -1;
+	for (char **name = names; fd >= 0 && *name; name++) {
+		g_autofree char *plain = g_uri_unescape_string(*name, "/");
+		int next = -1;
+		if (plain && plain[0] && strcmp(plain, ".") && strcmp(plain, ".."))
+			next = openat(fd, plain, O_NOFOLLOW | O_CLOEXEC | (name[1] ? O_PATH | O_DIRECTORY : O_RDWR));
+		close(fd);
+		fd = next;
+	}
+	return fd;
+}
+
+static gboolean private_file_write(int fd, const guint8 *data, gsize size)
+{
+	guint64 number[2];
+	if (size < sizeof(number))
+		return FALSE;
+	memcpy(number, data, sizeof(number));
+	if (ftruncate(fd, GUINT64_FROM_LE(number[0])))
+		return FALSE;
+	guint64 length = GUINT64_FROM_LE(number[1]);
+	for (gsize offset = sizeof(number); offset < size;) {
+		if (size - offset < sizeof(number))
+			return FALSE;
+		memcpy(number, data + offset, sizeof(number));
+		offset += sizeof(number);
+		guint64 position = GUINT64_FROM_LE(number[0]), count = GUINT64_FROM_LE(number[1]);
+		if (count > size - offset)
+			return FALSE;
+		while (count) {
+			ssize_t written = pwrite(fd, data + offset, count, position);
+			if (written < 0 && errno == EINTR)
+				continue;
+			if (written <= 0)
+				return FALSE;
+			offset += written;
+			position += written;
+			count -= written;
+		}
+	}
+	return !ftruncate(fd, length) && !fdatasync(fd);
+}
+
+static void private_file_thread(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)
+{
+	struct private_file_question *question = task_data;
+	// "atl-intercept:", "", "atl-files", operation, token, path...
+	g_auto(GStrv) part = g_strsplit(webkit_uri_scheme_request_get_uri(question->request), "/", -1);
+	GBytes *answer = NULL;
+	// 24 random bytes
+	if (g_strv_length(part) >= 5 && g_str_has_prefix(part[4], ".atl-") && strlen(part[4]) == 53 && strspn(part[4] + 5, "0123456789abcdef") == 48) {
+		if (!strcmp(part[3], "find")) {
+			if (private_file_find(question->storage, part[4]))
+				answer = g_bytes_new(NULL, 0);
+		} else {
+			int fd = private_file_open(part[4], part + 5);
+			struct stat info;
+			if (fd < 0 || fstat(fd, &info) || !S_ISREG(info.st_mode)) {
+				// no such file
+			} else if (!strcmp(part[3], "write")) {
+				gsize size;
+				const guint8 *data = g_bytes_get_data(question->body, &size);
+				if (private_file_write(fd, data, size))
+					answer = g_bytes_new(NULL, 0);
+			} else if (!strcmp(part[3], "read")) {
+				guint8 *data = g_try_malloc(info.st_size + 1);
+				gsize size = 0;
+				ssize_t count = 0;
+				while (data && size < info.st_size && ((count = read(fd, data + size, info.st_size - size)) > 0 || (count < 0 && errno == EINTR)))
+					size += MAX(count, 0);
+				if (data && count >= 0)
+					answer = g_bytes_new_take(data, size);
+				else
+					g_free(data);
+			}
+			if (fd >= 0)
+				close(fd);
+		}
+	}
+	g_task_return_pointer(task, answer, (GDestroyNotify)g_bytes_unref);
+}
+
+static void private_file_answered(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	struct private_file_question *question = g_task_get_task_data(G_TASK(result));
+	g_autoptr(GBytes) answer = g_task_propagate_pointer(G_TASK(result), NULL);
+	g_autoptr(GInputStream) stream = answer ? g_memory_input_stream_new_from_bytes(answer) : g_memory_input_stream_new();
+	g_autoptr(WebKitURISchemeResponse) response = webkit_uri_scheme_response_new(stream, answer ? g_bytes_get_size(answer) : 0);
+	webkit_uri_scheme_response_set_content_type(response, "application/octet-stream");
+	webkit_uri_scheme_response_set_status(response, answer ? 200 : 404, NULL);
+	SoupMessageHeaders *headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+	soup_message_headers_append(headers, "Access-Control-Allow-Origin", "*"); // who knows the token may read
+	webkit_uri_scheme_response_set_http_headers(response, headers);
+	webkit_uri_scheme_request_finish_with_response(question->request, response);
+}
+
+static void private_file_request(WebKitURISchemeRequest *request)
+{
+	struct private_file_question *question = g_new0(struct private_file_question, 1);
+	question->request = g_object_ref(request);
+	WebKitNetworkSession *session = webkit_web_view_get_network_session(webkit_uri_scheme_request_get_web_view(request));
+	question->storage = g_build_filename(webkit_website_data_manager_get_base_data_directory(webkit_network_session_get_website_data_manager(session)) ?: "/nonexistent", "storage", NULL);
+	g_autoptr(GOutputStream) body = g_memory_output_stream_new_resizable();
+	GInputStream *in = webkit_uri_scheme_request_get_http_body(request);
+	if (in) {
+		g_output_stream_splice(body, in, G_OUTPUT_STREAM_SPLICE_NONE, NULL, NULL);
+		g_object_unref(in);
+	}
+	g_output_stream_close(body, NULL, NULL);
+	question->body = g_memory_output_stream_steal_as_bytes(G_MEMORY_OUTPUT_STREAM(body));
+	GTask *task = g_task_new(NULL, NULL, private_file_answered, NULL);
+	g_task_set_task_data(task, question, (GDestroyNotify)private_file_question_free);
+	g_task_run_in_thread(task, private_file_thread);
+	g_object_unref(task);
+}
+
 // WebKit's handler of the atl-intercept: scheme
 static void intercept_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
 {
+	if (g_str_has_prefix(webkit_uri_scheme_request_get_uri(request), INTERCEPT_SCHEME "://atl-files/")) {
+		private_file_request(request);
+		return;
+	}
 	gpointer key, bytes = NULL;
 	gboolean document = FALSE;
 	g_mutex_lock(&intercept_lock);
@@ -933,6 +1145,12 @@ static void main_frame_show(WebKitWebView *web_view, GBytes *response, const cha
 			charset = g_strstrip(g_strdup(charset_start + strlen("charset=")));
 	}
 	g_strfreev(line);
+	char *origin = uri_origin(uri);
+	g_mutex_lock(&intercept_lock);
+	if (!intercept_origins)
+		intercept_origins = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+	g_hash_table_insert(intercept_origins, GUINT_TO_POINTER(webkit_web_view_get_page_id(web_view)), origin);
+	g_mutex_unlock(&intercept_lock);
 	if (!mime_type || !strcmp(mime_type, "text/html")) {
 		GBytes *document = intercept_document(body);
 		g_bytes_unref(body);
@@ -1591,6 +1809,8 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 /* Web APIs that Chromium's WebView has and that WebKitGTK contains, switched off by default */
 static void enable_chromium_features(WebKitSettings *settings)
 {
+	if (getenv("ATL_WEB_CONSOLE")) // for debugging: all messages of the pages, also those of workers
+		webkit_settings_set_enable_write_console_messages_to_stdout(settings, TRUE);
 	static const char *const names[] = {
 		"ScreenOrientationAPI",
 		"RequestIdleCallback",
