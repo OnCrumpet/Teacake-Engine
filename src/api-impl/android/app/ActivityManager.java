@@ -210,11 +210,24 @@ public class ActivityManager {
 		return ret;
 	}
 
-	public boolean isLowRamDevice() { return false; }
+	public boolean isLowRamDevice() {
+		return isLowRamDeviceStatic();
+	}
 
-	/* AOSP ActivityManager.isLowRamDeviceStatic(): ro.config.low_ram, not set on a desktop */
+	/* AOSP ActivityManager.isLowRamDeviceStatic(): ro.config.low_ram, which Google asks of phones with up to 2 GB
+	 * (Android Go); MemTotal is what the kernel left of it. Apps save memory then */
 	public static boolean isLowRamDeviceStatic() {
-		return false;
+		return LowRam.VALUE;
+	}
+
+	private static class LowRam {
+		static final boolean VALUE = lowRam();
+
+		private static boolean lowRam() {
+			MemoryInfo info = new MemoryInfo();
+			new ActivityManager().getMemoryInfo(info);
+			return info.totalMem > 0 && info.totalMem <= 2L << 30;
+		}
 	}
 	/* AOSP ActivityManager.LOCK_TASK_MODE_* and getLockTaskModeState(): no task is ever locked */
 	public static final int LOCK_TASK_MODE_NONE = 0;
@@ -366,8 +379,15 @@ public class ActivityManager {
 		return new ConfigurationInfo();
 	}
 
-	public int getMemoryClass() { return 20; }      // suggested heap size in MB
-	public int getLargeMemoryClass() { return 60; } // value chosen arbitrarily
+	/* AOSP: dalvik.vm.heapgrowthlimit and dalvik.vm.heapsize in MB, here those of main.c's create_vm(). Image loaders
+	 * (Glide, Coil, Picasso) make their cache a part of it: with too little, pictures are decoded again at each scroll */
+	public int getMemoryClass() {
+		return isLowRamDeviceStatic() ? 128 : 256;
+	}
+
+	public int getLargeMemoryClass() {
+		return isLowRamDeviceStatic() ? 256 : 512;
+	}
 
 	/* AOSP ActivityManagerService.fillInProcMemInfoLocked(): the process's own ids and its importance; ATL
 	 * does not track whether the app is visible, it counts as the top app (IMPORTANCE_FOREGROUND, state TOP) */
