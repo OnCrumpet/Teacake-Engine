@@ -339,16 +339,24 @@ public class PathParser {
 			for (int k = 0; k < val.length; k += incr) {
 				switch (cmd) {
 					case 'm': // moveto - Start a new sub-path (relative)
-						path.rMoveTo(val[k + 0], val[k + 1]);
 						currentX += val[k + 0];
 						currentY += val[k + 1];
+						if (k > 0) { // hwui VectorDrawableUtils: more pairs of a moveto are lines (SVG)
+							path.rLineTo(val[k + 0], val[k + 1]);
+							break;
+						}
+						path.rMoveTo(val[k + 0], val[k + 1]);
 						currentSegmentStartX = currentX;
 						currentSegmentStartY = currentY;
 						break;
 					case 'M': // moveto - Start a new sub-path
-						path.moveTo(val[k + 0], val[k + 1]);
 						currentX = val[k + 0];
 						currentY = val[k + 1];
+						if (k > 0) {
+							path.lineTo(val[k + 0], val[k + 1]);
+							break;
+						}
+						path.moveTo(val[k + 0], val[k + 1]);
 						currentSegmentStartX = currentX;
 						currentSegmentStartY = currentY;
 						break;
