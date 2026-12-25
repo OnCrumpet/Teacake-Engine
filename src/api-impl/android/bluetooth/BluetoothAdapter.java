@@ -91,10 +91,11 @@ public final class BluetoothAdapter {
 		mAttributionSource = AdapterService.context().getAttributionSource();
 	}
 
-	/* null without Bluetooth (BluetoothManager service missing in AOSP) */
+	/* null without Bluetooth (BluetoothManager service missing in AOSP), except for an app that a device without
+	 * Bluetooth could not even install: such apps do not check for null, so they get an adapter that stays off */
 	public static synchronized BluetoothAdapter getDefaultAdapter() {
 		if (sAdapter == null) {
-			if (!AdapterService.isAvailable())
+			if (!AdapterService.isAvailable() && !AdapterService.isRequired())
 				return null;
 			sAdapter = new BluetoothAdapter();
 		}

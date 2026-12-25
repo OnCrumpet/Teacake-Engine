@@ -167,7 +167,7 @@ static void atl_edit_measure(GtkWidget *widget, GtkOrientation orientation, int 
 		height = MAX(height, edit->min_lines * edit->line_height);
 	*natural = height;
 	*natural_baseline = edit->baseline;
-	*minimum_baseline = -1;
+	*minimum_baseline = 0; // as the minimum height
 }
 
 static GtkSizeRequestMode atl_edit_get_request_mode(GtkWidget *widget)

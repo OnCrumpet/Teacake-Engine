@@ -1279,6 +1279,11 @@ public class Resources {
 		if (found) {
 			return;
 		}
+		/* aapt puts the framework's default app icon into drawable-v26 only, as an adaptive icon, so an app that sees
+		 * an older SDK_INT does not find it. The same icon is there as pictures. */
+		if (id == com.android.internal.R.drawable.sym_def_app_icon && mAssets.getResourceValue(com.android.internal.R.mipmap.sym_def_app_icon, 0, outValue, resolveRefs)) {
+			return;
+		}
 		if (mSystem != null && mSystem.mAssets == this.mAssets)
 			throw new NotFoundException("Resource ID #0x" + Integer.toHexString(id) + " (System assets)");
 		throw new NotFoundException("Resource ID #0x" + Integer.toHexString(id));

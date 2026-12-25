@@ -1,14 +1,17 @@
 package com.android.bluetooth.btservice;
 
 import android.Manifest;
+import android.atl.ATLLoadedApp;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.FeatureInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.PackageParser;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -86,6 +89,23 @@ public final class AdapterService implements Bluez.Observer {
 	public static boolean isAvailable() {
 		Bluez b = Bluez.get();
 		return b.isPresent() && b.adapterPath() != null;
+	}
+
+	/* true if the app asks for a device with Bluetooth: with uses-feature, or, as aapt and the stores count it, with a
+	 * Bluetooth permission and no word on the feature */
+	public static boolean isRequired() {
+		PackageParser.Package pkg = ATLLoadedApp.getPrimaryApplication().pkg;
+		boolean mentioned = false;
+		if (pkg.reqFeatures != null) {
+			for (FeatureInfo feature : pkg.reqFeatures) {
+				if (!PackageManager.FEATURE_BLUETOOTH.equals(feature.name) && !PackageManager.FEATURE_BLUETOOTH_LE.equals(feature.name))
+					continue;
+				if ((feature.flags & FeatureInfo.FLAG_REQUIRED) != 0)
+					return true;
+				mentioned = true;
+			}
+		}
+		return !mentioned && (pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH) || pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH_CONNECT));
 	}
 
 	public Bluez bluez() {

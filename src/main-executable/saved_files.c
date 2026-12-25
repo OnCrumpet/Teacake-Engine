@@ -3,8 +3,9 @@
  *
  * In the app's external storage such a directory is a real one that holds links: to everything in the user's folder and
  * to everything the app saved before. An app that lists or reads it needs nothing more. Only what makes, renames or
- * deletes an entry in it is caught here, and realpath(), which would tell the app where the links lead: the functions of
- * glibc with the same names, which this program, as the first one in the search order, replaces for all libraries in it. */
+ * deletes an entry in it is caught here, and realpath() and getcwd(), which would tell the app where the links lead: the
+ * functions of glibc with the same names, which this program, as the first one in the search order, replaces for all
+ * libraries in it. */
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
@@ -53,7 +54,7 @@ static struct {
 };
 static const char *save_dir; // NULL: nothing is caught
 
-/* folders and what the app knows them as, for realpath() */
+/* folders and what the app knows them as, for realpath() and getcwd() */
 #define STORAGE "/storage/emulated/0"
 static struct {
 	char *real;
@@ -519,26 +520,42 @@ int rename(const char *from, const char *to)
 	return 0;
 }
 
+/* write what the app knows `path` as to `shown`, which has room for PATH_MAX bytes; false: it knows the path itself */
+static bool show_path(const char *path, char *shown)
+{
+	for (int i = 0; i < shown_count; i++) {
+		size_t len = strlen(shown_as[i].real);
+		if (!strncmp(path, shown_as[i].real, len) && (!path[len] || path[len] == '/'))
+			return snprintf(shown, PATH_MAX, "%s%s", shown_as[i].shown, path + len) < PATH_MAX;
+	}
+	return false;
+}
+
 char *realpath(const char *path, char *resolved)
 {
 	REAL(realpath);
-	char *result = real(path, resolved);
-	for (int i = 0; result && i < shown_count; i++) {
-		size_t len = strlen(shown_as[i].real);
-		if (strncmp(result, shown_as[i].real, len) || (result[len] && result[len] != '/'))
-			continue;
-		size_t shown_len = strlen(shown_as[i].shown), rest = strlen(result + len);
-		if (shown_len + rest >= PATH_MAX)
-			break;
-		if (!resolved && shown_len > len) { // the caller frees it
-			char *larger = realloc(result, shown_len + rest + 1);
-			if (!larger)
-				break;
-			result = larger;
-		}
-		memmove(result + shown_len, result + len, rest + 1);
-		memcpy(result, shown_as[i].shown, shown_len);
-		break;
+	char *result = real(path, resolved), shown[PATH_MAX];
+	if (!result || !show_path(result, shown))
+		return result;
+	if (resolved)
+		return strcpy(resolved, shown);
+	free(result);
+	return strdup(shown); // the caller frees it
+}
+
+/* the same path as realpath(): SuperTuxKart takes the one for the start of the other */
+char *getcwd(char *buf, size_t size)
+{
+	REAL(getcwd);
+	char path[PATH_MAX], shown[PATH_MAX];
+	if (!shown_count || !real(path, sizeof(path)) || !show_path(path, shown))
+		return real(buf, size);
+	size_t needed = strlen(shown) + 1;
+	if ((buf || size) && size < needed) {
+		errno = buf && !size ? EINVAL : ERANGE;
+		return NULL;
 	}
-	return result;
+	if (!buf && !(buf = malloc(size ? size : needed)))
+		return NULL;
+	return memcpy(buf, shown, needed);
 }

@@ -15,6 +15,7 @@ def fails(function, *args):
         return errno.errorcode[e.errno]
 assert sorted(os.listdir("Music")) == ["Album", "song.mp3"]
 assert open("Music/song.mp3").read() == "song"
+assert os.path.basename(os.getcwd()) == "app"
 # the user's files are for reading
 assert fails(os.unlink, "Music/song.mp3") == "EROFS"
 assert fails(os.rename, "Music/song.mp3", "Music/other") == "EROFS"
