@@ -660,19 +660,51 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1fillBitmapShader(JNI
 	cairo_surface_destroy(image);
 }
 
+/* Android mixes the colors of a gradient premultiplied, so a transparent stop has no color of its own; cairo (and GSK's
+ * cairo renderer) mixes them plain, which shows its black. Such a stop gets the color of its neighbor, or two stops
+ * with that of either side, which looks the same both ways. Takes stops, returns new ones. */
+GskColorStop *android_transparent_stops(GskColorStop *stops, int *n_stops)
+{
+	int n = *n_stops, k = 0;
+	GskColorStop *out = g_new(GskColorStop, 2 * n + 1);
+	for (int i = 0; i < n; i++) {
+		if (stops[i].color.alpha > 0) {
+			out[k++] = stops[i];
+			continue;
+		}
+		const GskColorStop *before = i > 0 && stops[i - 1].color.alpha > 0 ? &stops[i - 1] : NULL;
+		const GskColorStop *after = i + 1 < n && stops[i + 1].color.alpha > 0 ? &stops[i + 1] : NULL;
+		if (before && after && gdk_rgba_equal(&before->color, &after->color))
+			before = NULL;
+		if (!before && !after)
+			out[k++] = stops[i];
+		if (before)
+			out[k++] = (GskColorStop){stops[i].offset, {before->color.red, before->color.green, before->color.blue, 0}};
+		if (after)
+			out[k++] = (GskColorStop){stops[i].offset, {after->color.red, after->color.green, after->color.blue, 0}};
+	}
+	g_free(stops);
+	*n_stops = k;
+	return out;
+}
+
 static void add_color_stops(JNIEnv *env, cairo_pattern_t *pattern, jintArray colors_arr, jfloatArray positions_arr)
 {
 	jsize n_stops = (*env)->GetArrayLength(env, colors_arr);
 	jint *colors = (*env)->GetIntArrayElements(env, colors_arr, NULL);
 	jfloat *positions = positions_arr ? (*env)->GetFloatArrayElements(env, positions_arr, NULL) : NULL;
-	float previous = 0;
+	GskColorStop *stops = g_new(GskColorStop, n_stops);
 	for (int i = 0; i < n_stops; i++) {
 		float offset = positions ? positions[i] : i / (float)(n_stops - 1);
-		offset = CLAMP(offset, previous, 1.f); /* increasing offsets in [0, 1] */
-		previous = offset;
+		stops[i].offset = CLAMP(offset, i > 0 ? stops[i - 1].offset : 0.f, 1.f); /* increasing offsets in [0, 1] */
 		uint32_t color = colors[i];
-		cairo_pattern_add_color_stop_rgba(pattern, offset, ((color >> 16) & 0xff) / 255., ((color >> 8) & 0xff) / 255., (color & 0xff) / 255., (color >> 24) / 255.);
+		stops[i].color = (GdkRGBA){((color >> 16) & 0xff) / 255.f, ((color >> 8) & 0xff) / 255.f, (color & 0xff) / 255.f, (color >> 24) / 255.f};
 	}
+	int n = n_stops;
+	stops = android_transparent_stops(stops, &n);
+	for (int i = 0; i < n; i++)
+		cairo_pattern_add_color_stop_rgba(pattern, stops[i].offset, stops[i].color.red, stops[i].color.green, stops[i].color.blue, stops[i].color.alpha);
+	g_free(stops);
 	(*env)->ReleaseIntArrayElements(env, colors_arr, colors, JNI_ABORT);
 	if (positions)
 		(*env)->ReleaseFloatArrayElements(env, positions_arr, positions, JNI_ABORT);
@@ -721,12 +753,18 @@ static cairo_pattern_t *sweep_pattern(JNIEnv *env, float cx, float cy, double ra
 		double offset = i == n_stops ? 1 : positions ? positions[i] : i / (double)(n_stops - 1);
 		offset = CLAMP(offset, previous, 1);
 		int slices = ceil((offset - previous) * 16);
+		/* a transparent color is that of the other end, see android_transparent_stops() */
+		double end_color[4];
+		memcpy(end_color, rgba[3] == 0 ? previous_color : rgba, 3 * sizeof(double));
+		end_color[3] = rgba[3];
+		if (previous_color[3] == 0)
+			memcpy(previous_color, rgba, 3 * sizeof(double));
 		double from_color[4];
 		memcpy(from_color, previous_color, sizeof(from_color));
 		for (int s = 0; s < slices; s++) {
 			double to_color[4], part = (s + 1.) / slices;
 			for (int k = 0; k < 4; k++)
-				to_color[k] = previous_color[k] + (rgba[k] - previous_color[k]) * part;
+				to_color[k] = previous_color[k] + (end_color[k] - previous_color[k]) * part;
 			add_slice(pattern, cx, cy, radius, 2 * G_PI * (previous + (offset - previous) * s / slices), 2 * G_PI * (previous + (offset - previous) * part), from_color, to_color);
 			memcpy(from_color, to_color, sizeof(from_color));
 		}

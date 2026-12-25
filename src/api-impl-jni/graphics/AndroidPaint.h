@@ -86,3 +86,5 @@ static inline void android_paint_apply_letter_spacing(PangoLayout *layout, struc
 
 /* android_atl_CairoCanvas.c: the pattern of a RadialGradient from the start circle to the end circle */
 cairo_pattern_t *android_radial_pattern(JNIEnv *env, float start_x, float start_y, float start_radius, float end_x, float end_y, float end_radius, jintArray colors, jfloatArray positions, int tile_mode);
+/* transparent stops of a gradient with the color of their neighbors; takes stops, returns new ones */
+GskColorStop *android_transparent_stops(GskColorStop *stops, int *n_stops);

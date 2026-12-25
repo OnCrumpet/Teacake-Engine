@@ -280,7 +280,7 @@ static GskColorStop *color_stops(JNIEnv *env, jintArray colors_arr, jfloatArray 
 	if (!(tile_mode == TILE_DECAL && inner))
 		memmove(stops, first, n * sizeof(*stops));
 	*n_stops = n;
-	return stops;
+	return android_transparent_stops(stops, n_stops);
 }
 
 /* the shader output is modulated by the paint's alpha */
