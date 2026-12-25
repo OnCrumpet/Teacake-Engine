@@ -127,7 +127,7 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
         env["APK_STARTER_LOCALE"] = locale
     env["ATL_LAUNCH_COMMAND"] = str(paths.program())   # "Open" in the store: the starter starts the package
     env["ATL_UNINSTALL_COMMAND"] = f"{paths.program()} --uninstall-request"     # ACTION_DELETE (package:)
-    env["ATL_ALLOW_FILES_COMMAND"] = f"{paths.program()} --allow-files"  # for the permissions in ATL_ASK_PERMISSIONS
+    env["ATL_ALLOW_COMMAND"] = str(paths.program())     # --allow-files, --allow-microphone: for ATL_ASK_PERMISSIONS
     env["ATL_APP_DETAILS_COMMAND"] = f"{paths.program()} --details"   # ACTION_APPLICATION_DETAILS_SETTINGS
     env.pop("ATL_APP_ICON", None)
     if paths.icon(pkg).is_file():

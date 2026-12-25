@@ -6,7 +6,7 @@ app's area (confine.py). So the app has no access to it. In its PATH there is an
 which asks the Starter over the relay's socket, and the Starter asks the portal, for a sandbox and nothing else:
 
 - it sees the paths that the app itself can use, passed on as open files, so nothing can be exchanged after the check;
-- it has no session bus, on which the portal could be asked again;
+- it has no session bus, on which the portal could be asked again, and sound only as the app has it (sound.py);
 - it has the internet only if the app has."""
 import os
 import socket
@@ -58,6 +58,14 @@ class Request:
         if not self.flags & SANDBOX or not rest:
             raise ValueError("only a program in a sandbox")
         self.command = rest
+
+    def sound(self, server: Path) -> None:
+        """The app's own way to the sound server (sound.py) instead of the server, where a page could record."""
+        if self.share & SHARE["share-sound"]:
+            self.share &= ~SHARE["share-sound"]
+            self.env["PULSE_SERVER"] = f"unix:{server}"
+            self.env.pop("PULSE_CLIENTCONFIG", None)                # the file is not there without share-sound
+            self.expose.append((str(server), True))
 
 
 def open_exposed(expose: Iterable[tuple[str, bool]], rw: Iterable[Path], ro: Iterable[Path]) -> tuple[list[int], list[int]]:

@@ -1,7 +1,7 @@
 """Permissions per app (Spec 18, Phase 3): Android's dangerous permissions by group, as the system's settings show
 them. A group switched off in the window is remembered per app (settings.json) and reaches ATL as the permissions it
-answers «denied» (ATL_DENIED_PERMISSIONS); the default is as before: all allowed, except for the user's files: where
-each app has an area of its own (confine.py), the user is asked first (settings.AppSettings.allowed)."""
+answers «denied» (ATL_DENIED_PERMISSIONS); the default is as before: all allowed, except for what the user is asked
+first (settings.AppSettings.allowed): the microphone, and the files where each app has an area of its own (confine.py)."""
 from collections.abc import Iterable
 
 from .i18n import N_
@@ -26,7 +26,7 @@ GROUPS = (
     ("activity", N_("Physical activity"), ("ACTIVITY_RECOGNITION",)),
     ("notifications", N_("Notifications"), ("POST_NOTIFICATIONS",)),
 )
-FILES = "storage"                       # the group that the Starter asks for
+FILES, MICROPHONE = "storage", "microphone"     # the groups that the Starter asks for
 LABELS = {key: label for key, label, _p in GROUPS}
 
 
@@ -41,6 +41,6 @@ def denied_permissions(denied: Iterable[str]) -> list[str]:
     return sorted(P + p for key, _label, perms in GROUPS if key in off for p in perms)
 
 
-def files_open(requested: Iterable[str], allowed: Iterable[str], denied: Iterable[str]) -> bool:
-    """Does the app want the user's files, and has the user neither allowed nor refused them?"""
-    return FILES in groups(requested) and FILES not in {*allowed, *denied}
+def is_open(key: str, requested: Iterable[str], allowed: Iterable[str], denied: Iterable[str]) -> bool:
+    """Does the app want what is behind one of these groups, and has the user neither allowed nor refused it?"""
+    return key in groups(requested) and key not in {*allowed, *denied}

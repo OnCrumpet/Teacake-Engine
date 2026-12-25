@@ -996,6 +996,15 @@ msgstr "已取消卸载 {app}"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use the microphone?"
+msgstr "允许 {app} 使用麦克风？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then record sound whenever it is open."
+msgstr "它打开期间可以随时录音。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use your files?"
 msgstr "允许 {app} 使用您的文件吗？"
 

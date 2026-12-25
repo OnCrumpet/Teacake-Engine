@@ -84,6 +84,7 @@ class Sandbox:
         self._proxy: subprocess.Popen | None = None
         self._proxy_ready = -1
         self._relay: socket.socket | None = None
+        self._asking = threading.Lock()
         self.bus = self.sockets / f"{os.getpid()}.bus"
         self.relay = self.sockets / f"{os.getpid()}.relay"
 
@@ -289,6 +290,10 @@ class Sandbox:
         if len(argv) == 2 and argv[0] in ("--uninstall-request", "--details") and PACKAGE_RE.fullmatch(argv[1]):
             return subprocess.run([program, *argv], env=env, stdin=subprocess.DEVNULL, stdout=out,
                                   stderr=err).returncode
+        if len(argv) == 2 and argv[0] in ("--allow-files", "--allow-microphone") and argv[1].partition("@")[0] == self.pkg:
+            with self._asking:                                  # out here, where the app cannot answer for the user
+                return subprocess.run([program, *argv], env=dict(self.env), stdin=subprocess.DEVNULL, stdout=out,
+                                      stderr=err).returncode
         launch = argv[2:] if argv[:1] == ["--uri"] and len(argv) == 3 else argv
         if len(launch) == 1 and PACKAGE_RE.fullmatch(launch[0]):
             # another app, in a sandbox of its own: started and not waited for, like ATL's ProcessBuilder.start()

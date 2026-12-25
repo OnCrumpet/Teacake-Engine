@@ -1029,6 +1029,15 @@ msgstr "{app} のアンインストールをキャンセルしました"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use the microphone?"
+msgstr "{app} にマイクの使用を許可しますか？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then record sound whenever it is open."
+msgstr "開いている間はいつでも録音できるようになります。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use your files?"
 msgstr "{app} にファイルの使用を許可しますか？"
 

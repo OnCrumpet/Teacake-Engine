@@ -229,33 +229,37 @@ def run_uninstall(paths: Paths, env: Mapping[str, str], pkg: str) -> int:
         return STATUS_FAILURE
 
 
-def allow_files(paths: Paths, env: Mapping[str, str], request: str) -> int:
-    """The app wants the user's files (permissions.FILES). Exit status 0: allowed, 3: not. As on Android, a second
+def allow(paths: Paths, env: Mapping[str, str], key: str, request: str) -> int:
+    """The app wants the user's files or the microphone (`key`, permissions.py). Exit status 0: allowed, 3: not. As on Android, a second
     «no» is final; the window of APK Starter has the switch."""
     from .cli import cached_apk_info, lang_from_env, read_apk_info
-    from .permissions import FILES, files_open
+    from .permissions import MICROPHONE, is_open
     from .settings import load_settings, save_settings
     pkg, _at, window = request.partition("@")       # the package, and the app's window to stay above
     if not PACKAGE_RE.fullmatch(pkg) or not paths.meta(pkg).is_file():
         return STATUS_FAILURE
     info = cached_apk_info(paths, paths.apk(pkg), lang_from_env(env), read_apk_info)
     app = load_settings(paths.settings()).app(pkg)
-    if FILES in app.allowed:
+    if key in app.allowed:
         return STATUS_SUCCESS
-    if not files_open(info.permissions, app.allowed, app.denied):
+    if not is_open(key, info.permissions, app.allowed, app.denied):
         return STATUS_ABORTED
-    answer = _dialog(env, _("Allow {app} to use your files?").format(app=info.label),
-                     _("It can then see your pictures, videos, music and documents, and change what is in Downloads."),
+    if key == MICROPHONE:
+        question = _("Allow {app} to use the microphone?"), _("It can then record sound whenever it is open.")
+    else:
+        question = (_("Allow {app} to use your files?"),
+                    _("It can then see your pictures, videos, music and documents, and change what is in Downloads."))
+    answer = _dialog(env, question[0].format(app=info.label), question[1],
                      [("no", _("Don't allow")), ("yes", _("Allow"))], window)
     if answer is None:
         return STATUS_FAILURE
     settings = load_settings(paths.settings())              # another window may have changed them meanwhile
     app = settings.app(pkg)
     if answer == "yes":
-        change = {"allowed": (*app.allowed, FILES), "refused": tuple(k for k in app.refused if k != FILES)}
-    elif FILES in app.refused:
-        change = {"denied": (*app.denied, FILES), "refused": tuple(k for k in app.refused if k != FILES)}
+        change = {"allowed": (*app.allowed, key), "refused": tuple(k for k in app.refused if k != key)}
+    elif key in app.refused:
+        change = {"denied": (*app.denied, key), "refused": tuple(k for k in app.refused if k != key)}
     else:
-        change = {"refused": (*app.refused, FILES)}
+        change = {"refused": (*app.refused, key)}
     save_settings(paths.settings(), settings.with_app(pkg, **change))
     return STATUS_SUCCESS if answer == "yes" else STATUS_ABORTED

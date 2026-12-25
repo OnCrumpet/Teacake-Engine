@@ -21,7 +21,7 @@ from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
 from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
-from .permissions import FILES, denied_permissions, files_open
+from .permissions import FILES, MICROPHONE, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
@@ -46,8 +46,8 @@ RUN_REF = f"{APP_ID}//{_PROFILE}" if PROFILE_RE.fullmatch(_PROFILE) else APP_ID 
 # its own window.
 # Another launcher that makes the entries itself says so with APK_STARTER_MENU_ENTRIES=0.
 MENU_ENTRIES = RUN_REF == APP_ID and os.environ.get("APK_STARTER_MENU_ENTRIES") != "0"
-VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details", "--allow-files",
-                 "--alarm")
+VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details",
+                 "--allow-files", "--allow-microphone", "--alarm")
 DISPLAY_VARS = ("WAYLAND_DISPLAY", "DISPLAY")
 
 
@@ -504,6 +504,7 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--uninstall-request", metavar="PACKAGE", help=argparse.SUPPRESS)  # likewise
     g.add_argument("--details", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app's settings: the window
     g.add_argument("--allow-files", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app wants the user's files
+    g.add_argument("--allow-microphone", metavar="PACKAGE", help=argparse.SUPPRESS)
     g.add_argument("--alarm", metavar="PACKAGE", help=argparse.SUPPRESS)  # an alarm of the app is due (alarms.py)
     g.add_argument("--setup-microg-window", action="store_true", help=argparse.SUPPRESS)  # microG offered: the window
     g.add_argument("--setup-aurora", action="store_true",
@@ -603,9 +604,9 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if args.uninstall_request:
         from . import install_request
         return install_request.run_uninstall(paths, env, args.uninstall_request)
-    if args.allow_files:
+    if request := args.allow_files or args.allow_microphone:
         from . import install_request
-        return install_request.allow_files(paths, env, args.allow_files)
+        return install_request.allow(paths, env, FILES if args.allow_files else MICROPHONE, request)
     if args.details:
         from . import gui
         return gui.run(paths, env, show=args.details)
@@ -754,20 +755,23 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     background.start()
     ended: dict = {}
     try:
+        apart = debug_dir is None and not isolation.enabled(env) and confine.enabled(env)
+        if not args.alarm and info.target_sdk is not None and info.target_sdk < 23:
+            _allow_first(paths, info, env, apart)
+        denied = _ask_later(paths, info, child_env, apart)
         if debug_dir is not None:
             rc = diag.record_restarting(paths, cmd, child_env, debug_dir, info.package,
                                         shots=level == "debug-full")
         elif isolation.enabled(env):               # a sandbox of its own, as Android's user ID per app
             with isolation.Sandbox(paths, info.package, app_id, env) as sandbox:
                 rc = run_atl(sandbox.command(cmd, child_env), dict(env), None, {}, ended)
-        elif confine.enabled(env):                 # in this sandbox, but only with its own files
+        elif apart:                                # in this sandbox, but only with its own files
             opened = [Path(unquote(urlsplit(a[6:]).path)) for a in atl_args if a.startswith("--uri=file:")]
-            if not args.alarm and info.target_sdk is not None and info.target_sdk < 23:
-                _allow_files_first(paths, info, env)
-            denied = _files_and_denied(paths, info, child_env)
-            with confine.Confined(paths, info, app_id, env, denied, opened, child_env) as confined:
+            def microphone() -> bool:              # asked for each recording: the user may change it meanwhile
+                return MICROPHONE in load_settings(paths.settings()).app(info.package).allowed
+            with confine.Confined(paths, info, app_id, env, denied, opened, child_env, microphone) as confined:
                 def renew() -> tuple[dict[str, str], Callable[[], None] | None]:
-                    confined.renew(_files_and_denied(paths, info, child_env))
+                    confined.renew(_ask_later(paths, info, child_env, True))
                     return confined.child_env(child_env), confined.apply
                 rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply, renew)
         else:
@@ -788,28 +792,27 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         background.join(COMPILE_GRACE_S)
 
 
-def _files_and_denied(paths: Paths, info: ApkInfo, child_env: dict[str, str]) -> list[str]:
-    """What the user switched off for the app, and the files until the user allows them: ATL then asks through
-    ATL_ALLOW_FILES_COMMAND and starts the app again, since a running process cannot get more than it began with."""
+def _ask_later(paths: Paths, info: ApkInfo, child_env: dict[str, str], confined: bool) -> list[str]:
+    """What the app does not have: what the user switched off, and what the user has not allowed yet. For that ATL asks
+    through ATL_ALLOW_COMMAND when the app wants it. After a yes to the files it starts the app again, since a running
+    process cannot get more than it began with."""
     app = load_settings(paths.settings()).app(info.package)
-    denied = denied_permissions(app.denied)
-    for name in ("ATL_ASK_PERMISSIONS", "ATL_REFUSED_ONCE"):
+    asked = [key for key in (MICROPHONE, *([FILES] if confined else []))
+             if is_open(key, info.permissions, app.allowed, app.denied)]
+    for name, keys in (("ATL_ASK_PERMISSIONS", asked), ("ATL_REFUSED_ONCE", [k for k in asked if k in app.refused])):
         child_env.pop(name, None)
-    if files_open(info.permissions, app.allowed, app.denied):
-        files = denied_permissions([FILES])
-        child_env["ATL_ASK_PERMISSIONS"] = ",".join(files)
-        if FILES in app.refused:
-            child_env["ATL_REFUSED_ONCE"] = "1"
-        denied += files
-    return denied
+        if keys:
+            child_env[name] = ",".join(denied_permissions(keys))
+    return denied_permissions([*app.denied, *asked])
 
 
-def _allow_files_first(paths: Paths, info: ApkInfo, env: Mapping[str, str]) -> None:
+def _allow_first(paths: Paths, info: ApkInfo, env: Mapping[str, str], confined: bool) -> None:
     """An app from before Android 6 does not ask; Android then does it when the app is opened for the first time."""
-    app = load_settings(paths.settings()).app(info.package)
-    if files_open(info.permissions, app.allowed, app.denied):
-        from . import install_request
-        install_request.allow_files(paths, env, info.package)
+    from . import install_request
+    for key in (MICROPHONE, *([FILES] if confined else [])):
+        app = load_settings(paths.settings()).app(info.package)
+        if is_open(key, info.permissions, app.allowed, app.denied):
+            install_request.allow(paths, env, key, info.package)
 
 
 def _prepare_start(paths: Paths, env: Mapping[str, str], pkg: str, apk: Path) -> list[str]:

@@ -18,9 +18,9 @@ Install, uninstall and starting another app go over a socket to the Starter, whi
 The app reaches the session bus through a filter (as in isolation.py) that leaves out org.freedesktop.portal.Flatpak,
 which would start a process outside of all this; WebKit's processes are started by the Starter (webproc.py). From Linux
 7.1 on Landlock also guards sockets, before that the Starter looks at every connection (guard.py), so that there is no way
-around the filter.
+around the filter. The sound server is behind such a filter as well (sound.py), for the microphone.
 
-What it does not close: what a display server or sound server lets every program do."""
+What it does not close: what a display server lets every program do."""
 import configparser
 import ctypes
 import errno
@@ -37,7 +37,7 @@ import threading
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from . import androidroot, guard, isolation, shaders, webproc
+from . import androidroot, guard, isolation, shaders, sound, webproc
 from .apkinfo import ApkInfo
 from .paths import Paths
 
@@ -52,6 +52,7 @@ MEDIA = {"PICTURES": (*ALL_FILES, "READ_MEDIA_IMAGES"), "VIDEOS": (*ALL_FILES, "
 SYSTEM = ("app", "usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "proc", "sys", "tmp", "run",
           "data", "storage", "sdcard", "system", "apex")
 CAMERAS = ("video", "media", "v4l")
+RECORDS = re.compile(r"pcmC\d+D\d+c|(dsp|audio)\d*")          # ALSA's and OSS's devices that record
 
 # linux/landlock.h; the system calls have the same numbers on all of Linux's architectures
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
@@ -165,16 +166,18 @@ class Confined(isolation.Sandbox):
     """For one start of an app: its folders, the socket to the Starter, and apply() for the new process."""
 
     def __init__(self, paths: Paths, info: ApkInfo, app_id: str, env: Mapping[str, str], denied: Iterable[str],
-                 files: Iterable[Path] = (), graphics: Mapping[str, str] | None = None):
+                 files: Iterable[Path] = (), graphics: Mapping[str, str] | None = None,
+                 microphone: Callable[[], bool] = lambda: False):
         super().__init__(paths, info.package, app_id, env)
         self.graphics = graphics or env         # the app's environment, which chooses GTK's renderer
         self.info, self.denied, self.files = info, tuple(denied), tuple(files)
         # the process IDs of two Flatpak instances are often the same
         name = secrets.token_hex(8)
-        self.relay, self.bus = self.sockets / f"{name}.relay", self.sockets / f"{name}.bus"
+        self.relay, self.bus, self.sound = (self.sockets / f"{name}.{end}" for end in ("relay", "bus", "sound"))
+        self.microphone = microphone
+        self._sound: sound.Sound | None = None
         self.saved: Path | None = None          # the app's folder in Downloads
         self.apply: Callable[[], None] | None = None
-        self._asking = threading.Lock()
         self._guard: guard.Guard | None = None
 
     def open(self) -> None:
@@ -193,8 +196,10 @@ class Confined(isolation.Sandbox):
         shaders.copy_to(self.paths, self.graphics, self.home / "cache")
         self._start_proxy()
         self._start_relay()
+        if self._proxy is not None and (real := sound.server(self.env)) is not None:
+            self._sound = sound.Sound(self.sound, real, self.microphone)
         if self._proxy is not None and landlock_version() < SOCKETS:
-            self._guard = guard.Guard([self._real_bus()], self.sockets, (self.bus, self.relay))
+            self._guard = guard.Guard(self._closed(), self.sockets, (self.bus, self.relay, self.sound))
         self.apply = self._prepare(self._rules())
 
     def renew(self, denied: Iterable[str]) -> None:
@@ -204,15 +209,6 @@ class Confined(isolation.Sandbox):
         self.denied = tuple(denied)
         self._prepare_home(self._desktop_config())
         self.apply = self._prepare(self._rules())
-
-    def run_request(self, request: dict, fds: list[int]) -> int:
-        argv = request.get("argv")
-        if isinstance(argv, list) and len(argv) == 2 and argv[0] == "--allow-files" and isinstance(argv[1], str) \
-                and argv[1].partition("@")[0] == self.pkg and len(fds) == 2:
-            with self._asking:                                  # out here, where the app cannot answer for the user
-                return subprocess.run([str(self.paths.program()), *argv], env=dict(self.env),
-                                      stdin=subprocess.DEVNULL, stdout=fds[0], stderr=fds[1]).returncode
-        return super().run_request(request, fds)
 
     def bus_rules(self) -> list[str]:
         """What the Flatpak may do on the session bus (its manifest and what Flatpak always allows), without
@@ -236,6 +232,9 @@ class Confined(isolation.Sandbox):
         if len(fds) != len(wanted.forward):
             raise ValueError("malformed request")
         rw, ro, _rw_try, _ro_try = self.exposed()
+        if self._sound is not None:
+            wanted.sound(self.sound)
+            rw.append(self.sound)
         exposed = webproc.open_exposed(wanted.expose, rw, ro)
         try:
             return webproc.run(wanted, fds, exposed, caller, self.env["DBUS_SESSION_BUS_ADDRESS"])
@@ -245,6 +244,11 @@ class Confined(isolation.Sandbox):
 
     def _real_bus(self) -> Path:
         return Path(self.env["DBUS_SESSION_BUS_ADDRESS"].partition("path=")[2].partition(",")[0])
+
+    def _closed(self) -> list[Path]:
+        """The sockets that the app only gets behind a filter."""
+        real = sound.server(self.env)
+        return [self._real_bus(), *([real] if self._sound is not None and real is not None else [])]
 
     def _user_dirs(self) -> dict[str, Path]:
         home = Path(self.env.get("HOME", "/"))
@@ -265,13 +269,18 @@ class Confined(isolation.Sandbox):
         rules = [(Path("/", name), ALL) for name in SYSTEM]
         # An older Flatpak gives all devices where a newer one gives the game controllers. The camera only comes
         # through the desktop, which asks the user
-        rules += [(node, ALL) for node in Path("/dev").iterdir() if not node.name.startswith(CAMERAS)]
+        rules += [(node, ALL) for node in Path("/dev").iterdir()
+                  if not node.name.startswith(CAMERAS) and node.name != "snd" and not RECORDS.fullmatch(node.name)]
+        # sound without a server, which the Flatpak gets as well
+        may_record = has(self.info, self.denied, ("RECORD_AUDIO",))
+        rules += [(Path("/dev/snd"), READ_DIR)]
+        rules += [(node, ALL) for node in Path("/dev/snd").glob("*") if may_record or not RECORDS.fullmatch(node.name)]
         # GLib and GTK read what the Flatpak may do; without it GLib says that there is no network
         ro.append(Path("/.flatpak-info"))
         rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
         if self._proxy is not None and self._guard is None:
-            rules += [(p, CONNECT) for p in (self.bus, self.relay, Path("/tmp/.X11-unix"),
-                                             *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), (self._real_bus(),)))]
+            rules += [(p, CONNECT) for p in (self.bus, self.relay, self.sound, Path("/tmp/.X11-unix"),
+                                             *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), self._closed()))]
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():
                 continue
@@ -318,6 +327,8 @@ class Confined(isolation.Sandbox):
         if self._proxy is not None:
             kept["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={self.bus}"
             kept["PATH"] = f"{self.paths.prefix / WEBKIT}:{env.get('PATH', '/usr/bin')}"
+        if self._sound is not None:
+            kept["PULSE_SERVER"] = f"unix:{self.sound}"
         return {**super().child_env(env), **kept}
 
     def close(self) -> None:
@@ -325,6 +336,10 @@ class Confined(isolation.Sandbox):
         if self._guard is not None:
             self._guard.close()
             self._guard = None
+        if self._sound is not None:
+            self._sound.close()
+            self._sound = None
+            self.sound.unlink(missing_ok=True)
         if self.apply is not None:
             os.close(self._ruleset_fd)
             self.apply = None

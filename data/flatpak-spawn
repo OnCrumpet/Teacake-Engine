@@ -6,6 +6,11 @@ import os
 import socket
 import sys
 
+for fd in 0, 1, 2:
+    try:
+        os.fstat(fd)
+    except OSError:                             # an app's Node.js closes its output for the processes it starts
+        os.open("/dev/null", os.O_RDWR)         # takes the lowest free number
 files = [0, 1, 2]
 for argument in sys.argv[1:]:
     if not argument.startswith("--"):

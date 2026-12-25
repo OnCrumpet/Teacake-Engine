@@ -1033,6 +1033,15 @@ msgstr "Desinstalação de {app} cancelada"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use the microphone?"
+msgstr "Permitir que {app} use o microfone?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then record sound whenever it is open."
+msgstr "Ele poderá gravar som sempre que estiver aberto."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use your files?"
 msgstr "Permitir que {app} use seus arquivos?"
 

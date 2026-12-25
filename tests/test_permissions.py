@@ -50,36 +50,47 @@ def installed(tmp_path, monkeypatch, answers):
     info = SimpleNamespace(package="org.a", label="A", permissions=[STORAGE], target_sdk=36)
     monkeypatch.setattr(cli, "cached_apk_info", lambda *a: info)
     monkeypatch.setattr(install_request, "_dialog", lambda *a: answers.pop(0))
-    return p, info, install_request.allow_files
+    return p, info, lambda paths, env, request, key="storage": install_request.allow(paths, env, key, request)
 
 
 def test_the_users_files_are_asked_for(tmp_path, monkeypatch):
-    from apk_starter.cli import _files_and_denied
+    from apk_starter.cli import _ask_later
     answers = ["no", "yes"]
     p, info, allow = installed(tmp_path, monkeypatch, answers)
     env = {}
-    assert STORAGE in _files_and_denied(p, info, env) and STORAGE in env["ATL_ASK_PERMISSIONS"].split(",")
+    assert STORAGE in _ask_later(p, info, env, True) and STORAGE in env["ATL_ASK_PERMISSIONS"].split(",")
     assert "ATL_REFUSED_ONCE" not in env
     assert allow(p, {}, "org.a") == 3
-    assert STORAGE in _files_and_denied(p, info, env) and env["ATL_REFUSED_ONCE"] == "1"
+    assert STORAGE in _ask_later(p, info, env, True) and STORAGE in env["ATL_REFUSED_ONCE"].split(",")
     assert allow(p, {}, "org.a@x11:1") == 0
-    assert _files_and_denied(p, info, env) == [] and env == {}
+    assert _ask_later(p, info, env, True) == [] and env == {}
     assert allow(p, {}, "org.a") == 0 and answers == []             # not asked again
 
 
 def test_a_second_no_is_final(tmp_path, monkeypatch):
-    from apk_starter.cli import _files_and_denied
+    from apk_starter.cli import _ask_later
     p, info, allow = installed(tmp_path, monkeypatch, ["no", "no"])
     assert [allow(p, {}, "org.a") for _ in range(3)] == [3, 3, 3]
     env = {}
-    assert STORAGE in _files_and_denied(p, info, env) and env == {}     # refused, and ATL has nothing to ask
+    assert STORAGE in _ask_later(p, info, env, True) and env == {}     # refused, and ATL has nothing to ask
 
 
 def test_only_apps_that_want_files_are_asked_about():
-    assert permissions.files_open([STORAGE], (), ())
-    assert permissions.files_open(["android.permission.MANAGE_EXTERNAL_STORAGE"], (), ())
-    assert not permissions.files_open(ASKED, (), ())
-    assert not permissions.files_open([STORAGE], ("storage",), ()) and not permissions.files_open([STORAGE], (), ("storage",))
+    def is_open(requested, allowed=(), denied=()):
+        return permissions.is_open("storage", requested, allowed, denied)
+    assert is_open([STORAGE]) and is_open(["android.permission.MANAGE_EXTERNAL_STORAGE"])
+    assert not is_open(ASKED) and not is_open([STORAGE], ("storage",)) and not is_open([STORAGE], (), ("storage",))
+
+
+def test_the_microphone_is_asked_for_apart_from_the_files(tmp_path, monkeypatch):
+    from apk_starter.cli import _ask_later
+    p, info, allow = installed(tmp_path, monkeypatch, ["yes"])
+    record, env = "android.permission.RECORD_AUDIO", {}
+    info.permissions.append(record)
+    assert _ask_later(p, info, env, False) == [record] and env == {"ATL_ASK_PERMISSIONS": record}
+    assert allow(p, {}, "org.a", "microphone") == 0
+    denied = _ask_later(p, info, env, True)
+    assert record not in denied and STORAGE in denied
 
 
 def test_an_app_asks_for_itself_only(tmp_path, monkeypatch):

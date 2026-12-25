@@ -965,6 +965,15 @@ msgstr ""
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use the microphone?"
+msgstr ""
+
+#: src/apk_starter/install_request.py
+msgid "It can then record sound whenever it is open."
+msgstr ""
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use your files?"
 msgstr ""
 

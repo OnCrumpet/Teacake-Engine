@@ -1033,6 +1033,15 @@ msgstr "Verwijderen van {app} geannuleerd"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use the microphone?"
+msgstr "Mag {app} de microfoon gebruiken?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then record sound whenever it is open."
+msgstr "De app kan dan geluid opnemen zolang die geopend is."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use your files?"
 msgstr "{app} toestaan je bestanden te gebruiken?"
 

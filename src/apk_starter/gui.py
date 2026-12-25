@@ -812,7 +812,7 @@ class Window(Gtk.ApplicationWindow):
         opens over the rest."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.sections = box
-        # the dangerous permissions of the manifest, by group: off = ATL answers «denied» (default: all on)
+        # the dangerous permissions of the manifest, by group: off = ATL answers «denied» (default: all on but what the user is asked for)
         self.permission_switches = {}
         try:
             asked = cached_apk_info(self.paths, self.paths.apk(r.package), self.lang, read_apk_info).permissions
@@ -827,7 +827,7 @@ class Window(Gtk.ApplicationWindow):
             denied, allowed = set(mine.denied) - {key}, set(mine.allowed) - {key}
             if not sw.get_active():
                 denied.add(key)
-            elif key == permissions.FILES:
+            elif key in (permissions.FILES, permissions.MICROPHONE):
                 allowed.add(key)
             self.save_app_setting(pkg, denied=tuple(k for k, _l, _p in permissions.GROUPS if k in denied),
                                   allowed=tuple(allowed), refused=tuple(k for k in mine.refused if k != key))
@@ -835,7 +835,7 @@ class Window(Gtk.ApplicationWindow):
             row = Gtk.Box(spacing=12)
             row.append(label(_(permissions.LABELS[key]), hexpand=True))
             on = key not in app.denied
-            if key == permissions.FILES and confine.enabled(self.env):      # until the user allows it
+            if key == permissions.MICROPHONE or key == permissions.FILES and confine.enabled(self.env):      # until the user allows it
                 on = key in app.allowed
             sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
             sw.connect("notify::active", switched, r.package, key)
