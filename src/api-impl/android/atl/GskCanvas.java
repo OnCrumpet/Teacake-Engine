@@ -571,8 +571,12 @@ public class GskCanvas extends DisplayListCanvas {
 			return;
 		if (fillWithShader(left, top, right, bottom, paint))
 			return;
-		/* the native rectangle is filled; an outline is a path */
 		if (paint != null && paint.getStyle() != Paint.Style.FILL) {
+			if (paint.getStrokeJoin() == Paint.Join.MITER && paint.getStrokeMiter() >= 1.5f && paint.getPathEffect() == null
+			    && paint.getShader() == null && left < right && top < bottom) {
+				native_strokeRect(snapshot, left, top, right, bottom, paint.paint);
+				return;
+			}
 			Path path = new Path();
 			path.addRect(left, top, right, bottom, Path.Direction.CW);
 			drawPath(path, paint);
@@ -740,6 +744,7 @@ public class GskCanvas extends DisplayListCanvas {
 
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
+	protected native void native_strokeRect(long snapshot, float left, float top, float right, float bottom, long paint);
 	protected native void native_drawRect(long snapshot, float left, float top, float right, float bottom, long paint);
 	protected native void native_drawPath(long snapshot, long path, int fill_rule, boolean inverse, long paint);
 	protected native void native_fillBitmapShader(long snapshot, long texture, float left, float top, float right, float bottom, int tile_x, int tile_y, long paint);

@@ -387,6 +387,16 @@ static void rounded_rect_path(cairo_t *cr, float left, float top, float right, f
 	cairo_close_path(cr);
 }
 
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1strokeRect(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jlong paint_ptr)
+{
+	struct canvas *c = _PTR(canvas_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	bool group = begin_draw(c, paint, true);
+	cairo_rectangle(c->cr, left, top, right - left, bottom - top);
+	paint_path(c->cr, paint, CAIRO_FILL_RULE_WINDING);
+	end_draw(c, paint, group, true);
+}
+
 JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawRoundRect(JNIEnv *env, jobject this, jlong canvas_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jfloat rx, jfloat ry, jlong paint_ptr)
 {
 	struct canvas *c = _PTR(canvas_ptr);

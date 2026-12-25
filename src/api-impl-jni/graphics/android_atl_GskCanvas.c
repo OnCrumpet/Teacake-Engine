@@ -241,6 +241,31 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, 
 		gtk_snapshot_pop(snapshot);
 }
 
+/* The outline of a rectangle with mitered corners. As a path GSK would draw it with cairo into a picture of the
+ * rectangle's size and upload that, for every frame. */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1strokeRect(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jlong paint_ptr)
+{
+	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
+	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left - width / 2, top - width / 2, right - left + width, bottom - top + width);
+	if (paint->use_color_filter)
+		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
+	bool shadow = android_paint_push_shadow(snapshot, paint);
+	if (paint->is_fill || width >= right - left || width >= bottom - top) {
+		gtk_snapshot_append_color(snapshot, &paint->color, &bounds);
+	} else {
+		GskRoundedRect outline;
+		gsk_rounded_rect_init_from_rect(&outline, &bounds, 0);
+		gtk_snapshot_append_border(snapshot, &outline, (float[4]){width, width, width, width},
+		                           (GdkRGBA[4]){paint->color, paint->color, paint->color, paint->color});
+	}
+	if (shadow)
+		gtk_snapshot_pop(snapshot);
+	if (paint->use_color_filter)
+		gtk_snapshot_pop(snapshot);
+}
+
 /* The color stops of a gradient. GSK repeats a gradient but has no other tile modes: MIRROR is the stops there and
  * back, to be repeated over twice the length; DECAL ends in transparent on both sides (inner: whether there is an
  * outside before the first stop). */
@@ -466,7 +491,20 @@ static void draw_line(GdkSnapshot *snapshot, struct AndroidPaint *paint, jfloat 
 	gtk_snapshot_rotate(snapshot, atl_angle(rotation * 180 / M_PI));
 	float length = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
 	float stroke_width = gsk_stroke_get_line_width(paint->gsk_stroke);
-	gtk_snapshot_append_color(snapshot, &paint->color, &GRAPHENE_RECT_INIT(0, -stroke_width / 2, length, stroke_width));
+	GskLineCap cap = gsk_stroke_get_line_cap(paint->gsk_stroke);
+	graphene_rect_t line = GRAPHENE_RECT_INIT(0, -stroke_width / 2, length, stroke_width);
+	if (cap != GSK_LINE_CAP_BUTT)
+		graphene_rect_inset(&line, -stroke_width / 2, 0);
+	/* the round ends of a line one pixel wide do not show */
+	bool round = cap == GSK_LINE_CAP_ROUND && stroke_width > 1;
+	if (round) {
+		GskRoundedRect ends;
+		gsk_rounded_rect_init_from_rect(&ends, &line, stroke_width / 2);
+		gtk_snapshot_push_rounded_clip(snapshot, &ends);
+	}
+	gtk_snapshot_append_color(snapshot, &paint->color, &line);
+	if (round)
+		gtk_snapshot_pop(snapshot);
 	gtk_snapshot_restore(snapshot);
 }
 
@@ -595,17 +633,26 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 	const graphene_size_t radii = GRAPHENE_SIZE_INIT(rx, ry);
 	gsk_rounded_rect_init(&round_rect, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &radii, &radii, &radii, &radii);
 	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
-	const float widths[4] = {width, width, width, width};
+	/* half of the stroke lies outside of the shape; filled and stroked it is one larger shape */
+	if (paint->is_stroke) {
+		graphene_rect_inset(&round_rect.bounds, -width / 2, -width / 2);
+		for (int i = 0; i < 4; i++) {
+			if (round_rect.corner[i].width > 0 && round_rect.corner[i].height > 0) {
+				round_rect.corner[i].width += width / 2;
+				round_rect.corner[i].height += width / 2;
+			}
+		}
+	}
+	bool fill = paint->is_fill || 2 * width >= MIN(round_rect.bounds.size.width, round_rect.bounds.size.height);
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
 	bool shadow = android_paint_push_shadow(snapshot, paint);
-	if (paint->is_fill) {
+	if (fill) {
 		gtk_snapshot_push_rounded_clip(snapshot, &round_rect);
 		gtk_snapshot_append_color(snapshot, gdk_color, &round_rect.bounds);
 		gtk_snapshot_pop(snapshot);
-	}
-	if (paint->is_stroke) {
-		gtk_snapshot_append_border(snapshot, &round_rect, widths, gdk_color);
+	} else {
+		gtk_snapshot_append_border(snapshot, &round_rect, (float[4]){width, width, width, width}, gdk_color);
 	}
 	if (shadow)
 		gtk_snapshot_pop(snapshot);
