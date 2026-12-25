@@ -1,6 +1,7 @@
 #include <gio/gio.h>
 #include <gtk/gtk.h>
 #include <jni.h>
+#include <unistd.h>
 
 #include "../api-impl-jni/defines.h"
 #include "../api-impl-jni/util.h"
@@ -50,10 +51,17 @@ static void action_send_broadcast(GSimpleAction *action, GVariant *parameter, gp
 	}
 }
 
+/* ActivityManager.forceStopPackage(): Android kills the process of an app that is updated, removed or loses its data */
+static void action_force_stop(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	_exit(0);
+}
+
 const GActionEntry action_entries[] = {
 	{"startActivity", action_start_activity, INTENT_G_VARIANT_TYPE_STRING},
 	{ "startService",  action_start_service, INTENT_G_VARIANT_TYPE_STRING},
 	{"sendBroadcast", action_send_broadcast, INTENT_G_VARIANT_TYPE_STRING},
+	{    "forceStop",     action_force_stop,                         NULL},
 };
 
 const int action_entries_count = ARRAY_SIZE(action_entries);
