@@ -95,23 +95,27 @@ def build_command(paths: Paths, apk_path: Path, *, size: tuple[int, int], sdk: i
 
 
 def software_graphics(dev: Path = Path("/dev")) -> bool:
-    """No graphics card that programs can compute with. GTK then draws with Mesa's Vulkan for the processor, which
-    takes a third more time than its OpenGL and 45 MB more memory for a small app."""
+    """No graphics card that programs can compute with: the processor draws everything."""
     return not any(dev.glob("dri/renderD*")) and not (dev / "nvidiactl").exists()
 
 
-def opengl_is_better(dev: Path = Path("/dev")) -> bool:
-    """GTK draws with Vulkan where it can. NVIDIA's driver asks the kernel for each picture's memory there:
-    Telegram's first page with its small animation takes 37% of a processor core, with OpenGL 25% (RTX 2080 Ti)."""
-    return software_graphics(dev) or (dev / "nvidiactl").exists()
-
-
 def choose_graphics(env: MutableMapping[str, str], dev: Path = Path("/dev")) -> None:
-    """For GTK in the Starter's windows and in the apps. Without its Vulkan, which GTK otherwise starts beside OpenGL,
-    a small app takes 210 MB instead of 240 to 300 and half the processor time to start (RTX 2080 Ti)."""
-    if "GSK_RENDERER" not in env and opengl_is_better(dev):
+    """For GTK in the Starter's windows and in the apps, which draws with Vulkan where it can.
+    Without a graphics card Mesa imitates one: cairo starts an app with a third of the processor time and 50 to 100 MB
+    less (Breezy Weather 0.7 s instead of 2.4 s), and a moving full window takes 20% of a core instead of 240%. What
+    apps draw with OpenGL themselves costs the same either way.
+    NVIDIA's Vulkan driver asks the kernel for each picture's memory: Telegram's first page with its small animation
+    takes 37% of a processor core, with OpenGL 25% (RTX 2080 Ti). Without Vulkan, which GTK otherwise starts beside
+    OpenGL, a small app takes 210 MB instead of 240 to 300 and half the processor time to start."""
+    if "GSK_RENDERER" in env:
+        return
+    if software_graphics(dev):
+        env["GSK_RENDERER"] = "cairo"
+    elif (dev / "nvidiactl").exists():
         env["GSK_RENDERER"] = "gl"
-        env.setdefault("GDK_DISABLE", "vulkan")
+    else:
+        return
+    env.setdefault("GDK_DISABLE", "vulkan")
 
 
 def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]:
