@@ -94,4 +94,15 @@ public class UsageStatsManager {
 	public boolean isAppInactive(String packageName) {
 		return false;
 	}
+
+	/* AOSP: one entry per package */
+	public java.util.Map<String, UsageStats> queryAndAggregateUsageStats(long beginTime, long endTime) {
+		java.util.Map<String, UsageStats> aggregated = new android.util.ArrayMap<>();
+		List<UsageStats> stats = queryUsageStats(INTERVAL_BEST, beginTime, endTime);
+		if (stats != null) {
+			for (UsageStats stat : stats)
+				aggregated.putIfAbsent(stat.getPackageName(), stat);
+		}
+		return aggregated;
+	}
 }

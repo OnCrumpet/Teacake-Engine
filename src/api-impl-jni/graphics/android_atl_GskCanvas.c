@@ -440,7 +440,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1rotate(JNIEnv *env, jc
 	if (!isfinite(angle)) // GSK asserts on it
 		return;
 	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
-	gtk_snapshot_rotate(snapshot, angle);
+	gtk_snapshot_rotate(snapshot, atl_angle(angle));
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1save(JNIEnv *env, jclass this_class, jlong snapshot_ptr)
@@ -463,7 +463,7 @@ static void draw_line(GdkSnapshot *snapshot, struct AndroidPaint *paint, jfloat 
 	gtk_snapshot_save(snapshot);
 	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(x0, y0));
 	float rotation = atan2(y1 - y0, x1 - x0);
-	gtk_snapshot_rotate(snapshot, rotation * 180 / M_PI);
+	gtk_snapshot_rotate(snapshot, atl_angle(rotation * 180 / M_PI));
 	float length = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
 	float stroke_width = gsk_stroke_get_line_width(paint->gsk_stroke);
 	gtk_snapshot_append_color(snapshot, &paint->color, &GRAPHENE_RECT_INIT(0, -stroke_width / 2, length, stroke_width));

@@ -612,12 +612,13 @@ public class Notification implements Parcelable {
 			return notification.headsUpContentView;
 		}
 
-		private void setFlag(int mask, boolean value) {
+		public Builder setFlag(int mask, boolean value) {
 			if (value) {
 				notification.flags |= mask;
 			} else {
 				notification.flags &= ~mask;
 			}
+			return this;
 		}
 
 		public Builder setWhen(long when) {

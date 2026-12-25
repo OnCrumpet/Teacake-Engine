@@ -5452,6 +5452,28 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public void setVerticalScrollbarThumbDrawable(Drawable drawable) {
 		mVerticalScrollbarThumbDrawable = drawable;
 	}
+	private Drawable mVerticalScrollbarTrackDrawable, mHorizontalScrollbarThumbDrawable, mHorizontalScrollbarTrackDrawable;
+	public void setVerticalScrollbarTrackDrawable(Drawable drawable) {
+		mVerticalScrollbarTrackDrawable = drawable;
+	}
+	public Drawable getVerticalScrollbarTrackDrawable() {
+		return mVerticalScrollbarTrackDrawable;
+	}
+	public void setHorizontalScrollbarThumbDrawable(Drawable drawable) {
+		mHorizontalScrollbarThumbDrawable = drawable;
+	}
+	public Drawable getHorizontalScrollbarThumbDrawable() {
+		return mHorizontalScrollbarThumbDrawable;
+	}
+	public void setHorizontalScrollbarTrackDrawable(Drawable drawable) {
+		mHorizontalScrollbarTrackDrawable = drawable;
+	}
+	/* AOSP: for views that offer extra data for a key of AccessibilityNodeInfo.getAvailableExtraData() */
+	public void addExtraDataToAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info, String extraDataKey,
+	                                                android.os.Bundle arguments) {}
+	public Drawable getHorizontalScrollbarTrackDrawable() {
+		return mHorizontalScrollbarTrackDrawable;
+	}
 	public Drawable getVerticalScrollbarThumbDrawable() {
 		return mVerticalScrollbarThumbDrawable;
 	}
@@ -7652,19 +7674,58 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	private int mLayerType;
 	private Paint mLayerPaint;
 
-	/* AOSP View.setLayerType(): the hardware layer of the view; a GTK widget renders into its own surface
-	 * already, the type and the paint are kept and returned */
+	/* AOSP View.setLayerType(): the view is drawn into a layer of its own, and that with the paint. The layer is made
+	 * only where it shows, see drawWithLayer() */
 	public void setLayerType(int layerType, Paint paint) {
 		if (layerType < 0 || layerType > 2) {
 			throw new IllegalArgumentException("Layer type can only be one of: LAYER_TYPE_NONE, "
 							   + "LAYER_TYPE_SOFTWARE or LAYER_TYPE_HARDWARE");
 		}
+		boolean changed = mLayerType != layerType || mLayerPaint != paint;
 		mLayerType = layerType;
 		mLayerPaint = paint;
+		if (changed && (paint != null || mLayerBlends))
+			layerChanged();
 	}
 
 	public void setLayerPaint(Paint paint) {
 		mLayerPaint = paint;
+		if (mLayerType != LAYER_TYPE_NONE)
+			layerChanged();
+	}
+
+	private void layerChanged() {
+		if (widget != 0 && layerPaintShows())
+			gtk(() -> native_drawThroughJava(widget));
+		invalidate();
+	}
+
+	private boolean layerPaintShows() {
+		return mLayerType != LAYER_TYPE_NONE && mLayerPaint != null && (mLayerPaint.getColorFilter() != null || mLayerPaint.getAlpha() != 255);
+	}
+
+	/* the view drew with a Porter-Duff mode while it had a layer: it combines with what the view drew before (masks,
+	 * erasers), so the drawing needs a real layer */
+	private boolean mLayerBlends;
+
+	@Export
+	void drawWithLayer(Canvas canvas) {
+		android.atl.GskCanvas gsk = (android.atl.GskCanvas)canvas;
+		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
+			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);
+			try {
+				draw(canvas);
+			} finally {
+				canvas.restoreToCount(count);
+			}
+			return;
+		}
+		gsk.blend_without_layer = false;
+		draw(canvas);
+		if (gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) {
+			mLayerBlends = true; // from the next frame on
+			post(this::invalidate);
+		}
 	}
 
 	public int getLayerType() {

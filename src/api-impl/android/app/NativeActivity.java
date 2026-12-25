@@ -316,7 +316,7 @@ public class NativeActivity extends Activity implements SurfaceHolder.Callback,
 	}
 
 	public void onGlobalLayout() {
-		/*mNativeContentView.getLocationInWindow(mLocation);
+		mNativeContentView.getLocationInWindow(mLocation);
 		int w = mNativeContentView.getWidth();
 		int h = mNativeContentView.getHeight();
 		if (mLocation[0] != mLastContentX || mLocation[1] != mLastContentY
@@ -329,7 +329,7 @@ public class NativeActivity extends Activity implements SurfaceHolder.Callback,
 				onContentRectChangedNative(mNativeHandle, mLastContentX,
 						mLastContentY, mLastContentWidth, mLastContentHeight);
 			}
-		}*/
+		}
 	}
 
 	void setWindowFlags(int flags, int mask) {

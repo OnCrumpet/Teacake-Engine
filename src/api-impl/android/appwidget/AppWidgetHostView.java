@@ -92,4 +92,13 @@ public class AppWidgetHostView extends FrameLayout {
 	public void setExecutor(java.util.concurrent.Executor executor) {}
 
 	public void setOnLightBackground(boolean onLightBackground) {}
+
+	/* AOSP: default_app_widget_padding_*, 8 dp each since API 31's values */
+	public static android.graphics.Rect getDefaultPaddingForWidget(Context context, android.content.ComponentName component, android.graphics.Rect padding) {
+		int size = Math.round(8 * context.getResources().getDisplayMetrics().density);
+		if (padding == null)
+			return new android.graphics.Rect(size, size, size, size);
+		padding.set(size, size, size, size);
+		return padding;
+	}
 }

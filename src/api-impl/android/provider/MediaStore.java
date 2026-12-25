@@ -434,11 +434,16 @@ public class MediaStore {
 			public static final int FULL_SCREEN_KIND = ThumbnailConstants.FULL_SCREEN_KIND;
 			public static final int MICRO_KIND = ThumbnailConstants.MICRO_KIND;
 
-			public static Bitmap getThumbnail(ContentResolver contentResolver, long videoId, int kind, BitmapFactory.Options options) throws IOException {
-				Uri uri = Media.EXTERNAL_CONTENT_URI.buildUpon().appendPath(String.valueOf(videoId)).build();
-				try (ParcelFileDescriptor fd = contentResolver.openFileDescriptor(uri, "r")) {
-					return BitmapFactory.decodeFileDescriptor(fd.getFileDescriptor(), null, options);
-				}
+			/* AOSP MediaStore.Video.Thumbnails.getThumbnail: both forms go to InternalThumbnails.getThumbnail */
+			@Deprecated
+			public static Bitmap getThumbnail(ContentResolver cr, long origId, int kind, BitmapFactory.Options options) {
+				Uri uri = ContentUris.withAppendedId(Media.EXTERNAL_CONTENT_URI, origId);
+				return InternalThumbnails.getThumbnail(cr, uri, kind, options);
+			}
+
+			@Deprecated
+			public static Bitmap getThumbnail(ContentResolver cr, long origId, long groupId, int kind, BitmapFactory.Options options) {
+				return getThumbnail(cr, origId, kind, options);
 			}
 		}
 	}

@@ -201,6 +201,9 @@ public class GskCanvas extends DisplayListCanvas {
 		}
 	}
 
+	/* set when a Porter-Duff mode was left out for want of a layer, see View.drawWithLayer() */
+	public boolean blend_without_layer;
+
 	/* AOSP Paint.setXfermode(): the Porter-Duff mode combines the drawing with what the layer holds, and like
 	 * Skia only where the drawing covers (for a bitmap its destination rectangle). GSK composite node: mask =
 	 * the coverage, drawn opaque, child = the drawing. Only inside saveLayer() or a bitmap; elsewhere the GSK
@@ -208,6 +211,8 @@ public class GskCanvas extends DisplayListCanvas {
 	 * The separable blend modes (MULTIPLY, SCREEN, ...) stay SRC_OVER as well. */
 	protected boolean drawComposited(Paint paint, Drawing coverage, Drawing drawing) {
 		int op;
+		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0)
+			blend_without_layer = true;
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
 			return drawBlurred(paint, coverage);
 		Paint coverage_paint = new Paint(paint);

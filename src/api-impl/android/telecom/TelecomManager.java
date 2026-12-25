@@ -162,4 +162,31 @@ public class TelecomManager {
 	public boolean isInManagedCall() {
 		return false;
 	}
+
+	/* as above, without a telecom service */
+	public boolean handleMmi(String dialString) {
+		return false;
+	}
+
+	public boolean handleMmi(String dialString, PhoneAccountHandle accountHandle) {
+		return false;
+	}
+
+	public android.content.Intent createManageBlockedNumbersIntent() {
+		return null;
+	}
+
+	public String getVoiceMailNumber(PhoneAccountHandle accountHandle) {
+		return null;
+	}
+
+	public String getLine1Number(PhoneAccountHandle accountHandle) {
+		return null;
+	}
+
+	public boolean isVoiceMailNumber(PhoneAccountHandle accountHandle, String number) {
+		return false;
+	}
+
+	public void silenceRinger() {}
 }

@@ -331,6 +331,9 @@ public final class ATLLoadedApp {
 		parseSplitApks(packageParser, pkg, mainApk, classLoader, outError);
 		if (primary) {
 			android.os.Process.setUidFor(pkg.applicationInfo);
+			/* AOSP LoadedApk.initializeJavaContextClassLoader(): ServiceLoader and the XML factories find the
+			 * app's own implementations through it; new threads inherit it */
+			Thread.currentThread().setContextClassLoader(classLoader);
 			primary_loading_pkg = pkg;
 		} else {
 			pkg.applicationInfo.uid = android.os.Process.myUid(); // all packages of the process, see PackageManager.getPackagesForUid()

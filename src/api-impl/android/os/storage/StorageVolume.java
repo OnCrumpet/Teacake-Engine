@@ -179,6 +179,11 @@ public class StorageVolume implements android.os.Parcelable {
 	}
 
 	/* AOSP createOpenDocumentTreeIntent() */
+	/* AOSP since API 29 (ActivityManager then answers RESULT_CANCELED): null, "not available for this volume" */
+	public Intent createAccessIntent(String directoryName) {
+		return null;
+	}
+
 	public Intent createOpenDocumentTreeIntent() {
 		final String rootId = isEmulated() ? DocumentsContract.EXTERNAL_STORAGE_PRIMARY_EMULATED_ROOT_ID : mFsUuid;
 		final Uri rootUri = DocumentsContract.buildRootUri(DocumentsContract.EXTERNAL_STORAGE_PROVIDER_AUTHORITY, rootId);

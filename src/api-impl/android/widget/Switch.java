@@ -370,4 +370,23 @@ public class Switch extends CompoundButton {
 	public android.content.res.ColorStateList getTrackTintList() {
 		return mTrackTint;
 	}
+
+	/* AOSP draws the on and off texts on the thumb when set; ATL's switch draws none (AOSP's default) */
+	private boolean mShowText;
+
+	public void setShowText(boolean showText) {
+		mShowText = showText;
+	}
+
+	public boolean getShowText() {
+		return mShowText;
+	}
+
+	public void setThumbResource(int resId) {
+		setThumbDrawable(getContext().getDrawable(resId));
+	}
+
+	public void setTrackResource(int resId) {
+		setTrackDrawable(getContext().getDrawable(resId));
+	}
 }

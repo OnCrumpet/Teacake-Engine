@@ -483,14 +483,7 @@ void Java_android_app_NativeActivity_onWindowFocusChangedNative(JNIEnv *env, job
 
 void Java_android_app_NativeActivity_onSurfaceCreatedNative(JNIEnv *env, jobject clazz, jlong handle, jobject surface)
 {
-	printf("STUB - onSurfaceCreated_native\n");
-	/*	if (handle != 0) {
-		struct NativeCode* code = (struct NativeCode*)_PTR(handle);
-		code->setSurface(surface);
-		if (code->nativeWindow != NULL && code->callbacks.onNativeWindowCreated != NULL) {
-			code->callbacks.onNativeWindowCreated((ANativeActivity *)code, code->nativeWindow.get());
-		}
-	}*/
+	/* the window is made in onSurfaceChangedNative(), which follows and knows its size */
 }
 
 void Java_android_app_NativeActivity_onSurfaceChangedNative(JNIEnv *env, jobject clazz, jlong handle, jobject surface,
@@ -519,6 +512,8 @@ void Java_android_app_NativeActivity_onSurfaceChangedNative(JNIEnv *env, jobject
 				if (code->callbacks.onNativeWindowResized != NULL) {
 					code->callbacks.onNativeWindowResized((ANativeActivity *)code, code->nativeWindow);
 				}
+				code->lastWindowWidth = width;
+				code->lastWindowHeight = height;
 			}
 		}
 	}
@@ -526,31 +521,27 @@ void Java_android_app_NativeActivity_onSurfaceChangedNative(JNIEnv *env, jobject
 
 void Java_android_app_NativeActivity_onSurfaceRedrawNeededNative(JNIEnv *env, jobject clazz, jlong handle, jobject surface /*?*/)
 {
-	printf("STUB - onSurfaceRedrawNeeded_native\n");
-	/*if (handle != 0) {
-		struct NativeCode* code = (struct NativeCode*)_PTR(handle);
+	if (handle != 0) {
+		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		if (code->nativeWindow != NULL && code->callbacks.onNativeWindowRedrawNeeded != NULL) {
-			code->callbacks.onNativeWindowRedrawNeeded((ANativeActivity *)code, code->nativeWindow.get());
+			code->callbacks.onNativeWindowRedrawNeeded((ANativeActivity *)code, code->nativeWindow);
 		}
-	}*/
+	}
 }
 
 void Java_android_app_NativeActivity_onSurfaceDestroyedNative(JNIEnv *env, jobject clazz, jlong handle)
 {
-	printf("STUB - onSurfaceDestroyed_native\n");
-	/*if (handle != 0) {
-		struct NativeCode* code = (struct NativeCode*)_PTR(handle);
+	if (handle != 0) {
+		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		if (code->nativeWindow != NULL && code->callbacks.onNativeWindowDestroyed != NULL) {
-			code->callbacks.onNativeWindowDestroyed(code,
-					code->nativeWindow.get());
+			code->callbacks.onNativeWindowDestroyed((ANativeActivity *)code, code->nativeWindow);
 		}
-		code->setSurface(NULL);
-	}*/
+		NativeCode_setSurface(code, NULL);
+	}
 }
 
 void Java_android_app_NativeActivity_onInputQueueCreatedNative(JNIEnv *env, jobject clazz, jlong handle, jlong queue)
 {
-	printf("STUB - onInputChannelCreated_native\n");
 	if (handle != 0) {
 		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		if (code->callbacks.onInputQueueCreated != NULL) {
@@ -561,29 +552,28 @@ void Java_android_app_NativeActivity_onInputQueueCreatedNative(JNIEnv *env, jobj
 
 void Java_android_app_NativeActivity_onInputQueueDestroyedNative(JNIEnv *env, jobject clazz, jlong handle, jlong queuePtr)
 {
-	printf("STUB - onInputChannelDestroyed_native\n");
-	/*if (handle != 0) {
-		struct NativeCode* code = (struct NativeCode*)_PTR(handle);
+	if (handle != 0) {
+		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		if (code->callbacks.onInputQueueDestroyed != NULL) {
-			AInputQueue* queue = reinterpret_cast<AInputQueue*>(queuePtr);
-			code->callbacks.onInputQueueDestroyed((ANativeActivity *)code, queue);
+			code->callbacks.onInputQueueDestroyed((ANativeActivity *)code, (AInputQueue *)_PTR(queuePtr));
 		}
-	}*/
+	}
 }
 
 void Java_android_app_NativeActivity_onContentRectChangedNative(JNIEnv *env, jobject clazz, jlong handle,
                                                                 jint x, jint y, jint w, jint h)
 {
-	printf("STUB - onContentRectChanged_native\n");
-	/*if (handle != 0) {
-		struct NativeCode* code = (struct NativeCode*)_PTR(handle);
+	if (handle != 0) {
+		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		if (code->callbacks.onContentRectChanged != NULL) {
-			ARect rect;
+			struct {
+				int32_t left, top, right, bottom;
+			} rect; // ARect
 			rect.left = x;
 			rect.top = y;
-			rect.right = x+w;
-			rect.bottom = y+h;
-			code->callbacks.onContentRectChanged((ANativeActivity *)code, &rect);
+			rect.right = x + w;
+			rect.bottom = y + h;
+			code->callbacks.onContentRectChanged((ANativeActivity *)code, (const void *)&rect);
 		}
-	}*/
+	}
 }

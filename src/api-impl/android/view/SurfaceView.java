@@ -46,6 +46,11 @@ public class SurfaceView extends View {
 		for (SurfaceHolder.Callback c : getSurfaceCallbacks()) {
 			c.surfaceChanged(mSurfaceHolder, mRequestedFormat, width, height);
 		}
+		/* AOSP: a new or resized surface has nothing drawn on it yet */
+		for (SurfaceHolder.Callback c : getSurfaceCallbacks()) {
+			if (c instanceof SurfaceHolder.Callback2)
+				((SurfaceHolder.Callback2)c).surfaceRedrawNeededAsync(mSurfaceHolder, () -> {});
+		}
 	}
 
 	/* AOSP: a copy, a callback may add or remove callbacks (SurfaceHolder.removeCallback() in surfaceDestroyed()) */

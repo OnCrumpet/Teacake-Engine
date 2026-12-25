@@ -238,6 +238,14 @@ public class Settings {
 			return putString(cr, key, Integer.toString(value));
 		}
 
+		public static boolean putLong(ContentResolver cr, String key, long value) {
+			return putString(cr, key, Long.toString(value));
+		}
+
+		public static boolean putFloat(ContentResolver cr, String key, float value) {
+			return putString(cr, key, Float.toString(value));
+		}
+
 		public static boolean putString(ContentResolver cr, String key, String value) {
 			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SECURE_SETTINGS");
 		}
@@ -438,6 +446,14 @@ public class Settings {
 			return putString(cr, key, Integer.toString(value));
 		}
 
+		public static boolean putLong(ContentResolver cr, String key, long value) {
+			return putString(cr, key, Long.toString(value));
+		}
+
+		public static boolean putFloat(ContentResolver cr, String key, float value) {
+			return putString(cr, key, Float.toString(value));
+		}
+
 		public static boolean putString(ContentResolver cr, String key, String value) {
 			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SETTINGS");
 		}
@@ -592,6 +608,14 @@ public class Settings {
 		 * the SettingsProvider source (not available). */
 		public static boolean putInt(ContentResolver cr, String key, int value) {
 			return putString(cr, key, Integer.toString(value));
+		}
+
+		public static boolean putLong(ContentResolver cr, String key, long value) {
+			return putString(cr, key, Long.toString(value));
+		}
+
+		public static boolean putFloat(ContentResolver cr, String key, float value) {
+			return putString(cr, key, Float.toString(value));
 		}
 
 		public static boolean putString(ContentResolver cr, String key, String value) {

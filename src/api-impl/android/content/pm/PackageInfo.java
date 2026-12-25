@@ -271,8 +271,15 @@ public class PackageInfo implements Parcelable {
 		return 0;
 	}
 
+	public int versionCodeMajor;
+
+	public void setLongVersionCode(long longVersionCode) {
+		versionCodeMajor = (int)(longVersionCode >> 32);
+		versionCode = (int)longVersionCode;
+	}
+
 	public long getLongVersionCode() {
-		return versionCode;
+		return (long)versionCodeMajor << 32 | versionCode & 0xffffffffL;
 	}
 
 	public SigningInfo signingInfo = new SigningInfo();

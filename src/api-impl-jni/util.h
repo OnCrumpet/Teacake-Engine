@@ -1,6 +1,7 @@
 #ifndef _UTILS_H_
 #define _UTILS_H_
 
+#include <math.h>
 #include <gtk/gtk.h>
 
 #include <jni.h>
@@ -84,6 +85,16 @@ void atl_display_info_init(GtkWidget *window);
 PangoContext *atl_pango_context_hinted(void);
 gboolean atl_pango_layout_placeholder(PangoLayout *layout, guint index, float place[4]);
 gboolean atl_compute_point_in_window(GtkWidget *widget, const graphene_point_t *point_in, graphene_point_t *point_out);
+/* the angle in degrees within [0, 360): GSK adds 360 to a negative one, and aborts when a tiny one (-0.000001) becomes
+ * 360 by rounding */
+static inline float atl_angle(float degrees)
+{
+	degrees = fmodf(degrees, 360);
+	if (degrees < 0)
+		degrees += 360;
+	return degrees >= 0 && degrees < 360 ? degrees : 0; /* also for NaN */
+}
+
 void atl_snapshot_concat_matrix(GtkSnapshot *snapshot, const graphene_matrix_t *matrix);
 
 typedef void (*AtlFadeDone)(GtkWidget *widget);

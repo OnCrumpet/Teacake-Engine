@@ -815,7 +815,7 @@ void atl_snapshot_concat_matrix(GtkSnapshot *snapshot, const graphene_matrix_t *
 		if (sx && sy) {
 			double shear = (xx * xy + yx * yy) / sx;
 			GskTransform *transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(x0, y0));
-			transform = gsk_transform_rotate(transform, atan2(yx, xx) * 180 / G_PI);
+			transform = gsk_transform_rotate(transform, atl_angle(atan2(yx, xx) * 180 / G_PI));
 			transform = gsk_transform_skew(transform, atan(shear / sy) * 180 / G_PI, 0);
 			transform = gsk_transform_scale(transform, sx, sy);
 			gtk_snapshot_transform(snapshot, transform);

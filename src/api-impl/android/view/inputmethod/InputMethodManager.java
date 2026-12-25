@@ -274,4 +274,15 @@ public class InputMethodManager {
 	public void invalidateInput(View view) {
 		restartInput(view);
 	}
+
+	/* an input method cannot start another one, as setInputMethodAndSubtype() */
+	public void setInputMethod(IBinder token, String id) {}
+
+	public void showSoftInputFromInputMethod(IBinder token, int flags) {
+		toggleSoftInputFromWindow(token, SHOW_FORCED, 0);
+	}
+
+	public void hideSoftInputFromInputMethod(IBinder token, int flags) {
+		hideSoftInputFromWindow(token, flags);
+	}
 }

@@ -374,4 +374,41 @@ public class InputMethodService extends AbstractInputMethodService {
 
 	public class InputMethodImpl extends AbstractInputMethodImpl {
 	}
+
+	/* the extracted text of the full screen mode, which ATL does not have (onEvaluateFullscreenMode()) */
+	public void setExtractViewShown(boolean shown) {}
+
+	public boolean isExtractViewShown() {
+		return false;
+	}
+
+	public void onUpdateExtractingVisibility(EditorInfo ei) {}
+
+	public void onUpdateExtractingViews(EditorInfo ei) {}
+
+	private int mBackDisposition = BACK_DISPOSITION_DEFAULT;
+
+	public void setBackDisposition(int disposition) {
+		mBackDisposition = disposition;
+	}
+
+	public int getBackDisposition() {
+		return mBackDisposition;
+	}
+
+	public void onViewClicked(boolean focusChanged) {}
+
+	public void onUpdateEditorToolType(int toolType) {}
+
+	public final void requestShowSelf(int flags) {
+		showWindow(true);
+	}
+
+	public void sendDownUpKeyEvents(int keyEventCode) {
+		InputConnection ic = getCurrentInputConnection();
+		if (ic == null)
+			return;
+		ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, keyEventCode));
+		ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, keyEventCode));
+	}
 }

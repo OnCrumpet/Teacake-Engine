@@ -496,7 +496,7 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		_SET_INT_FIELD(wrapper->canvas, "width", wrapper->real_width);
 		_SET_INT_FIELD(wrapper->canvas, "height", wrapper->real_height);
 		_SET_BOOL_FIELD(wrapper->canvas, "drew_render_node", FALSE);
-		J__View__draw(env, wrapper->jobj, wrapper->canvas);
+		J__View__drawWithLayer(env, wrapper->jobj, wrapper->canvas);
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);

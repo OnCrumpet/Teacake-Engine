@@ -1003,7 +1003,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	public void setLinkTextColor(ColorStateList colorStateList) {
 		linkTextColor = colorStateList;
 		if (mTransformed instanceof Spanned)
-			setPangoMarkup((Spanned)mTransformed);
+			updateNativeText();
 	}
 
 	public final ColorStateList getLinkTextColors() {
@@ -4157,5 +4157,10 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	/* ATL has no OffsetMapping (TransformationMethod2 / InsertModeTransformationMethod) */
 	public boolean isOffsetMappingAvailable() {
 		return false;
+	}
+
+	public boolean isInputMethodTarget() {
+		android.view.inputmethod.InputMethodManager imm = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
+		return imm != null && imm.isActive(this);
 	}
 }

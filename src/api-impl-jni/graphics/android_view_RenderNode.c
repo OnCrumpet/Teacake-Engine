@@ -2,6 +2,7 @@
 #include <gtk/gtk.h>
 
 #include "../defines.h"
+#include "../util.h"
 #include "../widgets/WrapperWidget.h"
 
 #include "../generated_headers/android_view_RenderNode.h"
@@ -146,7 +147,7 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeTransform(JNIEnv *env
 	GskRenderNode *transformed_node;
 	/* hwui: translate, preRotate and preScale around the pivot; GSK applies the last operation first */
 	transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(translate_x + pivot_x, translate_y + pivot_y));
-	transform = gsk_transform_rotate(transform, rotate);
+	transform = gsk_transform_rotate(transform, atl_angle(rotate));
 	transform = gsk_transform_scale(transform, scale_x, scale_y);
 	transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(-pivot_x, -pivot_y));
 	if (transform) {

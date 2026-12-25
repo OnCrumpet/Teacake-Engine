@@ -268,4 +268,16 @@ public class ActivityOptions {
 	public static ActivityOptions makeLaunchIntoPip(PictureInPictureParams pictureInPictureParams) {
 		return new ActivityOptions();
 	}
+
+	private boolean mLockTaskMode;
+
+	/* kiosk mode, which ATL does not have (ActivityManager.getLockTaskModeState()) */
+	public ActivityOptions setLockTaskEnabled(boolean lockTaskMode) {
+		mLockTaskMode = lockTaskMode;
+		return this;
+	}
+
+	public boolean getLockTaskMode() {
+		return mLockTaskMode;
+	}
 }

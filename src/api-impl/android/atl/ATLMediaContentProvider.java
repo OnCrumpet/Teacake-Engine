@@ -968,6 +968,51 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
+	/* AOSP MediaProvider: a picture of videos and audio files for ContentResolver.loadThumbnail(). Kept in the app's
+	 * cache folder until the file changes. Images are opened as they are; loadThumbnail() makes them smaller */
+	@Override
+	public android.content.res.AssetFileDescriptor openTypedAssetFile(Uri uri, String mimeTypeFilter, Bundle opts, CancellationSignal signal) throws FileNotFoundException {
+		final int match = MATCHER.match(uri);
+		final boolean wantsThumbnail = opts != null && opts.containsKey(ContentResolver.EXTRA_SIZE) && mimeTypeFilter != null && mimeTypeFilter.startsWith("image/");
+		if (!wantsThumbnail || (match != VIDEO_MEDIA_ID && match != AUDIO_MEDIA_ID && match != DOWNLOADS_ID && match != FILES_ID))
+			return super.openTypedAssetFile(uri, mimeTypeFilter, opts, signal);
+		final String type = getType(uri);
+		final boolean video = type != null && type.startsWith("video/");
+		if (!video && (type == null || !type.startsWith("audio/")))
+			return super.openTypedAssetFile(uri, mimeTypeFilter, opts, signal);
+		File file;
+		long id;
+		try (Cursor c = queryItem(uri, new String[] {"_data", "_id"})) {
+			if (c == null)
+				throw new FileNotFoundException("No item at " + uri);
+			file = new File(c.getString(0));
+			id = c.getLong(1);
+		}
+		final android.graphics.Point point = opts.getParcelable(ContentResolver.EXTRA_SIZE);
+		final android.util.Size size = new android.util.Size(point.x, point.y);
+		final File dir = new File(getContext().getCacheDir(), "atl_thumbnails");
+		final File thumbnail = new File(dir, id + "-" + file.lastModified() + "-" + file.length() + "-" + size + ".jpg");
+		try {
+			if (!thumbnail.exists()) {
+				android.graphics.Bitmap bitmap = video ? android.media.ThumbnailUtils.createVideoThumbnail(file, size, signal)
+				                                       : android.media.ThumbnailUtils.createAudioThumbnail(file, size, signal);
+				dir.mkdirs();
+				File part = File.createTempFile("part", null, dir);
+				try (FileOutputStream out = new FileOutputStream(part)) {
+					bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out);
+				}
+				if (!part.renameTo(thumbnail))
+					throw new IOException("Cannot store " + thumbnail);
+			}
+			ParcelFileDescriptor fd = ParcelFileDescriptor.open(thumbnail, ParcelFileDescriptor.MODE_READ_ONLY);
+			return new android.content.res.AssetFileDescriptor(fd, 0, android.content.res.AssetFileDescriptor.UNKNOWN_LENGTH);
+		} catch (IOException e) {
+			FileNotFoundException notFound = new FileNotFoundException(e.toString());
+			notFound.initCause(e);
+			throw notFound;
+		}
+	}
+
 	private static Handler handler;
 
 	private static synchronized Handler getHandler() {
