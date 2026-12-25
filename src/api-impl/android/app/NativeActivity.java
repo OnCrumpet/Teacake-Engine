@@ -51,7 +51,7 @@ import java.io.File;
  *
  * {@sample development/ndk/platforms/android-9/samples/native-activity/jni/main.c all}
  */
-public class NativeActivity extends Activity implements SurfaceHolder.Callback,
+public class NativeActivity extends Activity implements SurfaceHolder.Callback2,
 							InputQueue.Callback, OnGlobalLayoutListener {
 	/**
 	 * Optional meta-that can be in the manifest for this component, specifying
