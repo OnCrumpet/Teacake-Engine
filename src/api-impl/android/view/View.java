@@ -1501,7 +1501,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			paddingBottom = bottomPadding;
 		resolvePaddingValues();
 
-		gtk(() -> native_setPadding(widget, paddingLeft, paddingTop, paddingRight, paddingBottom));
+		applyNativePadding();
 
 		if (a.hasValue(com.android.internal.R.styleable.View_layoutDirection)) {
 			/* the attribute's values are ltr, rtl, inherit and locale, in the order of the constants */
@@ -1677,6 +1677,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public void onDraw(Canvas canvas) {
 		if (widget != 0)
 			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawContent(widget, snapshot));
+		if (contentInset != null)
+			drawBesideContent(canvas);
 	}
 
 	@Export
@@ -2608,12 +2610,40 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		paddingTop = top;
 		paddingRight = right;
 		paddingBottom = bottom;
-		gtk(() -> native_setPadding(widget, left, top, right, bottom));
+		applyNativePadding();
 		if (paddingChanged) {
 			requestLayout();
 		}
 	}
 	public native void native_setPadding(long widget, int left, int top, int right, int bottom);
+
+	/* the room beside the native widget: the padding, and in an EditText that of its compound drawables */
+	private void applyNativePadding() {
+		int left = paddingLeft, top = paddingTop, right = paddingRight, bottom = paddingBottom;
+		Rect inset = contentInset;
+		gtk(() -> {
+			if (inset == null)
+				native_setPadding(widget, left, top, right, bottom);
+			else
+				native_setPadding(widget, left + inset.left, top + inset.top, right + inset.right, bottom + inset.bottom);
+		});
+	}
+
+	private Rect contentInset;
+
+	/** @hide what onDraw() paints beside the native widget needs this room between the padding and the widget */
+	protected void setContentInset(int left, int top, int right, int bottom) {
+		Rect inset = new Rect(left, top, right, bottom);
+		if (contentInset == null ? inset.isEmpty() && left + top + right + bottom == 0 : contentInset.equals(inset))
+			return;
+		contentInset = inset;
+		applyNativePadding();
+		gtk(() -> native_drawThroughJava(widget)); // onDraw() is called only for views that are drawn that way
+		requestLayout();
+	}
+
+	/** @hide drawn by onDraw() after the native widget */
+	protected void drawBesideContent(Canvas canvas) {}
 
 	public void setBackgroundResource(int resid) {
 		setBackground(resid == 0 ? null : getContext().getDrawable(resid));
@@ -3424,7 +3454,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 				paddingRight = userPaddingRightInitial;
 				paddingTop = bgPadding.top;
 				paddingBottom = bgPadding.bottom;
-				gtk(() -> native_setPadding(widget, paddingLeft, paddingTop, paddingRight, paddingBottom));
+				applyNativePadding();
 				if (bgPaddingChanged)
 					requestLayout();
 			}
@@ -4473,7 +4503,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		int right = paddingRight;
 		resolvePaddingValues();
 		if (left != paddingLeft || right != paddingRight) {
-			gtk(() -> native_setPadding(widget, paddingLeft, paddingTop, paddingRight, paddingBottom));
+			applyNativePadding();
 			requestLayout();
 		}
 	}
@@ -8053,13 +8083,15 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return payload;
 	}
 
-	/* AOSP View.startDragAndDrop(), updateDragShadow() and cancelDragAndDrop(): the drag of a view's data to a
-	 * view of any window. ATL has no drag source (GTK's GtkDragSource is not wired to the views, only drops from the
-	 * desktop reach onDragEvent()), so a drag cannot start: AOSP's answer for a drag that did not start is false, and
-	 * with no drag going on updateDragShadow() and cancelDragAndDrop() do what AOSP does then, log and return. */
+	/* AOSP View.startDragAndDrop(), updateDragShadow() and cancelDragAndDrop(): the drag of a view's data to another
+	 * view of the same window (WindowDrag); ATL carries none to other windows. */
 	public final boolean startDragAndDrop(ClipData data, DragShadowBuilder shadowBuilder, Object myLocalState, int flags) {
-		Slog.w("View", "startDragAndDrop: ATL has no drag source, no drag is started");
-		return false;
+		Window window = Window.of(getRootView());
+		if (window == null) {
+			Slog.w("View", "startDragAndDrop called on a view that is in no window of an activity or dialog");
+			return false;
+		}
+		return window.startDrag(data, shadowBuilder, myLocalState, flags);
 	}
 
 	@Deprecated
@@ -8068,11 +8100,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public final void updateDragShadow(DragShadowBuilder shadowBuilder) {
-		Slog.w("View", "updateDragShadow called when not dragging.");
+		Window window = Window.of(getRootView());
+		if (window == null || window.drag == null)
+			Slog.w("View", "updateDragShadow called when not dragging.");
+		else
+			window.drag.setShadow(shadowBuilder);
 	}
 
 	public final void cancelDragAndDrop() {
-		Slog.w("View", "No active drag to cancel");
+		Window window = Window.of(getRootView());
+		if (window == null || window.drag == null)
+			Slog.w("View", "No active drag to cancel");
+		else
+			window.drag.end(false);
 	}
 
 	/* ---- AOSP View, autofill and assist structure. ATL has no autofill service or assist: the system never calls

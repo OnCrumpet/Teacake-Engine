@@ -551,16 +551,20 @@ JNIEXPORT jint JNICALL Java_android_widget_PopupWindow_native_1getHeight(JNIEnv 
 	return content_size(GTK_WIDGET(_PTR(popover_ptr))).height;
 }
 
+static gboolean is_fading_out(GtkWidget *popover);
+
 JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setTouchable(JNIEnv *env, jobject this, jlong popover_ptr, jboolean touchable)
 {
 	GtkWidget *popover = GTK_WIDGET(_PTR(popover_ptr));
-	gtk_widget_set_sensitive(popover, touchable);
+	/* not gtk_widget_set_sensitive(), which would also draw the popup pale */
+	g_object_set_data(G_OBJECT(popover), "untouchable", GINT_TO_POINTER(!touchable));
+	gtk_widget_set_can_target(popover, touchable && !is_fading_out(popover));
 }
 
 JNIEXPORT jboolean JNICALL Java_android_widget_PopupWindow_native_1isTouchable(JNIEnv *env, jobject this, jlong popover_ptr)
 {
 	GtkWidget *popover = GTK_WIDGET(_PTR(popover_ptr));
-	return gtk_widget_is_sensitive(popover);
+	return !g_object_get_data(G_OBJECT(popover), "untouchable");
 }
 
 JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setFocusable(JNIEnv *env, jobject this, jlong popover_ptr, jboolean focusable)
@@ -651,7 +655,7 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1fadeOutDone(JNIEn
 	GtkWidget *popover = GTK_WIDGET(_PTR(popover_ptr));
 	g_object_set_data(G_OBJECT(popover), "fading-out", NULL);
 	gtk_popover_popdown(GTK_POPOVER(popover));
-	gtk_widget_set_can_target(popover, TRUE);
+	gtk_widget_set_can_target(popover, !g_object_get_data(G_OBJECT(popover), "untouchable"));
 	gtk_widget_set_can_focus(popover, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(popover), "focusable")));
 	gtk_widget_set_opacity(popover, 1);
 }
@@ -662,7 +666,7 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1resetFade(JNIEnv 
 	GtkWidget *popover = GTK_WIDGET(_PTR(popover_ptr));
 	g_object_set_data(G_OBJECT(popover), "fading-out", NULL);
 	g_object_set_data(G_OBJECT(popover), "dismiss-notified", NULL);
-	gtk_widget_set_can_target(popover, TRUE);
+	gtk_widget_set_can_target(popover, !g_object_get_data(G_OBJECT(popover), "untouchable"));
 	gtk_widget_set_can_focus(popover, GPOINTER_TO_INT(g_object_get_data(G_OBJECT(popover), "focusable")));
 	gtk_widget_set_opacity(popover, 1);
 }

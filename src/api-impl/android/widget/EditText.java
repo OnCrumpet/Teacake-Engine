@@ -4,6 +4,7 @@ import android.atl.InputTrace;
 import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -112,7 +113,7 @@ public class EditText extends TextView {
 		}
 		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
 		if (mMultiline && mWrapsContent && gtkReady())
-			mContentHeight = native_getContentHeight(widget, getMeasuredWidth() - getPaddingLeft() - getPaddingRight());
+			mContentHeight = native_getContentHeight(widget, getMeasuredWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight());
 	}
 	private native void native_setLineLimits(long widget, int minLines, int maxLines);
 	private native int native_getContentHeight(long widget, int width);
@@ -123,7 +124,7 @@ public class EditText extends TextView {
 			return;
 		android.view.ViewGroup.LayoutParams params = getLayoutParams();
 		if (params != null && params.width == android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-		    || mWrapsContent && native_getContentHeight(widget, getWidth() - getPaddingLeft() - getPaddingRight()) != mContentHeight)
+		    || mWrapsContent && native_getContentHeight(widget, getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight()) != mContentHeight)
 			requestLayout();
 	}
 
@@ -138,7 +139,7 @@ public class EditText extends TextView {
 				int[] cursor = isFocused() ? native_getCursor(widget) : null;
 				if (cursor != null) {
 					Rect rect = new Rect(cursor[0], cursor[1], cursor[2], cursor[3]);
-					rect.offset(getPaddingLeft(), getPaddingTop());
+					rect.offset(getCompoundPaddingLeft(), getCompoundPaddingTop());
 					requestRectangleOnScreen(rect, false, RECTANGLE_ON_SCREEN_REQUEST_SOURCE_TEXT_CURSOR);
 				}
 			};
@@ -511,6 +512,7 @@ public class EditText extends TextView {
 		Editable s = getText();
 		/* AOSP TextView.sendBeforeTextChanged(), sendOnTextChanged(), onTextChanged(), sendAfterTextChanged(): the
 		 * GtkText has changed already, so the "before" call gets the text from before with the new length */
+		mErrorWasChanged = false;
 		ArrayList<TextWatcher> watchers = listeners == null ? new ArrayList<TextWatcher>() : new ArrayList<TextWatcher>(listeners);
 		SpannableStringBuilder old = new SpannableStringBuilder(previous);
 		for (TextWatcher watcher : watchers)
@@ -520,6 +522,8 @@ public class EditText extends TextView {
 		onTextChanged(s, 0, old.length(), s.length());
 		for (TextWatcher watcher : watchers)
 			watcher.afterTextChanged(s);
+		if (!programmatic_text)
+			hideErrorIfUnchanged();
 		if (mSelectionChangePending) {
 			mSelectionChangePending = false;
 			onSelectionChanged(getSelectionStart(), getSelectionEnd());
@@ -647,10 +651,36 @@ public class EditText extends TextView {
 	}
 	private native void native_setPassword(long widget, boolean password);
 
-	/* the GtkText has no room for compound drawables: they are kept (getCompoundDrawablesRelative() is how
-	 * TextInputLayout finds its icons) but not drawn */
+	/* the GtkText has no room for compound drawables: it gets less room and onDraw() paints them beside it */
 	@Override
-	protected void updateNativeCompoundDrawables() {}
+	protected void updateNativeCompoundDrawables() {
+		setContentInset(getCompoundPaddingLeft() - getPaddingLeft(), getCompoundPaddingTop() - getPaddingTop(),
+		                getCompoundPaddingRight() - getPaddingRight(), getCompoundPaddingBottom() - getPaddingBottom());
+		invalidate();
+	}
+
+	/* AOSP TextView.onDraw(): each drawable stands in the middle of its side */
+	@Override
+	protected void drawBesideContent(Canvas canvas) {
+		Drawable[] d = getCompoundDrawables();
+		int left = getCompoundPaddingLeft(), top = getCompoundPaddingTop();
+		int width = getWidth() - left - getCompoundPaddingRight(), height = getHeight() - top - getCompoundPaddingBottom();
+		if (d[0] != null)
+			drawAt(canvas, d[0], getPaddingLeft(), top + (height - d[0].getBounds().height()) / 2);
+		if (d[1] != null)
+			drawAt(canvas, d[1], left + (width - d[1].getBounds().width()) / 2, getPaddingTop());
+		if (d[2] != null)
+			drawAt(canvas, d[2], getWidth() - getPaddingRight() - d[2].getBounds().width(), top + (height - d[2].getBounds().height()) / 2);
+		if (d[3] != null)
+			drawAt(canvas, d[3], left + (width - d[3].getBounds().width()) / 2, getHeight() - getPaddingBottom() - d[3].getBounds().height());
+	}
+
+	private static void drawAt(Canvas canvas, Drawable drawable, int x, int y) {
+		canvas.save();
+		canvas.translate(x, y);
+		drawable.draw(canvas);
+		canvas.restore();
+	}
 
 	@Override
 	public void setHint(CharSequence s) {

@@ -2037,17 +2037,67 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return new Bundle();
 	}
 
-	/* AOSP Editor.mError: ATL shows no error popup or icon, setError() only remembers the error (a Spanned is kept as such,
-	 * TextUtils.stringOrSpannedString()) so getError() returns it */
+	/* AOSP Editor.setError(), setErrorIcon(), showError() and hideError(): the sign is one of the compound drawables,
+	 * the text shows while the view has the focus, and typing takes both away (hideErrorIfUnchanged()) */
 	private CharSequence mError;
+	boolean mErrorWasChanged;
+	private ErrorPopup mErrorPopup;
 
 	public void setError(CharSequence error) {
-		mError = error == null ? null : TextUtils.stringOrSpannedString(error);
+		setError(error, error == null ? null : ErrorPopup.icon(getContext()));
 	}
 
-	/** AOSP setError(CharSequence, Drawable): the icon is not shown (see above), the error is kept as in setError(CharSequence) */
 	public void setError(CharSequence error, Drawable icon) {
-		setError(error);
+		mErrorWasChanged = true;
+		if (error == null && mError == null)
+			return;
+		mError = error == null ? null : TextUtils.stringOrSpannedString(error);
+		if (mDrawables == null)
+			mDrawables = new Drawables(getContext());
+		mDrawables.setErrorDrawable(error == null ? null : icon, this);
+		resetResolvedDrawables();
+		resolveDrawables();
+		requestLayout();
+		invalidate();
+		hideErrorPopup();
+		if (mError != null && isFocused())
+			showErrorPopup();
+	}
+
+	private void showErrorPopup() {
+		post(() -> { // after the layout, which gives the popup its place
+			if (mError == null || mErrorPopup != null || !isFocused() || !isAttachedToWindow() || !isShown() || mError.length() == 0)
+				return;
+			mErrorPopup = new ErrorPopup(this, mError);
+		});
+	}
+
+	private void hideErrorPopup() {
+		if (mErrorPopup != null)
+			mErrorPopup.dismiss();
+		mErrorPopup = null;
+	}
+
+	void hideErrorIfUnchanged() {
+		if (mError != null && !mErrorWasChanged)
+			setError(null, null);
+	}
+
+	@Override
+	protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
+		super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		if (mError == null)
+			return;
+		if (gainFocus)
+			showErrorPopup();
+		else
+			hideErrorPopup();
+	}
+
+	@Override
+	protected void onDetachedFromWindow() {
+		super.onDetachedFromWindow();
+		hideErrorPopup();
 	}
 
 	/** AOSP getError(): mEditor == null ? null : mEditor.mError (in ATL an input type stands for the Editor, see mInputType) */

@@ -1095,6 +1095,32 @@ public class Window {
 	 * Window.Callback (the Activity or Dialog) gets the event first and hands it to the views through
 	 * superDispatch*(), so Activity.onTouchEvent() hears the touches no view handled. ATL's window has no
 	 * features (mFeatureId) and does not track isDestroyed(). */
+	/* the window whose decor view this is, or null (the root of a popup) */
+	static Window of(View root) {
+		return root instanceof DecorView ? ((DecorView)root).window() : null;
+	}
+
+	boolean dispatchToCallback(MotionEvent ev) {
+		final Callback cb = getCallback();
+		return cb != null ? cb.dispatchTouchEvent(ev) : superDispatchTouchEvent(ev);
+	}
+
+	/* the drag that a view of this window started, and where the pointer is that such a drag follows */
+	WindowDrag drag;
+	private boolean touchDown;
+	private float touchX, touchY;
+
+	boolean startDrag(android.content.ClipData data, View.DragShadowBuilder shadow, Object localState, int flags) {
+		if (drag != null || !touchDown)
+			return false;
+		WindowDrag started = new WindowDrag(this, (ViewGroup)getDecorView(), data, localState, flags, touchX, touchY);
+		started.setShadow(shadow);
+		drag = started;
+		touchDown = false;
+		getDecorView().post(started::start);
+		return true;
+	}
+
 	private class DecorView extends FrameLayout {
 		DecorView(Context context) {
 			super(context);
@@ -1106,8 +1132,13 @@ public class Window {
 				mInputQueue.send(ev);
 				return true;
 			}
-			final Callback cb = getCallback();
-			return cb != null ? cb.dispatchTouchEvent(ev) : super.dispatchTouchEvent(ev);
+			if (drag != null)
+				return drag.onTouch(ev);
+			int action = ev.getActionMasked();
+			touchDown = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
+			touchX = ev.getX();
+			touchY = ev.getY();
+			return dispatchToCallback(ev);
 		}
 
 		@Override
@@ -1134,6 +1165,10 @@ public class Window {
 		@Override
 		public boolean showContextMenuForChild(View originalView, float x, float y) {
 			return Window.this.showContextMenu(originalView, x, y);
+		}
+
+		Window window() {
+			return Window.this;
 		}
 
 		boolean superDispatchTouchEvent(MotionEvent event) {
