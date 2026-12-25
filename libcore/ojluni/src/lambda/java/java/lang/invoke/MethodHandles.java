@@ -37,6 +37,9 @@ public class MethodHandles {
 
     public static Lookup publicLookup() { return null; }
 
+    public static Lookup privateLookupIn(Class<?> targetClass, Lookup caller)
+            throws IllegalAccessException { return null; }
+
     public static <T extends Member> T
     reflectAs(Class<T> expected, MethodHandle target) { return null; }
 

@@ -113,6 +113,30 @@ public class MethodHandles {
     }
 
     /**
+     * Returns a {@linkplain Lookup lookup} object on a target class to emulate all supported
+     * bytecode behaviors, including private access. There are no modules here to refuse it.
+     *
+     * @param targetClass the target class
+     * @param caller the caller lookup object
+     * @return a lookup object for the target class, with private access
+     * @throws IllegalArgumentException if {@code targetClass} is a primitive type or array class
+     * @throws IllegalAccessException if {@code caller} has no private access itself
+     */
+    public static Lookup privateLookupIn(Class<?> targetClass, Lookup caller)
+            throws IllegalAccessException {
+        if (targetClass.isPrimitive()) {
+            throw new IllegalArgumentException(targetClass + " is a primitive class");
+        }
+        if (targetClass.isArray()) {
+            throw new IllegalArgumentException(targetClass + " is an array class");
+        }
+        if (!caller.hasPrivateAccess()) {
+            throw new IllegalAccessException("caller does not have PRIVATE lookup mode");
+        }
+        return new Lookup(targetClass, Lookup.ALL_MODES);
+    }
+
+    /**
      * Performs an unchecked "crack" of a
      * <a href="MethodHandleInfo.html#directmh">direct method handle</a>.
      * The result is as if the user had obtained a lookup object capable enough
