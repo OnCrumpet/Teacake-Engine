@@ -15,9 +15,10 @@ An app can use:
 
 Install, uninstall and starting another app go over a socket to the Starter, which stays outside (isolation.py).
 
-From Linux 7.1 on Landlock also guards sockets. There the app reaches the session bus through a filter (as in isolation.py)
-that leaves out org.freedesktop.portal.Flatpak, which would start a process outside of all this; WebKit's processes are
-started by the Starter (webproc.py). On an older kernel a program made to break out can use it.
+The app reaches the session bus through a filter (as in isolation.py) that leaves out org.freedesktop.portal.Flatpak,
+which would start a process outside of all this; WebKit's processes are started by the Starter (webproc.py). From Linux
+7.1 on Landlock also guards sockets, before that the Starter looks at every connection (guard.py), so that there is no way
+around the filter.
 
 What it does not close: what a display server or sound server lets every program do."""
 import configparser
@@ -36,7 +37,7 @@ import threading
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from . import androidroot, isolation, shaders, webproc
+from . import androidroot, guard, isolation, shaders, webproc
 from .apkinfo import ApkInfo
 from .paths import Paths
 
@@ -114,14 +115,26 @@ def _ruleset(rules: list[tuple[Path, int]], sockets: bool = False) -> int:
     return ruleset
 
 
-def _filter(internet: bool) -> bytes:
-    """seccomp-bpf: no sockets of the internet protocols (Android's kernel answers EACCES as well)."""
+def _program(code: bytes) -> tuple[ctypes.Array, ctypes.Array]:
+    """The instructions, and the struct sock_fprog that points to them."""
+    buffer = ctypes.create_string_buffer(code, len(code))
+    return buffer, ctypes.create_string_buffer(struct.pack("HP", len(code) // 8, ctypes.addressof(buffer)))
+
+
+def _filter(internet: bool, guarded: bool = False) -> bytes:
+    """seccomp-bpf: no sockets of the internet protocols (Android's kernel answers EACCES as well). `guarded`: connect()
+    goes to the Starter (guard.py), which must be able to look into the process, so that stays allowed."""
     arch, sys_socket = ARCH[platform.machine()]
     load, equal, answer = 0x20, 0x15, 0x06                      # BPF_LD|W|ABS, BPF_JMP|JEQ|K, BPF_RET|K
     allow, refuse = 0x7FFF0000, 0x00050000                      # SECCOMP_RET_ALLOW, SECCOMP_RET_ERRNO
     program = [(load, 0, 0, 4), (equal, 1, 0, arch), (answer, 0, 0, refuse | errno.ENOSYS),
                (load, 0, 0, 0), (0x35, 0, 1, 0x40000000), (answer, 0, 0, refuse | errno.ENOSYS),    # JGE: x32's calls
                (equal, 0, 1, IO_URING_SETUP), (answer, 0, 0, refuse | errno.ENOSYS)]
+    if guarded:
+        machine = platform.machine()
+        program += [(equal, 0, 1, guard.CONNECT[machine]), (answer, 0, 0, guard.USER_NOTIF),
+                    (equal, 0, 4, guard.PRCTL[machine]), (load, 0, 0, 16), (equal, 0, 1, guard.PR_SET_DUMPABLE),
+                    (answer, 0, 0, refuse), (load, 0, 0, 0)]
     if not internet:
         program += [(equal, 0, 4, sys_socket), (load, 0, 0, 16), (equal, 1, 0, socket.AF_INET),
                     (equal, 0, 1, socket.AF_INET6), (answer, 0, 0, refuse | errno.EACCES)]
@@ -162,6 +175,7 @@ class Confined(isolation.Sandbox):
         self.saved: Path | None = None          # the app's folder in Downloads
         self.apply: Callable[[], None] | None = None
         self._asking = threading.Lock()
+        self._guard: guard.Guard | None = None
 
     def open(self) -> None:
         self.sockets.mkdir(parents=True, exist_ok=True)
@@ -177,9 +191,10 @@ class Confined(isolation.Sandbox):
             shutil.rmtree(cache, ignore_errors=True)
         isolation._link(cache, shared)
         shaders.copy_to(self.paths, self.graphics, self.home / "cache")
-        if landlock_version() >= SOCKETS:
-            self._start_proxy()
+        self._start_proxy()
         self._start_relay()
+        if self._proxy is not None and landlock_version() < SOCKETS:
+            self._guard = guard.Guard([self._real_bus()], self.sockets, (self.bus, self.relay))
         self.apply = self._prepare(self._rules())
 
     def renew(self, denied: Iterable[str]) -> None:
@@ -228,6 +243,9 @@ class Confined(isolation.Sandbox):
             for fd in (*exposed[0], *exposed[1]):
                 os.close(fd)
 
+    def _real_bus(self) -> Path:
+        return Path(self.env["DBUS_SESSION_BUS_ADDRESS"].partition("path=")[2].partition(",")[0])
+
     def _user_dirs(self) -> dict[str, Path]:
         home = Path(self.env.get("HOME", "/"))
         return isolation.user_dirs(Path(self.env.get("XDG_CONFIG_HOME") or home / ".config"), home)
@@ -251,10 +269,9 @@ class Confined(isolation.Sandbox):
         # GLib and GTK read what the Flatpak may do; without it GLib says that there is no network
         ro.append(Path("/.flatpak-info"))
         rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
-        if self._proxy is not None:
-            real = Path(self.env["DBUS_SESSION_BUS_ADDRESS"].partition("path=")[2].partition(",")[0])
+        if self._proxy is not None and self._guard is None:
             rules += [(p, CONNECT) for p in (self.bus, self.relay, Path("/tmp/.X11-unix"),
-                                             *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), (real,)))]
+                                             *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), (self._real_bus(),)))]
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():
                 continue
@@ -272,18 +289,24 @@ class Confined(isolation.Sandbox):
 
     def _prepare(self, rules: list[tuple[Path, int]]) -> Callable[[], None]:
         """Everything is made here: between fork() and exec() only the three calls remain."""
-        ruleset = _ruleset(rules, self._proxy is not None)
+        ruleset = _ruleset(rules, self._proxy is not None and self._guard is None)
         self._ruleset_fd = ruleset
-        code = _filter(has(self.info, (), ("INTERNET",)))
-        buffer = ctypes.create_string_buffer(code, len(code))
-        program = ctypes.create_string_buffer(struct.pack("HP", len(code) // 8, ctypes.addressof(buffer)))
-        prctl, syscall, zero = _libc.prctl, _libc.syscall, ctypes.c_ulong(0)
+        internet = has(self.info, (), ("INTERNET",))
+        buffer, program = _program(_filter(internet))
+        guarded, guarded_program = _program(_filter(internet, True))
+        prctl, syscall, zero, watch = _libc.prctl, _libc.syscall, ctypes.c_ulong(0), self._guard
+        seccomp, flags = guard.SECCOMP[platform.machine()], ctypes.c_ulong(guard.NEW_LISTENER | guard.WAIT_KILLABLE)
 
         def apply() -> None:
-            keep = buffer                                       # `program` points into it
+            keep = buffer, guarded                              # the programs point into them
             if (prctl(PR_SET_NO_NEW_PRIVS, ctypes.c_ulong(1), zero, zero, zero)
-                    or syscall(RESTRICT_SELF, ruleset, 0)
-                    or prctl(PR_SET_SECCOMP, ctypes.c_ulong(2), program, zero, zero)):
+                    or syscall(RESTRICT_SELF, ruleset, 0)):
+                raise OSError(ctypes.get_errno(), "the app cannot be confined")
+            listener = -1 if watch is None else syscall(seccomp, guard.SET_MODE_FILTER, flags, guarded_program)
+            if listener >= 0:
+                watch.hand_over(listener)
+            # without a guard, or where a container around the Flatpak has one already: there can only be one
+            elif prctl(PR_SET_SECCOMP, ctypes.c_ulong(2), program, zero, zero):
                 raise OSError(ctypes.get_errno(), "the app cannot be confined")
             del keep
         return apply
@@ -299,6 +322,9 @@ class Confined(isolation.Sandbox):
 
     def close(self) -> None:
         super().close()
+        if self._guard is not None:
+            self._guard.close()
+            self._guard = None
         if self.apply is not None:
             os.close(self._ruleset_fd)
             self.apply = None

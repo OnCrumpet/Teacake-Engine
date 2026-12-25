@@ -147,7 +147,6 @@ def test_webkit_sees_only_what_the_app_may_use(tmp_path):
         os.close(fd)
 
 
-@pytest.mark.skipif(confine.landlock_version() < confine.SOCKETS, reason="needs Linux 7.1")
 def test_only_the_filtered_bus(home, monkeypatch):
     """The Flatpak's own session bus, where org.freedesktop.portal.Flatpak would start anything, is out of reach."""
     with socket.socket(socket.AF_UNIX) as bus:
@@ -166,3 +165,96 @@ def test_only_the_filtered_bus(home, monkeypatch):
             done = subprocess.run([sys.executable, "-c", script], env=confined.child_env(env), cwd="/",
                                   preexec_fn=confined.apply, capture_output=True, text=True)
     assert done.stdout == "filtered\n" and "PermissionError" in done.stderr
+
+
+@pytest.mark.skipif(confine.landlock_version() >= confine.SOCKETS, reason="Landlock does it from Linux 7.1 on")
+def test_every_connection_is_looked_at(home, monkeypatch):
+    """guard.py: no name leads to the real bus, and all other connections are as they were."""
+    monkeypatch.setattr(confine.isolation.Sandbox, "_start_proxy",
+                        lambda self: setattr(self, "_proxy", subprocess.Popen(["true"])))
+    with socket.socket(socket.AF_UNIX) as bus, socket.create_server(("127.0.0.1", 0)) as server, \
+            socket.socket(socket.AF_UNIX) as named:
+        bus.bind(str(home / "bus"))
+        bus.listen()
+        named.bind("\0apk-starter-test-" + home.parent.name)
+        named.listen()
+        own = home / "data/data/org.example.notes"
+        port = server.getsockname()[1]
+        script = f"""
+import ctypes, os, socket, subprocess, sys, threading
+def go(address, family=socket.AF_UNIX, block=True):
+    s = socket.socket(family)
+    s.setblocking(block)
+    try:
+        s.connect(address)
+        return "open"
+    except OSError as e:
+        return type(e).__name__
+bus, own = {str(home / 'bus')!r}, {str(own)!r}
+os.symlink(bus, own + "/link")
+here = os.open({str(home)!r}, os.O_PATH)
+print(go(bus), go(own + "/link"), go("/proc/self/root" + bus), go(f"/proc/self/fd/{{here}}/bus"), go(own + "/../../../bus"))
+os.chdir({str(home)!r})
+print(go("bus"), go("./bus"), go("/proc/self/cwd/bus"), go("/proc/thread-self/cwd/bus"))
+mine = socket.socket(socket.AF_UNIX); mine.bind(own + "/mine"); mine.listen()
+name = socket.socket(socket.AF_UNIX); name.bind("\\0mine-" + str(os.getpid())); name.listen()
+os.chdir(own)
+print(go(own + "/mine"), go("mine"), go("/proc/self/cwd/mine"), go("\\0mine-" + str(os.getpid())), go(own + "/none"))
+print(go(("127.0.0.1", {port}), socket.AF_INET), go(("127.0.0.1", {port}), socket.AF_INET, False), go(("127.0.0.1", 1), socket.AF_INET))
+child = "import socket; socket.socket(socket.AF_UNIX).connect(" + repr(bus) + ")"
+print("PermissionError" in subprocess.run([sys.executable, "-c", child], capture_output=True, text=True).stderr)
+l = ctypes.CDLL(None)
+print(l.prctl(4, 0, 0, 0, 0), l.prctl(3, 0, 0, 0, 0), go("mine"))
+"""
+        app = info("INTERNET")
+        paths = Paths(home / "data", home / "cache", Path("/app"))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={home / 'bus'}"}
+        with confine.Confined(paths, app, "id", env, ()) as confined:
+            for _again in range(2):                                 # as when the app starts itself again
+                done = subprocess.run([sys.executable, "-c", script], env=confined.child_env(env), cwd="/",
+                                      preexec_fn=confined.apply, capture_output=True, text=True)
+                (own / "link").unlink()
+                (own / "mine").unlink()
+                assert done.stderr == "" and done.stdout.splitlines() == [
+                    "PermissionError " * 4 + "PermissionError", "PermissionError " * 3 + "PermissionError",
+                    "open open open open FileNotFoundError", "open BlockingIOError ConnectionRefusedError", "True", "0 1 open"]
+
+
+def test_a_changing_address_does_not_help(home, monkeypatch):
+    """The Starter connects to the address that it has read, whatever the app writes there meanwhile."""
+    monkeypatch.setattr(confine.isolation.Sandbox, "_start_proxy",
+                        lambda self: setattr(self, "_proxy", subprocess.Popen(["true"])))
+    with socket.socket(socket.AF_UNIX) as bus:
+        bus.bind(str(home / "bus"))
+        bus.listen(500)
+        bus.setblocking(False)
+        own = home / "data/data/org.example.notes/mine"
+        script = f"""
+import ctypes, socket, struct, threading, time
+l = ctypes.CDLL(None, use_errno=True)
+good, bad = (struct.pack("H108s", 1, p.encode()) for p in ({str(own)!r}, {str(home / 'bus')!r}))
+mine = socket.socket(socket.AF_UNIX); mine.bind({str(own)!r}); mine.listen(4000)
+where = ctypes.create_string_buffer(good, 110)
+stop = False
+def change():
+    while not stop:
+        where[:110] = bad
+        where[:110] = good
+threads = [threading.Thread(target=change) for _ in range(2)]
+[t.start() for t in threads]
+results = set()
+end = time.time() + 2
+while time.time() < end:
+    s = socket.socket(socket.AF_UNIX)
+    results.add(0 if l.connect(s.fileno(), where, 110) == 0 else ctypes.get_errno())
+stop = True
+print(sorted(results - {{2, 111}}))
+"""
+        paths = Paths(home / "data", home / "cache", Path("/app"))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={home / 'bus'}"}
+        with confine.Confined(paths, info(), "id", env, ()) as confined:
+            done = subprocess.run([sys.executable, "-c", script], env=confined.child_env(env), cwd="/",
+                                  preexec_fn=confined.apply, capture_output=True, text=True)
+        assert done.stderr == "" and done.stdout.strip() in ("[0, 13]", "[0]", "[13]")
+        with pytest.raises(BlockingIOError):                        # nobody has come through
+            bus.accept()
