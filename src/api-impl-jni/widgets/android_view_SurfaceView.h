@@ -37,6 +37,9 @@ struct _SurfaceViewWidget {
 	GArray *layers;
 	int frame_width;
 	int frame_height;
+	/* the last frame a thread of the app drew with lockCanvas() that is not on its way to the screen yet */
+	GskRenderNode *posted;
+	GskRenderNode *node; /* the one shown, instead of texture */
 };
 
 struct surface_view_layer {

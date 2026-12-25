@@ -3018,7 +3018,7 @@ public class PackageManager {
 	 *
 	 */
 	public String[] getSystemSharedLibraryNames() {
-		return null;
+		return new String[] {"org.apache.http.legacy"};
 	}
 
 	/**

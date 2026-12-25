@@ -188,11 +188,36 @@ public class Surface implements android.os.Parcelable {
 			lockedBitmap = android.graphics.Bitmap.createBitmap(surfaceTexture.getDefaultBufferWidth(), surfaceTexture.getDefaultBufferHeight(), android.graphics.Bitmap.Config.ARGB_8888);
 			return new android.graphics.Canvas(lockedBitmap);
 		}
+		atl_awaitFrame();
 		android.atl.GskCanvas canvas = new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
 		canvas.width = atl_width;
 		canvas.height = atl_height;
 		canvas.offscreen = true; // its picture is rendered on its own: Porter-Duff modes see only the surface
 		return canvas;
+	}
+
+	private long nextFrame; // System.nanoTime()
+
+	/* AOSP: lockCanvas() waits for a free buffer, so a game's thread that draws in a loop without a pause gets as many
+	 * frames as the display shows. The main thread is not kept waiting: the frames there come from the Choreographer. */
+	void atl_awaitFrame() {
+		if (android.os.Looper.getMainLooper().isCurrentThread())
+			return;
+		final long interval = 1000000000L / 60; // Display.getRefreshRate()
+		long wait;
+		synchronized (this) {
+			final long now = System.nanoTime();
+			nextFrame = Math.max(nextFrame, now - interval);
+			wait = nextFrame - now;
+			nextFrame += interval;
+		}
+		if (wait > 0) {
+			try {
+				Thread.sleep(wait / 1000000, (int)(wait % 1000000));
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
 	}
 
 	/* the size of the SurfaceView's surface, for the canvas of lockCanvas() */

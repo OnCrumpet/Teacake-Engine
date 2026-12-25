@@ -40,7 +40,7 @@ public final class MidiManager {
 		abstract public void onDeviceOpened(MidiDevice device);
 	}
 
-	MidiManager() {
+	public MidiManager() { // hidden in AOSP
 	}
 
 	@Deprecated

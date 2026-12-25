@@ -979,6 +979,8 @@ public class Window {
 				if (mTitleView != null)
 					mTitleView.setText(mTitle);
 			}
+		} else if (!floating && (mFeatures & (1 << FEATURE_CUSTOM_TITLE)) != 0) {
+			installCustomTitle();
 		}
 		a.recycle();
 		if (decorView.getBackground() == null) {
@@ -987,6 +989,25 @@ public class Window {
 				setBackgroundDrawable(ta.getDrawable(0));
 			ta.recycle();
 		}
+	}
+
+	/* AOSP screen_custom_title.xml: a bar for the app's own title views (setFeatureInt()) above the content */
+	private void installCustomTitle() {
+		final android.widget.LinearLayout root = new android.widget.LinearLayout(context);
+		root.setOrientation(android.widget.LinearLayout.VERTICAL);
+		root.setFitsSystemWindows(true);
+		final FrameLayout title = new FrameLayout(context, null, com.android.internal.R.attr.windowTitleBackgroundStyle);
+		title.setId(com.android.internal.R.id.title_container);
+		final TypedValue size = new TypedValue();
+		int height = ViewGroup.LayoutParams.WRAP_CONTENT;
+		if (context.getTheme().resolveAttribute(com.android.internal.R.attr.windowTitleSize, size, true) && size.type == TypedValue.TYPE_DIMENSION)
+			height = TypedValue.complexToDimensionPixelSize(size.data, context.getResources().getDisplayMetrics());
+		root.addView(title, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+		mContentParent = new FrameLayout(context);
+		decorView.setId(View.NO_ID);
+		mContentParent.setId(android.R.id.content);
+		root.addView(mContentParent, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+		decorView.addView(root, 0, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 	}
 
 	/* AOSP PhoneWindow.installDecor(): the decor layout's action bar gets the window's callback, title, features
@@ -1426,8 +1447,14 @@ public class Window {
 
 	/* AOSP PhoneWindow.setFeatureInt() -> onIntChanged() and setFeatureDrawableResource() -> onDrawableChanged()
 	 * change the progress bars, custom title container and icons of the title bar layout (screen_title*.xml);
-	 * ATL's decor has no such title bar, so there is no view to update */
-	public void setFeatureInt(int featureId, int value) {}
+	 * ATL's decor has the custom title container only */
+	public void setFeatureInt(int featureId, int value) {
+		if (featureId != FEATURE_CUSTOM_TITLE)
+			return;
+		final FrameLayout container = decorView.findViewById(com.android.internal.R.id.title_container);
+		if (container != null)
+			LayoutInflater.from(context).inflate(value, container);
+	}
 
 	public void setFeatureDrawableResource(int featureId, int resId) {}
 

@@ -301,6 +301,7 @@ public class SurfaceView extends View {
 			if (getWidth() == 0 || getHeight() == 0)
 				return null;
 
+			mSurface.atl_awaitFrame();
 			GskCanvas canvas = new GskCanvas(native_createSnapshot());
 			canvas.width = surfaceWidth();
 			canvas.height = surfaceHeight();

@@ -275,6 +275,13 @@ public final class SystemServiceRegistry {
                 return new UsbManager();
             }});
 
+        registerService(Context.MIDI_SERVICE, android.media.midi.MidiManager.class,
+                new CachedServiceFetcher<android.media.midi.MidiManager>() {
+            @Override
+            public android.media.midi.MidiManager createService(ContextImpl ctx) {
+                return new android.media.midi.MidiManager();
+            }});
+
         registerService(Context.VIBRATOR_SERVICE, Vibrator.class,
                 new CachedServiceFetcher<Vibrator>() {
             @Override
