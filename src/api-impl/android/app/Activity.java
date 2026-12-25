@@ -3540,6 +3540,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		PendingIntent target = intent.getPendingIntent();
 		if (target == null)
 			throw new IntentSender.SendIntentException("no PendingIntent");
+		if (target.prompt != null) {
+			target.prompt.show(this, (resultCode, data) -> dispatchActivityResult(null, requestCode, resultCode, data, "promptResult"));
+			return;
+		}
 		Intent filled = new Intent(target.getIntent());
 		if (fillInIntent != null)
 			filled.putExtras(fillInIntent);

@@ -150,6 +150,20 @@ JNIEXPORT jint JNICALL Java_android_opengl_GLUtils_native_1getType(JNIEnv *env, 
 	return getType(info.format);
 }
 
+/* The rows of an ALPHA_8 or RGB_565 bitmap end at a multiple of 4 bytes here, on Android right after the last pixel. An
+ * app that sets GL_UNPACK_ALIGNMENT for the latter (XCSoar's texts) would get skewed pictures, so the alignment is the
+ * bitmap's own for this one call. Gives the app's value. */
+static GLint use_row_alignment(const struct AndroidBitmapInfo *info)
+{
+	GLint alignment = 4;
+	glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment);
+	if (info->format == ANDROID_BITMAP_FORMAT_A_8 || info->format == ANDROID_BITMAP_FORMAT_RGB_565) {
+		uint32_t row = info->width * (info->format == ANDROID_BITMAP_FORMAT_A_8 ? 1 : 2);
+		glPixelStorei(GL_UNPACK_ALIGNMENT, info->stride == row ? 1 : 4);
+	}
+	return alignment;
+}
+
 JNIEXPORT jint JNICALL Java_android_opengl_GLUtils_native_1texImage2D(JNIEnv *env, jclass clazz, jint target, jint level,
                                                                       jint internalformat, jobject bitmapObj, jint type, jint border)
 {
@@ -168,8 +182,10 @@ JNIEXPORT jint JNICALL Java_android_opengl_GLUtils_native_1texImage2D(JNIEnv *en
 		}
 
 		if (checkInternalFormat(bitmapInfo.format, internalformat, type)) {
+			GLint alignment = use_row_alignment(&bitmapInfo);
 			glTexImage2D(target, level, internalformat, bitmapInfo.width, bitmapInfo.height, border,
 			             getPixelFormatFromInternalFormat(internalformat), type, pixels);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 			unlock_pixels(env, bitmapObj, &st);
 			return 0;
 		}
@@ -198,8 +214,10 @@ JNIEXPORT jint JNICALL Java_android_opengl_GLUtils_native_1texSubImage2D(JNIEnv 
 		}
 
 		if (checkInternalFormat(bitmapInfo.format, internalFormat, type)) {
+			GLint alignment = use_row_alignment(&bitmapInfo);
 			glTexSubImage2D(target, level, xoffset, yoffset, bitmapInfo.width, bitmapInfo.height,
 			                format, type, pixels);
+			glPixelStorei(GL_UNPACK_ALIGNMENT, alignment);
 			unlock_pixels(env, bitmapObj, &st);
 			return 0;
 		}

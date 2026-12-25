@@ -6,11 +6,11 @@
 #include "../widgets/android_widget_PopupWindow.h"
 #include "../app/android_app_Activity.h"
 #include "../widgets/WrapperWidget.h"
+#include "AndroidLayout.h"
 #include "gdk/gdk.h"
 #include "glib-object.h"
 
-#define FIRST_SUB_WINDOW 1000
-#define LAST_SUB_WINDOW  1999
+#define FIRST_SYSTEM_WINDOW 2000
 
 extern GtkWindow *window;
 
@@ -125,6 +125,21 @@ static void add_window_style(GtkPopover *popover)
 	gtk_widget_add_css_class(GTK_WIDGET(popover), "atl-window");
 }
 
+/* the most a WRAP_CONTENT window may take, from WindowManagerImpl's internalSetDefaultMeasureSpec() */
+static void set_window_size(JNIEnv *env, GtkWidget *widget)
+{
+	GtkLayoutManager *layout = gtk_widget_get_layout_manager(widget);
+	GtkWidget *wrapper = gtk_widget_get_parent(widget);
+	if (!ATL_IS_ANDROID_LAYOUT(layout) || !WRAPPER_IS_WIDGET(wrapper))
+		return;
+	jobject view = (*env)->NewLocalRef(env, WRAPPER_WIDGET(wrapper)->jobj);
+	if (!view)
+		return;
+	ATL_ANDROID_LAYOUT(layout)->window_width = _GET_INT_FIELD(view, "oldWidthMeasureSpec") & ~MEASURE_SPEC_MASK;
+	ATL_ANDROID_LAYOUT(layout)->window_height = _GET_INT_FIELD(view, "oldHeightMeasureSpec") & ~MEASURE_SPEC_MASK;
+	(*env)->DeleteLocalRef(env, view);
+}
+
 /* An added window is a popover in the widget of the app's window, like the popups of
  * PopupWindow: not in the current activity's page, which removes it while its views are detached
  * from the window (Compose removes its popups then), and with its top left corner at (x, y) as the
@@ -133,15 +148,17 @@ static void add_window_style(GtkPopover *popover)
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEnv *env, jclass clazz, jlong widget_ptr, jobject view, jint type, jboolean touch_modal, jint gravity, jint x, jint y, jint width, jint height)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	if (type < FIRST_SUB_WINDOW || type > LAST_SUB_WINDOW) {
-		// TODO: handle toplevel windows properly
-		printf("WARNING: non subwindow types not implemented properly in WindowManagerImpl\n");
-	}
+	bool overlay = type >= FIRST_SYSTEM_WINDOW;
+	if (overlay)
+		activity_overlay_added();
 	if (!window_manager_class)
 		window_manager_class = _REF(clazz);
+	set_window_size(env, widget);
 	GtkPopover *popover = GTK_POPOVER(g_object_ref(gtk_popover_new()));
 	gtk_popover_set_child(popover, gtk_widget_get_parent(widget));
 	add_window_style(popover);
+	if (overlay)
+		g_object_set_data(G_OBJECT(popover), "overlay", GINT_TO_POINTER(1));
 	gtk_popover_set_autohide(popover, touch_modal);
 	atl_popover_count_grab(popover);
 	if (touch_modal) {
@@ -163,6 +180,7 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEn
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1updateViewLayout(JNIEnv *env, jclass clazz, jlong widget_ptr, jint gravity, jint x, jint y, jint width, jint height)
 {
 	GtkPopover *popover = GTK_POPOVER(gtk_widget_get_parent(gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))))));
+	set_window_size(env, _PTR(widget_ptr));
 	atl_popover_place_at_location(popover, gravity, x, y);
 	gtk_popover_present(popover);
 }
@@ -176,5 +194,7 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1removeView(JN
 	gtk_popover_popdown(popover);
 	gtk_widget_unparent(GTK_WIDGET(popover));
 	gtk_popover_set_child(popover, NULL);
+	if (g_object_get_data(G_OBJECT(popover), "overlay"))
+		activity_overlay_removed();
 	g_object_unref(popover);
 }

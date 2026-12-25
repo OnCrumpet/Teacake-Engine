@@ -295,6 +295,10 @@ public class EditText extends TextView {
 	}
 
 	public Editable getText() {
+		return editableText();
+	}
+
+	private Editable editableText() {
 		if (mEditable == null)
 			watchEditable(getEditableFactory().newEditable(nativeText()));
 		return mEditable;
@@ -376,8 +380,10 @@ public class EditText extends TextView {
 		return mEditable != null ? mEditable.toString() : "";
 	}
 
+	/* AOSP TextView.getEditableText(): the text itself, not getText(), which apps override with getEditableText() */
+	@Override
 	public Editable getEditableText() {
-		return getText();
+		return editableText();
 	}
 
 	/* AOSP EditText.setText(CharSequence, BufferType): the text always goes into the editable buffer (here the

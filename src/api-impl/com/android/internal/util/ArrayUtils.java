@@ -326,4 +326,16 @@ public class ArrayUtils {
     public static boolean isEmpty(java.util.Collection<?> array) {
         return array == null || array.isEmpty();
     }
+
+	/* AOSP ArrayUtils.add(ArrayList, T): a missing list is made */
+	public static <T> java.util.ArrayList<T> add(java.util.ArrayList<T> cur, T val) {
+		if (cur == null)
+			cur = new java.util.ArrayList<>();
+		cur.add(val);
+		return cur;
+	}
+
+	public static int size(Object[] array) {
+		return array == null ? 0 : array.length;
+	}
 }

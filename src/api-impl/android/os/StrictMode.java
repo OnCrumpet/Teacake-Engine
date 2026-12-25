@@ -131,6 +131,9 @@ public final class StrictMode {
 		}
 	}
 
+	/** @hide AOSP StrictMode.disableDeathOnFileUriExposure(): apps call it to share file: addresses, which ATL never objects to */
+	public static void disableDeathOnFileUriExposure() {}
+
 	/* AOSP StrictMode.noteSlowCall reports a custom violation only if DETECT_THREAD_CUSTOM is set; ATL
 	 * reports no violations. */
 	public static void noteSlowCall(String tag) {}

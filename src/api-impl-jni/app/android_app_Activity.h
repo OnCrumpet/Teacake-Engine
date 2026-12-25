@@ -16,6 +16,8 @@ void activity_close_all(void);
 gboolean activity_window_close_request(void);
 /* shows the app's window again (also after it was closed while a foreground service kept the app running) */
 void activity_window_present(void);
+void activity_overlay_added(void);
+void activity_overlay_removed(void);
 /* ends the app, even while a foreground service runs */
 void activity_app_quit(void);
 void activity_window_start_closed(void);

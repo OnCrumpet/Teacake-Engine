@@ -317,12 +317,20 @@ public class Typeface {
 		return create(sDefaultTypeface, style);
 	}
 
+	/** @hide */
 	public static Typeface createFromFamiliesWithDefault(FontFamily[] families) {
-		return DEFAULT;
+		return createFromFamiliesWithDefault(families, null, RESOLVE_BY_FONT_TABLE, RESOLVE_BY_FONT_TABLE);
 	}
 
-	public static Typeface createFromFamiliesWithDefault(FontFamily[] families, int dummy1, int dummy2) {
-		return createFromFamiliesWithDefault(families);
+	/** @hide */
+	public static Typeface createFromFamiliesWithDefault(FontFamily[] families, int weight, int italic) {
+		return createFromFamiliesWithDefault(families, null, weight, italic);
+	}
+
+	/** @hide */
+	public static Typeface createFromFamiliesWithDefault(FontFamily[] families, String fallbackName, int weight, int italic) {
+		Typeface typeface = FontFamily.createTypeface(families, fallbackName, weight, italic);
+		return typeface != null ? typeface : DEFAULT;
 	}
 
 	public int getWeight() {

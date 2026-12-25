@@ -21,6 +21,10 @@ struct _AndroidLayout {
 	int real_width;
 	int real_height;
 	gboolean needs_allocation;
+	/* the root view of a window that WindowManager.addView() added: the size of the display, which a WRAP_CONTENT
+	 * window may take at most (ViewRootImpl.getRootMeasureSpec()); else 0 */
+	int window_width;
+	int window_height;
 };
 
 GtkLayoutManager *android_layout_new(void);

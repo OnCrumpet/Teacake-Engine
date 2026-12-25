@@ -3120,6 +3120,7 @@ public class PackageManager {
 			 * BlueZ adapters do BR/EDR and LE */
 			case FEATURE_BLUETOOTH:
 			case FEATURE_BLUETOOTH_LE:
+			case FEATURE_COMPANION_DEVICE_SETUP:
 				return com.android.bluetooth.btservice.AdapterService.isAvailable();
 			/* the neard NFC adapter (com.android.server.nfc.NeardAdapter) */
 			case FEATURE_NFC:

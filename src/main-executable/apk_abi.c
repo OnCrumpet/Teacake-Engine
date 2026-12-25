@@ -144,10 +144,11 @@ int apk_find_supported_abi(const char *apk_paths, const char *const *abis, int n
 }
 
 /* Whether the app's native code for abi lacks most of the libraries that it has for other: APKs hold such a rest when
- * one of the app's dependencies ships more ABIs than the app itself was built for (Flutter apps with package:jni). */
+ * one of the app's dependencies ships more ABIs than the app itself was built for (Flutter apps with package:jni). A
+ * Flutter app without the Flutter engine is one however many of them there are. */
 int apk_abi_is_rest(const char *apk_paths, const char *abi, const char *other)
 {
-	int missing = 0, total = 0;
+	int missing = 0, total = 0, engine_missing = 0;
 	char *paths = strdup(apk_paths), *save = NULL;
 	for (char *path = strtok_r(paths, ":", &save); path; path = strtok_r(NULL, ":", &save)) {
 		uint64_t cd_size, pos = 0;
@@ -162,10 +163,12 @@ int apk_abi_is_rest(const char *apk_paths, const char *abi, const char *other)
 			if (snprintf(file, sizeof(file), "lib/%s/%.*s", abi, (int)(name_len - prefix_len), name + prefix_len) >= (int)sizeof(file))
 				continue;
 			total++;
-			missing += !apk_has_file(apk_paths, file);
+			int lacks = !apk_has_file(apk_paths, file);
+			missing += lacks;
+			engine_missing |= lacks && !strcmp(strrchr(file, '/'), "/libflutter.so");
 		}
 		free(cd);
 	}
 	free(paths);
-	return missing * 2 > total;
+	return engine_missing || missing * 2 > total;
 }

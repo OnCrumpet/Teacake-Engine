@@ -2082,11 +2082,32 @@ void activity_close_all(void)
 	g_list_free(activities);
 }
 
+/* Windows of their own type (TYPE_APPLICATION_OVERLAY) that a service shows. On Android they float over the other
+ * apps, here they are in the app's window (see WindowManagerImpl), so that stays or comes back for them, without an
+ * activity in it, when the last activity finished (e.g. the toolbar of DrawAnywhere). */
+static int overlay_windows = 0;
+
 static gboolean delayed_close_window(gpointer window)
 {
-	if (activity_backlog == NULL && GTK_IS_WINDOW(window))
+	if (activity_backlog == NULL && overlay_windows == 0 && GTK_IS_WINDOW(window))
 		gtk_window_close(GTK_WINDOW(window));
 	return G_SOURCE_REMOVE;
+}
+
+void activity_overlay_added(void)
+{
+	overlay_windows++;
+	if (!gtk_widget_get_visible(GTK_WIDGET(window)) && !app_quitting) {
+		window_closed = window_hidden = FALSE;
+		gtk_window_present(window);
+	}
+}
+
+void activity_overlay_removed(void)
+{
+	overlay_windows--;
+	if (!activity_backlog && overlay_windows == 0 && gtk_widget_get_visible(GTK_WIDGET(window)))
+		g_idle_add(delayed_close_window, window);
 }
 
 #define FLAG_ACTIVITY_NO_USER_ACTION 0x00040000

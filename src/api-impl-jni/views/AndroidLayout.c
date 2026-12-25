@@ -5,7 +5,7 @@
 #include "AndroidLayout.h"
 #include "../widgets/WrapperWidget.h"
 
-static int make_measure_spec(int layout_size, int for_size)
+static int make_measure_spec(int layout_size, int for_size, int window_size)
 {
 	if (layout_size >= 0)
 		return layout_size | MEASURE_SPEC_EXACTLY;
@@ -13,6 +13,8 @@ static int make_measure_spec(int layout_size, int for_size)
 		return for_size | MEASURE_SPEC_EXACTLY;
 	else if (for_size >= 0 && layout_size == WRAP_CONTENT)
 		return for_size | MEASURE_SPEC_AT_MOST;
+	else if (layout_size == WRAP_CONTENT && window_size > 0)
+		return window_size | MEASURE_SPEC_AT_MOST;
 	else if (layout_size == WRAP_CONTENT)
 		return MEASURE_SPEC_UNSPECIFIED;
 	else
@@ -49,8 +51,8 @@ static void android_layout_measure(GtkLayoutManager *layout_manager, GtkWidget *
 	// If the parent widget is also an AndroidLayout, the measurement will already have happened in Java.
 	GtkWidget *parent = gtk_widget_get_parent(gtk_widget_get_parent(widget));
 	if (!ATL_IS_ANDROID_LAYOUT(gtk_widget_get_layout_manager(parent))) {
-		widthMeasureSpec = make_measure_spec(layout->width, orientation == GTK_ORIENTATION_VERTICAL ? for_size : -1);
-		heightMeasureSpec = make_measure_spec(layout->height, orientation == GTK_ORIENTATION_HORIZONTAL ? for_size : -1);
+		widthMeasureSpec = make_measure_spec(layout->width, orientation == GTK_ORIENTATION_VERTICAL ? for_size : -1, layout->window_width);
+		heightMeasureSpec = make_measure_spec(layout->height, orientation == GTK_ORIENTATION_HORIZONTAL ? for_size : -1, layout->window_height);
 
 		// if layout params say match_parent, but GTK doesn't specify the dimension, fall back to old specification if available
 		if (widthMeasureSpec == -1)
@@ -68,11 +70,11 @@ static void android_layout_measure(GtkLayoutManager *layout_manager, GtkWidget *
 
 	if (orientation == GTK_ORIENTATION_HORIZONTAL) {
 		*natural = J__View__getMeasuredWidth(env, view);
-		*minimum = heightMeasureSpec && !widthMeasureSpec ? *natural
+		*minimum = heightMeasureSpec && (!widthMeasureSpec || layout->window_width) ? *natural
 		                                                  : J__View__getSuggestedMinimumWidth(env, view);
 	} else if (orientation == GTK_ORIENTATION_VERTICAL) {
 		*natural = J__View__getMeasuredHeight(env, view);
-		*minimum = widthMeasureSpec && !heightMeasureSpec ? *natural
+		*minimum = widthMeasureSpec && (!heightMeasureSpec || layout->window_height) ? *natural
 		                                                  : J__View__getSuggestedMinimumHeight(env, view);
 	}
 	if (*natural < *minimum)

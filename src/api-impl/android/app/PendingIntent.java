@@ -51,6 +51,26 @@ public class PendingIntent implements Parcelable {
 		this.type = type;
 	}
 
+	/** @hide a question of the system that an app starts with Activity.startIntentSenderForResult(): on Android an activity
+	 * of another app, here a dialog over the activity that asks */
+	public interface Prompt {
+		void show(Activity activity, PromptResult result);
+	}
+
+	/** @hide */
+	public interface PromptResult {
+		void onResult(int resultCode, Intent data);
+	}
+
+	Prompt prompt;
+
+	/** @hide */
+	public static PendingIntent forPrompt(Prompt prompt) {
+		PendingIntent pendingIntent = new PendingIntent(0, new Intent(), 0);
+		pendingIntent.prompt = prompt;
+		return pendingIntent;
+	}
+
 	/* AOSP PendingIntentRecord.Key: the same type, request code, intent (Intent.filterEquals(), the
 	 * extras do not count) and flags give the same PendingIntent. ATL has one app and one user, so
 	 * package, feature, user and activity token are left out. */

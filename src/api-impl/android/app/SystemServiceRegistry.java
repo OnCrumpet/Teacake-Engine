@@ -392,6 +392,13 @@ public final class SystemServiceRegistry {
                 return new WifiManager(ctx);
             }});
 
+        registerService(Context.COMPANION_DEVICE_SERVICE, android.companion.CompanionDeviceManager.class,
+                new CachedServiceFetcher<android.companion.CompanionDeviceManager>() {
+            @Override
+            public android.companion.CompanionDeviceManager createService(ContextImpl ctx) {
+                return new android.companion.CompanionDeviceManager(ctx);
+            }});
+
         registerService(Context.BLUETOOTH_SERVICE, BluetoothManager.class,
                 new CachedServiceFetcher<BluetoothManager>() {
             @Override
