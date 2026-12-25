@@ -65,6 +65,7 @@ FONTS = {
     "NotoSansKR-Regular.otf": ("sans:regular:lang=ko", "ko"),
     "NotoSansSymbols-Regular-Subsetted.ttf": ("sans:regular:charset=2605 266b", "und-Zsym"),
     "NotoColorEmoji.ttf": ("emoji", "und-Zsye"),
+    "NotoSansSymbols-Regular-Subsetted2.ttf": ("sans:regular:charset=2939", "und-Zsym"),    # arrows of games
 }
 # Other names for the families, as in Android's fonts.xml (frameworks/base/data/fonts/fonts.xml)
 ALIASES = (("sans-serif-thin", 100), ("sans-serif-light", 300), ("sans-serif-medium", 500), ("sans-serif-black", 900),
