@@ -1530,8 +1530,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 		mTextDirection = a.getInt(com.android.internal.R.styleable.View_textDirection, TEXT_DIRECTION_INHERIT);
 		if (a.hasValue(com.android.internal.R.styleable.View_textAlignment)) {
+			// only the raw value, as AOSP: a subclass's onRtlPropertiesChanged() must not run before its constructor
 			int textAlignment = a.getInt(com.android.internal.R.styleable.View_textAlignment, 0);
-			setTextAlignment(textAlignment);
+			mPrivateFlags2 = (mPrivateFlags2 & ~PFLAG2_TEXT_ALIGNMENT_MASK)
+			                 | ((textAlignment << PFLAG2_TEXT_ALIGNMENT_MASK_SHIFT) & PFLAG2_TEXT_ALIGNMENT_MASK);
+			applyTextAlignmentStyle(textAlignment);
 		}
 
 		if (a.hasValue(com.android.internal.R.styleable.View_clickable)) {
@@ -5297,6 +5300,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			requestLayout();
 			invalidate();
 		}
+		applyTextAlignmentStyle(textAlignment);
+	}
+
+	private void applyTextAlignmentStyle(int textAlignment) {
 		String[] classesToRemove = {"ATL-text-align-left", "ATL-text-align-center", "ATL-text-align-right"};
 		gtk(() -> native_removeClasses(widget, classesToRemove));
 

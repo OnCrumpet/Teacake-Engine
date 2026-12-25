@@ -83,6 +83,26 @@ public class AudioFormat implements android.os.Parcelable {
 	public static final int CHANNEL_INVALID = 0;
 
 	/* AOSP AudioFormat encodings (android-14) */
+	/* AOSP AudioFormat.getBytesPerSample() (hidden) */
+	public static int getBytesPerSample(int audioFormat) {
+		switch (audioFormat) {
+			case ENCODING_PCM_8BIT:
+				return 1;
+			case ENCODING_PCM_16BIT:
+			case ENCODING_IEC61937:
+			case ENCODING_DEFAULT:
+				return 2;
+			case ENCODING_PCM_24BIT_PACKED:
+				return 3;
+			case ENCODING_PCM_FLOAT:
+			case ENCODING_PCM_32BIT:
+				return 4;
+			case ENCODING_INVALID:
+			default:
+				throw new IllegalArgumentException("Bad audio format " + audioFormat);
+		}
+	}
+
 	public static final int ENCODING_INVALID = 0;
 	public static final int ENCODING_DEFAULT = 1;
 	public static final int ENCODING_PCM_16BIT = 2;

@@ -18,7 +18,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <glib.h>
 #include <jni.h>
 
 #include "../api-impl-jni/util.h"
@@ -82,9 +81,7 @@ static void set_android_environ(void)
 		bridge_setenv("HOME", NULL);
 	} else {
 		// a folder it can write: Kodi keeps its files there, as it replaces only a HOME that is not set
-		char *data_dir = get_app_data_dir();
-		bridge_setenv("HOME", data_dir);
-		g_free(data_dir);
+		bridge_setenv("HOME", get_app_data_dir());
 	}
 }
 
