@@ -425,6 +425,7 @@ srcs = [
 	'android/app/slice/Slice.java',
 	'android/app/slice/SliceItem.java',
 	'android/app/slice/SliceSpec.java',
+	'android/app/usage/ExternalStorageStats.java',
 	'android/app/usage/StorageStats.java',
 	'android/app/usage/StorageStatsManager.java',
 	'android/app/usage/UsageEvents.java',

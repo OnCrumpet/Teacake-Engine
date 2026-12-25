@@ -413,11 +413,11 @@ JNIEXPORT void JNICALL Java_android_media_MediaCodec_native_1configure_1video(JN
 	size_t extradata_size = sps_size + pps_size;
 	uint8_t *extradata = av_mallocz(extradata_size + AV_INPUT_BUFFER_PADDING_SIZE);
 	if (csd0) {
-		memcpy(extradata, get_nio_buffer(env, csd0, &array_ref, &array), extradata_size);
+		memcpy(extradata, get_nio_buffer(env, csd0, &array_ref, &array), sps_size);
 		release_nio_buffer(env, array_ref, array);
 	}
 	if (csd1) {
-		memcpy(extradata + sps_size, get_nio_buffer(env, csd1, &array_ref, &array), extradata_size);
+		memcpy(extradata + sps_size, get_nio_buffer(env, csd1, &array_ref, &array), pps_size);
 		release_nio_buffer(env, array_ref, array);
 	}
 

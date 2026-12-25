@@ -85,7 +85,9 @@ public class MediaCodecInfo {
 		caps.profileLevels = new CodecProfileLevel[profileLevels.length];
 		for (int i = 0; i < profileLevels.length; i++)
 			caps.profileLevels[i] = new CodecProfileLevel(profileLevels[i].profile, profileLevels[i].level);
-		caps.videoCaps = new VideoCapabilities(maxWidth, maxHeight);
+		/* AOSP: the capabilities of the other kind are null */
+		caps.videoCaps = type.startsWith("video/") ? new VideoCapabilities(maxWidth, maxHeight) : null;
+		caps.audioCaps = type.startsWith("audio/") ? new AudioCapabilities(type, encoder) : null;
 		/* AOSP's video encoders (C2SoftAvcEnc and the vendors'): input from a Surface or a YUV 4:2:0 ByteBuffer,
 		 * with variable and constant bit rate */
 		if (encoder && type.startsWith("video/")) {
@@ -93,6 +95,13 @@ public class MediaCodecInfo {
 			                               CodecCapabilities.COLOR_FormatYUV420Planar, CodecCapabilities.COLOR_FormatYUV420SemiPlanar};
 			caps.encoderCaps = new EncoderCapabilities((1 << EncoderCapabilities.BITRATE_MODE_VBR) | (1 << EncoderCapabilities.BITRATE_MODE_CBR));
 		}
+		/* AOSP media_codecs_google_c2_audio.xml */
+		if (encoder && type.equals("audio/mp4a-latm"))
+			caps.encoderCaps = new EncoderCapabilities(1 << EncoderCapabilities.BITRATE_MODE_CBR);
+		else if (encoder && type.equals("audio/flac"))
+			caps.encoderCaps = new EncoderCapabilities(1 << EncoderCapabilities.BITRATE_MODE_CQ);
+		else if (encoder && type.startsWith("audio/"))
+			caps.encoderCaps = new EncoderCapabilities((1 << EncoderCapabilities.BITRATE_MODE_VBR) | (1 << EncoderCapabilities.BITRATE_MODE_CBR));
 		return caps;
 	}
 
@@ -177,6 +186,7 @@ public class MediaCodecInfo {
 
 		private String mimeType;
 		private VideoCapabilities videoCaps = new VideoCapabilities(VideoCapabilities.MAX_SIZE, VideoCapabilities.MAX_SIZE);
+		private AudioCapabilities audioCaps;
 
 		public String getMimeType() {
 			return mimeType;
@@ -196,7 +206,7 @@ public class MediaCodecInfo {
 		}
 
 		public AudioCapabilities getAudioCapabilities() {
-			return new AudioCapabilities();
+			return audioCaps;
 		}
 
 		private EncoderCapabilities encoderCaps;
@@ -238,6 +248,10 @@ public class MediaCodecInfo {
 			/* AOSP VideoCapabilities.supportsFormat(): the size must be supported */
 			if (mimeType.startsWith("video/") && format.containsKey(MediaFormat.KEY_WIDTH) && format.containsKey(MediaFormat.KEY_HEIGHT)
 			    && !videoCaps.isSizeSupported(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT)))
+				return false;
+			/* AOSP AudioCapabilities.supportsFormat(): the rate and the channels */
+			if (audioCaps != null && ((format.containsKey(MediaFormat.KEY_SAMPLE_RATE) && !audioCaps.isSampleRateSupported(format.getInteger(MediaFormat.KEY_SAMPLE_RATE)))
+			                          || (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT) && (format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) < 1 || format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) > audioCaps.getMaxInputChannelCount()))))
 				return false;
 			for (String feature : DECODER_FEATURES) {
 				if (!format.containsKey("feature-" + feature))
@@ -783,18 +797,41 @@ public class MediaCodecInfo {
 	}
 
 	public static class AudioCapabilities {
+		private final int[] rates; // null: any
+		private final int channels;
 
-		/* AOSP: null when the rates are given as ranges (mSampleRates == null), as here */
+		/* the rates and channels of AOSP's codecs, which FFmpeg's also have */
+		private AudioCapabilities(String type, boolean encoder) {
+			switch (type) {
+				case "audio/3gpp":
+					rates = new int[] {8000};
+					break;
+				case "audio/amr-wb":
+					rates = new int[] {16000};
+					break;
+				case "audio/opus":
+					rates = new int[] {8000, 12000, 16000, 24000, 48000};
+					break;
+				case "audio/mp4a-latm":
+					rates = encoder ? new int[] {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000} : null;
+					break;
+				default:
+					rates = null;
+			}
+			channels = type.equals("audio/3gpp") || type.equals("audio/amr-wb") ? 1 : !encoder ? 8 : type.equals("audio/mp4a-latm") ? 6 : 2;
+		}
+
+		/* AOSP: null when the rates are given as a range */
 		public int[] getSupportedSampleRates() {
-			return null;
+			return rates != null ? rates.clone() : null;
 		}
 
 		public boolean isSampleRateSupported(int sampleRate) {
-			return true;
+			return rates == null || java.util.Arrays.binarySearch(rates, sampleRate) >= 0;
 		}
 
 		public int getMaxInputChannelCount() {
-			return 2;
+			return channels;
 		}
 
 		/* AOSP: the lowest bound of getInputChannelCountRanges() */
@@ -814,10 +851,14 @@ public class MediaCodecInfo {
 			return new android.util.Range<Integer>(0, Integer.MAX_VALUE);
 		}
 
-		/* every rate is accepted (see isSampleRateSupported); the range reaches up to FFmpeg's highest audio rate */
+		/* a range per rate, or one up to FFmpeg's highest audio rate */
 		public android.util.Range<Integer>[] getSupportedSampleRateRanges() {
 			@SuppressWarnings("unchecked")
-			android.util.Range<Integer>[] ranges = new android.util.Range[] {new android.util.Range<Integer>(8000, 192000)};
+			android.util.Range<Integer>[] ranges = new android.util.Range[rates != null ? rates.length : 1];
+			for (int i = 0; rates != null && i < rates.length; i++)
+				ranges[i] = new android.util.Range<Integer>(rates[i], rates[i]);
+			if (rates == null)
+				ranges[0] = new android.util.Range<Integer>(8000, 192000);
 			return ranges;
 		}
 	}

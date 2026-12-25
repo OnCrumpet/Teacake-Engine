@@ -16,6 +16,17 @@ public class MediaCodecList {
 		{"vp9", "video/x-vnd.on2.vp9", "vp9"},
 		{"hevc", "video/hevc", "hevc"},
 		{"av1", "video/av01", "libdav1d"},
+		{"mpeg4", "video/mp4v-es", "mpeg4"},
+		{"h263", "video/3gpp", "h263"},
+		{"flac", "audio/flac", "flac"},
+		{"vorbis", "audio/vorbis", "vorbis"},
+		{"amrnb", "audio/3gpp", "amrnb"},
+		{"amrwb", "audio/amr-wb", "amrwb"},
+		{"pcm_alaw", "audio/g711-alaw", "pcm_alaw"},
+		{"pcm_mulaw", "audio/g711-mlaw", "pcm_mulaw"},
+		{"raw", "audio/raw", "pcm_s16le"},
+		{"ac3", "audio/ac3", "ac3"},
+		{"eac3", "audio/eac3", "eac3"},
 	};
 
 	/* the hardware codecs: FFmpeg's decoders with VA-API, in the order of the types of
@@ -64,11 +75,54 @@ public class MediaCodecList {
 			for (String[] decoder : HARDWARE_CODECS)
 				if (hw && decoder[1].equals(encoders[i + 1]))
 					name = decoder[0].replace(".decoder", ".encoder");
-			list.add(new MediaCodecInfo(name, encoders[i + 1], encoders[i], hw, new MediaCodecInfo.CodecProfileLevel[0],
+			list.add(new MediaCodecInfo(name, encoders[i + 1], encoders[i], hw, encoderProfiles(encoders[i + 1]),
 			                            MediaCodecInfo.VideoCapabilities.MAX_SIZE, MediaCodecInfo.VideoCapabilities.MAX_SIZE, true));
 		}
+		String[] audioEncoders = MediaCodec.native_audioEncoders();
+		for (int i = 0; i + 1 < audioEncoders.length; i += 2)
+			list.add(new MediaCodecInfo(audioEncoders[i], audioEncoders[i + 1], audioEncoders[i], false, encoderProfiles(audioEncoders[i + 1]), 0, 0, true));
 		codecs = list.toArray(new MediaCodecInfo[0]);
 		return codecs;
+	}
+
+	/* the profiles of AOSP's software encoders (C2SoftAvcEnc and the like), which FFmpeg's encoders also write; its AAC
+	 * encoder writes AAC-LC only */
+	private static MediaCodecInfo.CodecProfileLevel[] encoderProfiles(String mime) {
+		int[] profiles;
+		int level;
+		switch (mime) {
+			case "audio/mp4a-latm":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.AACObjectLC};
+				level = 0;
+				break;
+			case "video/avc":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline,
+				                      MediaCodecInfo.CodecProfileLevel.AVCProfileMain};
+				level = MediaCodecInfo.CodecProfileLevel.AVCLevel52;
+				break;
+			case "video/hevc":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.HEVCProfileMain};
+				level = MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel51;
+				break;
+			case "video/x-vnd.on2.vp8":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.VP8ProfileMain};
+				level = MediaCodecInfo.CodecProfileLevel.VP8Level_Version0;
+				break;
+			case "video/x-vnd.on2.vp9":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.VP9Profile0};
+				level = MediaCodecInfo.CodecProfileLevel.VP9Level5;
+				break;
+			case "video/av01":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8};
+				level = MediaCodecInfo.CodecProfileLevel.AV1Level5;
+				break;
+			default:
+				return new MediaCodecInfo.CodecProfileLevel[0];
+		}
+		MediaCodecInfo.CodecProfileLevel[] levels = new MediaCodecInfo.CodecProfileLevel[profiles.length];
+		for (int i = 0; i < profiles.length; i++)
+			levels[i] = new MediaCodecInfo.CodecProfileLevel(profiles[i], level);
+		return levels;
 	}
 
 	/* the profiles FFmpeg's software decoders decode (as the types' profiles of AOSP's software codecs, plus the
@@ -101,6 +155,12 @@ public class MediaCodecList {
 			case "video/av01":
 				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10};
 				level = MediaCodecInfo.CodecProfileLevel.AV1Level73;
+				break;
+			case "audio/mp4a-latm":
+				profiles = new int[] {MediaCodecInfo.CodecProfileLevel.AACObjectLC, MediaCodecInfo.CodecProfileLevel.AACObjectHE,
+				                      MediaCodecInfo.CodecProfileLevel.AACObjectHE_PS, MediaCodecInfo.CodecProfileLevel.AACObjectLD,
+				                      MediaCodecInfo.CodecProfileLevel.AACObjectELD};
+				level = 0;
 				break;
 			default:
 				return new MediaCodecInfo.CodecProfileLevel[0];

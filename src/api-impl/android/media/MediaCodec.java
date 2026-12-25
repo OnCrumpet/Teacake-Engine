@@ -70,6 +70,7 @@ public class MediaCodec {
 	private static final long ENCODER = -1;
 	private final boolean encoder;
 	private long native_encoder;
+	private long native_audioEncoder; // of audio_encoder.c, instead of native_encoder
 	private MediaFormat outputFormat;
 	private int encoderColorFormat, encoderStride, encoderSliceHeight;
 	private byte[] codecConfig; // the codec-specific data, given out as first output buffer (BUFFER_FLAG_CODEC_CONFIG)
@@ -121,7 +122,10 @@ public class MediaCodec {
 		mHasSurface = surface != null;
 		String mime = info.getSupportedTypes()[0];
 		if (encoder) {
-			configureEncoder(format, mime);
+			if (mime.startsWith("audio/"))
+				configureAudioEncoder(format, mime);
+			else
+				configureEncoder(format, mime);
 			return;
 		}
 
@@ -168,7 +172,16 @@ public class MediaCodec {
 		}
 
 		if (mime.startsWith("audio/")) {
-			native_configure_audio(native_codec, format.getByteBuffer("csd-0"), format.getInteger("sample-rate"), format.getInteger("channel-count"));
+			outputFormat = null;
+			int pcm = number(format, MediaFormat.KEY_PCM_ENCODING, 2);
+			if (mime.equals(MediaFormat.MIMETYPE_AUDIO_RAW) && pcm != 2) {
+				/* AudioFormat.ENCODING_PCM_8BIT, _FLOAT, _24BIT_PACKED, _32BIT; the output is PCM16 as of the other decoders */
+				native_release(native_codec);
+				native_codec = native_constructor(pcm == 3 ? "pcm_u8" : pcm == 4 ? "pcm_f32le" : pcm == 21 ? "pcm_s24le" : "pcm_s32le", false);
+				outputFormat = new MediaFormat(format);
+				outputFormat.setInteger(MediaFormat.KEY_PCM_ENCODING, 2);
+			}
+			native_configure_audio(native_codec, mime.equals(MediaFormat.MIMETYPE_AUDIO_VORBIS) ? vorbisHeaders(format) : format.getByteBuffer("csd-0"), format.getInteger("sample-rate"), format.getInteger("channel-count"));
 		} else if (mime.startsWith("video/")) {
 			/* the output format (here the configured one) names the color format, which Gecko requires; frames
 			 * go to the Surface: COLOR_FormatSurface */
@@ -189,6 +202,84 @@ public class MediaCodec {
 	private static int number(MediaFormat format, String key, int defaultValue) {
 		Number n = format.getNumber(key);
 		return n != null ? n.intValue() : defaultValue;
+	}
+
+	/* csd-0 (the identification header) and csd-1 (the setup header) as FFmpeg takes them: with Xiph lacing, and a
+	 * comment header without comments between them */
+	private static ByteBuffer vorbisHeaders(MediaFormat format) {
+		ByteBuffer csd0 = format.getByteBuffer("csd-0"), csd1 = format.getByteBuffer("csd-1");
+		if (csd0 == null || csd1 == null || csd0.remaining() >= 255)
+			return csd0;
+		byte[] comment = {3, 'v', 'o', 'r', 'b', 'i', 's', 0, 0, 0, 0, 0, 0, 0, 0, 1};
+		ByteBuffer headers = ByteBuffer.allocateDirect(3 + csd0.remaining() + comment.length + csd1.remaining());
+		headers.put((byte)2).put((byte)csd0.remaining()).put((byte)comment.length).put(csd0.duplicate()).put(comment).put(csd1.duplicate()).flip();
+		return headers;
+	}
+
+	/* AOSP CCodec::configure() of an audio encoder: rate, channels, bit rate and the input's PCM encoding; the output
+	 * format has the codec-specific data, which also comes as the first output buffer */
+	private void configureAudioEncoder(MediaFormat format, String mime) {
+		int rate = number(format, MediaFormat.KEY_SAMPLE_RATE, 0), channels = number(format, MediaFormat.KEY_CHANNEL_COUNT, 0);
+		if (rate <= 0 || channels <= 0)
+			throw new IllegalArgumentException("encoder needs " + MediaFormat.KEY_SAMPLE_RATE + " and " + MediaFormat.KEY_CHANNEL_COUNT);
+		int bitRate = number(format, MediaFormat.KEY_BIT_RATE, 0);
+		mediaFormat = format;
+		openAudioEncoder();
+		inputBuffers = new ByteBuffer[4];
+		inputBufferTimestamps = new long[inputBuffers.length];
+		freeInputBuffers = new ArrayDeque<>(inputBuffers.length);
+		queuedInputBuffers = new ArrayDeque<>(inputBuffers.length);
+		for (int i = 0; i < inputBuffers.length; i++) {
+			inputBuffers[i] = ByteBuffer.allocateDirect(Math.max(number(format, MediaFormat.KEY_MAX_INPUT_SIZE, 0), 4096 * channels)).order(ByteOrder.LITTLE_ENDIAN);
+			freeInputBuffers.add(i);
+		}
+		outputBuffers = new ByteBuffer[8];
+		freeOutputBuffers = new ArrayDeque<>(outputBuffers.length);
+		readyOutputBuffers = new ArrayDeque<>(outputBuffers.length);
+		outputInfos = new BufferInfo[outputBuffers.length];
+		for (int i = 0; i < outputBuffers.length; i++) {
+			/* the largest packet is a FLAC frame of 4608 samples that did not get smaller */
+			outputBuffers[i] = ByteBuffer.allocateDirect(4608 * 4 * channels + 1024).order(ByteOrder.LITTLE_ENDIAN);
+			outputInfos[i] = new BufferInfo();
+			freeOutputBuffers.add(i);
+		}
+		outputEos = false;
+		outputFormatSet = false;
+		outputFormat = MediaFormat.createAudioFormat(mime, rate, channels);
+		if (bitRate > 0)
+			outputFormat.setInteger(MediaFormat.KEY_BIT_RATE, bitRate);
+		if (mime.equals(MediaFormat.MIMETYPE_AUDIO_AAC))
+			outputFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
+		codecConfig = native_audioEncoderExtradata(native_audioEncoder);
+		if (codecConfig == null)
+			return;
+		if (mime.equals(MediaFormat.MIMETYPE_AUDIO_FLAC) && codecConfig.length == 34) {
+			/* AOSP: the start of a FLAC file, whose only (last) metadata block is STREAMINFO */
+			codecConfig = ByteBuffer.allocate(42).put(new byte[] {'f', 'L', 'a', 'C', (byte)0x80, 0, 0, 34}).put(codecConfig).array();
+		}
+		outputFormat.setByteBuffer("csd-0", ByteBuffer.wrap(codecConfig.clone()));
+		if (mime.equals(MediaFormat.MIMETYPE_AUDIO_OPUS) && codecConfig.length >= 12) {
+			/* AOSP: the codec delay and the seek pre-roll (80 ms) in nanoseconds */
+			long preSkip = (codecConfig[10] & 0xff) | (codecConfig[11] & 0xff) << 8;
+			outputFormat.setByteBuffer("csd-1", nanoseconds(preSkip * 1000000000 / 48000));
+			outputFormat.setByteBuffer("csd-2", nanoseconds(80000000));
+		}
+	}
+
+	private static ByteBuffer nanoseconds(long ns) {
+		ByteBuffer buffer = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder());
+		buffer.putLong(ns).flip();
+		return buffer;
+	}
+
+	private void openAudioEncoder() {
+		if (native_audioEncoder != 0)
+			native_audioEncoderFree(native_audioEncoder);
+		int rate = number(mediaFormat, MediaFormat.KEY_SAMPLE_RATE, 0), channels = number(mediaFormat, MediaFormat.KEY_CHANNEL_COUNT, 0);
+		native_audioEncoder = native_audioEncoderOpen(info.getDecoder(), rate, channels, number(mediaFormat, MediaFormat.KEY_BIT_RATE, 0),
+		                                              number(mediaFormat, MediaFormat.KEY_PCM_ENCODING, 2) == 4 /* AudioFormat.ENCODING_PCM_FLOAT */);
+		if (native_audioEncoder == 0)
+			throw new CodecException(0x80000000, "configure: " + codecName + " can't encode " + rate + " Hz, " + channels + " channels");
 	}
 
 	/* AOSP CCodec::configure() of a video encoder: size, frame rate, bit rate (mode), key frame interval and the
@@ -305,7 +396,8 @@ public class MediaCodec {
 				outputInfos[index].set(0, codecConfig.length, 0, BUFFER_FLAG_CODEC_CONFIG);
 				codecConfig = null;
 				filled = true;
-			} else if (native_encoderReceive(native_encoder, out, outputInfos[index]) == 0) {
+			} else if ((native_audioEncoder != 0 ? native_audioEncoderReceive(native_audioEncoder, out, outputInfos[index])
+			                                     : native_encoderReceive(native_encoder, out, outputInfos[index])) == 0) {
 				out.limit(outputInfos[index].size);
 				filled = true;
 			}
@@ -321,7 +413,7 @@ public class MediaCodec {
 
 	public void start() {
 		System.out.println("MediaCodec.start(): codecName=" + codecName);
-		if (encoder && native_encoder == 0)
+		if (encoder && native_encoder == 0 && native_audioEncoder == 0)
 			throw new IllegalStateException("start() before configure()");
 		if (!encoder)
 			native_start(native_codec);
@@ -621,7 +713,7 @@ public class MediaCodec {
 	}
 
 	public MediaFormat getOutputFormat() {
-		return encoder ? outputFormat : mediaFormat;
+		return outputFormat != null ? outputFormat : mediaFormat;
 	}
 
 	/* AOSP MediaCodec.getOutputFormat(int): the format of a dequeued output buffer (IllegalStateException for an
@@ -640,6 +732,8 @@ public class MediaCodec {
 		releaseAllOutput();
 		if (!encoder)
 			native_flush(native_codec);
+		else if (native_audioEncoder != 0)
+			openAudioEncoder();
 		freeInputBuffers.clear();
 		for (int i = 0; i < inputBuffers.length; i++)
 			freeInputBuffers.add(i);
@@ -669,7 +763,11 @@ public class MediaCodec {
 			int ret;
 			if (encoder) {
 				ByteBuffer buffer = index == -1 ? null : inputBuffers[index];
-				ret = native_encoderSendBuffer(native_encoder, buffer, buffer != null ? buffer.position() : 0, buffer != null ? buffer.remaining() : 0,
+				if (native_audioEncoder != 0)
+					ret = native_audioEncoderSend(native_audioEncoder, buffer, buffer != null ? buffer.position() : 0, buffer != null ? buffer.remaining() : 0,
+					                              index == -1 ? 0 : inputBufferTimestamps[index]);
+				else
+					ret = native_encoderSendBuffer(native_encoder, buffer, buffer != null ? buffer.position() : 0, buffer != null ? buffer.remaining() : 0,
 				                               encoderColorFormat, encoderStride, encoderSliceHeight, index == -1 ? 0 : inputBufferTimestamps[index]);
 			} else if (index == -1) { // end of stream
 				ret = native_queueInputBuffer(native_codec, null, 0);
@@ -710,7 +808,9 @@ public class MediaCodec {
 
 	public synchronized void queueInputBuffer(int index, int offset, int size, long presentationTimeUs, int flags) {
 		notifyAll();
-		if ((flags & BUFFER_FLAG_END_OF_STREAM) != 0) {
+		boolean end = (flags & BUFFER_FLAG_END_OF_STREAM) != 0;
+		if (end && size == 0) {
+			freeInputBuffers.add(index);
 			queuedInputBuffers.add(-1);
 			tryProcessInputBuffer();
 			return;
@@ -720,6 +820,8 @@ public class MediaCodec {
 		 * the buffer natively, leaving both untouched) */
 		inputBuffers[index].limit(offset + size).position(offset);
 		queuedInputBuffers.add(index);
+		if (end) // the last data
+			queuedInputBuffers.add(-1);
 		tryProcessInputBuffer();
 	}
 
@@ -752,6 +854,9 @@ public class MediaCodec {
 			if (native_encoder != 0)
 				native_encoderFree(native_encoder);
 			native_encoder = 0;
+			if (native_audioEncoder != 0)
+				native_audioEncoderFree(native_audioEncoder);
+			native_audioEncoder = 0;
 			if (pendingImage != null)
 				pendingImage.close();
 			pendingImage = null;
@@ -919,6 +1024,13 @@ public class MediaCodec {
 	private static native int native_encoderReceive(long encoder, ByteBuffer buffer, BufferInfo info);
 	private static native void native_encoderRequestSyncFrame(long encoder);
 	private static native void native_encoderFree(long encoder);
+	/* audio_encoder.c: name and type of each; PCM16 or float in */
+	static native String[] native_audioEncoders();
+	private static native long native_audioEncoderOpen(String name, int sampleRate, int channels, int bitRate, boolean isFloat);
+	private static native byte[] native_audioEncoderExtradata(long encoder);
+	private static native int native_audioEncoderSend(long encoder, ByteBuffer buffer, int offset, int size, long presentationTimeUs);
+	private static native int native_audioEncoderReceive(long encoder, ByteBuffer buffer, BufferInfo info);
+	private static native void native_audioEncoderFree(long encoder);
 	static native int[] native_hardwareProfiles();
 	private native void native_setOutputSurface(long codec, Surface surface);
 	private native void native_configure_audio(long codec, ByteBuffer extradata, int sampleRate, int channelCount);

@@ -92,6 +92,7 @@ static const char *mime_of(const AVCodecParameters *par)
 		case AV_CODEC_ID_PCM_S16LE:
 		case AV_CODEC_ID_PCM_U8:
 		case AV_CODEC_ID_PCM_F32LE:
+		case AV_CODEC_ID_PCM_S24LE:
 		case AV_CODEC_ID_PCM_S32LE: return "audio/raw";
 		case AV_CODEC_ID_MOV_TEXT: return "text/3gpp-tt";
 		case AV_CODEC_ID_WEBVTT: return "text/vtt";
@@ -457,6 +458,8 @@ static jobject track_format(JNIEnv *env, struct extractor *ex, struct track *t)
 			put_int(env, map, "pcm-encoding", 4); /* ENCODING_PCM_FLOAT */
 		else if (par->codec_id == AV_CODEC_ID_PCM_S32LE)
 			put_int(env, map, "pcm-encoding", 22); /* ENCODING_PCM_32BIT */
+		else if (par->codec_id == AV_CODEC_ID_PCM_S24LE)
+			put_int(env, map, "pcm-encoding", 21); /* ENCODING_PCM_24BIT_PACKED */
 	}
 	if (mp4)
 		put_int(env, map, "max-input-size", mp4_max_input_size(st, t->mime));

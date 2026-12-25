@@ -172,8 +172,11 @@ JNIEXPORT jint JNICALL Java_android_media_MediaMuxer_nativeAddTrack(JNIEnv *env,
 			(*env)->DeleteLocalRef(env, csd[i]);
 	if (par->codec_id == AV_CODEC_ID_PCM_S16LE)
 		par->format = AV_SAMPLE_FMT_S16;
-	if (mx->started || par->codec_id == AV_CODEC_ID_NONE ||
-	    avformat_query_codec(mx->oc->oformat, par->codec_id, FF_COMPLIANCE_NORMAL) != 1) {
+	/* Ogg's muxer has no list of its codecs (AVERROR_PATCHWELCOME) */
+	int can = avformat_query_codec(mx->oc->oformat, par->codec_id, FF_COMPLIANCE_NORMAL);
+	if (can == AVERROR_PATCHWELCOME)
+		can = par->codec_id == AV_CODEC_ID_OPUS || par->codec_id == AV_CODEC_ID_VORBIS || par->codec_id == AV_CODEC_ID_FLAC;
+	if (mx->started || par->codec_id == AV_CODEC_ID_NONE || can != 1) {
 		avcodec_parameters_free(&par);
 		throw(env, "java/lang/IllegalArgumentException", "Failed to add the track to the muxer");
 		return -1;

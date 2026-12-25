@@ -406,6 +406,7 @@ shared_library('atl_media', [
                	'src/api-impl-jni/media/av_input.c',
                	'src/api-impl-jni/media/sws_cache.c',
                	'src/api-impl-jni/media/video_encoder.c',
+               	'src/api-impl-jni/media/audio_encoder.c',
                	'src/api-impl-jni/media/video_rotate.c',
                ],
                include_directories: shared_includes_dir,

@@ -63,6 +63,39 @@ public class StorageStatsManager {
 		return queryStatsForUid(storageUuid, android.os.Process.myUid());
 	}
 
+	/* AOSP queryExternalStatsForUser(): the user's shared files by kind, here those the app may read */
+	public ExternalStorageStats queryExternalStatsForUser(UUID storageUuid, UserHandle user) throws IOException {
+		ExternalStorageStats stats = new ExternalStorageStats();
+		addExternal(stats, android.os.Environment.getExternalStorageDirectory(), 0);
+		return stats;
+	}
+
+	private static void addExternal(ExternalStorageStats stats, File directory, int depth) {
+		File[] children = directory.listFiles();
+		if (children == null || depth > 32)
+			return;
+		for (File child : children) {
+			/* the user's folders are links in the app's directory; below them links are not followed */
+			if (depth > 0 && Files.isSymbolicLink(child.toPath()))
+				continue;
+			if (child.isDirectory()) {
+				addExternal(stats, child, depth + 1);
+				continue;
+			}
+			long size = child.length();
+			String type = java.net.URLConnection.guessContentTypeFromName(child.getName());
+			stats.totalBytes += size;
+			if (type == null)
+				continue;
+			if (type.startsWith("audio/"))
+				stats.audioBytes += size;
+			else if (type.startsWith("video/"))
+				stats.videoBytes += size;
+			else if (type.startsWith("image/"))
+				stats.imageBytes += size;
+		}
+	}
+
 	private static long sizeOf(String path) {
 		return path != null ? sizeOf(new File(path)) : 0;
 	}
