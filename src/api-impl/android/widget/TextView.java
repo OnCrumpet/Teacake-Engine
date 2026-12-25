@@ -2926,7 +2926,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		}
 	}
 
-	public int getCompoundPaddingLeft() {
+	/* the compound paddings without what a subclass adds, which the native label knows */
+	final int getDrawablesPaddingLeft() {
 		final Drawables dr = mDrawables;
 		if (dr == null || dr.mShowing[Drawables.LEFT] == null) {
 			return getPaddingLeft();
@@ -2935,13 +2936,21 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		}
 	}
 
-	public int getCompoundPaddingRight() {
+	public int getCompoundPaddingLeft() {
+		return getDrawablesPaddingLeft();
+	}
+
+	final int getDrawablesPaddingRight() {
 		final Drawables dr = mDrawables;
 		if (dr == null || dr.mShowing[Drawables.RIGHT] == null) {
 			return getPaddingRight();
 		} else {
 			return getPaddingRight() + dr.mDrawablePadding + dr.mDrawableSizeRight;
 		}
+	}
+
+	public int getCompoundPaddingRight() {
+		return getDrawablesPaddingRight();
 	}
 
 	public int getTotalPaddingLeft() {

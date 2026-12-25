@@ -4,15 +4,32 @@ import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
-import android.graphics.Color;
+import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.util.AttributeSet;
+import android.view.Gravity;
+import android.view.SoundEffectConstants;
 import com.android.internal.R;
 
+/**
+ * A button with two states. As on AOSP the text is that of a TextView, and the button drawable of the style (the box of
+ * a CheckBox, the circle of a RadioButton, whatever the app gives) is drawn beside it in onDraw(); a Switch,
+ * SwitchCompat or Chip draws itself on top of that. No GTK button is involved.
+ */
 public abstract class CompoundButton extends Button implements Checkable {
-	Drawable button_drawable = null;
-	public Drawable mButtonDrawable; // directly accessed by androidx
+	private boolean mChecked;
+	private boolean mBroadcasting;
+
+	private int mButtonResource;
+	private Drawable mButtonDrawable; // read by AndroidX's CompoundButtonCompat
+	private ColorStateList mButtonTintList;
+	private PorterDuff.Mode mButtonTintMode;
+
+	private OnCheckedChangeListener mOnCheckedChangeListener;
+	private OnCheckedChangeListener mOnCheckedChangeWidgetListener;
 
 	private static final int[] CHECKED_STATE_SET = {R.attr.state_checked};
 
@@ -30,175 +47,115 @@ public abstract class CompoundButton extends Button implements Checkable {
 
 	public CompoundButton(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		super(context, attrs, defStyleAttr, defStyleRes);
-		TypedArray typedArray = context.obtainStyledAttributes(
-		    attrs, R.styleable.CompoundButton, defStyleAttr, defStyleRes);
-		/* AOSP: the button drawable comes from the style; ToggleButton has none and shows only its text */
-		final Drawable d = typedArray.getDrawable(R.styleable.CompoundButton_button);
-		if (d != null) {
+		final TypedArray a = context.obtainStyledAttributes(attrs, R.styleable.CompoundButton, defStyleAttr, defStyleRes);
+		if (a.hasValue(R.styleable.CompoundButton_buttonTintMode))
+			mButtonTintMode = Drawable.parseTintMode(a.getInt(R.styleable.CompoundButton_buttonTintMode, -1), mButtonTintMode);
+		if (a.hasValue(R.styleable.CompoundButton_buttonTint))
+			mButtonTintList = a.getColorStateList(R.styleable.CompoundButton_buttonTint);
+		final Drawable d = a.getDrawable(R.styleable.CompoundButton_button);
+		if (d != null)
 			setButtonDrawable(d);
-		}
-		if (typedArray.hasValue(R.styleable.CompoundButton_checked)) {
-			this.setChecked(typedArray.getBoolean(R.styleable.CompoundButton_checked, false));
-		}
-		typedArray.recycle();
-		setSwitchColorsFromTheme(context);
-		/* AndroidX SwitchCompat/MaterialSwitch and ATL's own Switch draw thumb and track in onDraw() like AOSP's Switch;
-		 * the GtkSwitch would be drawn under them, so it stays as state holder only. The same without a button
-		 * drawable (ToggleButton), where AOSP's onDraw() draws none. */
-		mDrawsItself = (overridesOnDraw(getClass()) || button_drawable == null) && !(this instanceof CheckBox || this instanceof RadioButton);
-		if (mDrawsItself)
-			gtk(() -> native_hideSwitch(widget));
-	}
-
-	private boolean mDrawsItself;
-
-	private static boolean overridesOnDraw(Class<?> cls) {
-		for (; cls != null && (cls == Switch.class || !cls.getName().startsWith("android.widget.")); cls = cls.getSuperclass()) {
-			try {
-				cls.getDeclaredMethod("onDraw", android.graphics.Canvas.class);
-				return true;
-			} catch (NoSuchMethodException e) {
-			}
-		}
-		return false;
-	}
-
-	/* hides the GtkSwitch (CheckBox and RadioButton have none) */
-	private native boolean native_hideSwitch(long widget);
-
-	/* AOSP's TextView makes room for the compound paddings, through which SwitchCompat reserves the
-	 * width of the switch it draws; the native measurement only knows the label */
-	@Override
-	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-		if (!mDrawsItself)
-			return;
-		int extra = getCompoundPaddingLeft() - getPaddingLeft() + getCompoundPaddingRight() - getPaddingRight();
-		if (extra > 0)
-			setMeasuredDimension(resolveSizeAndState(getMeasuredWidth() + extra, widthMeasureSpec, 0), getMeasuredHeightAndState());
-	}
-
-	/* AOSP: a click toggles the button. The shown GtkSwitch toggles itself; a switch the app
-	 * draws gets its clicks through onTouchEvent() -> performClick() like on AOSP, which clicks
-	 * only clickable views (the switch of a SwitchPreference is not: the row toggles it) */
-	@Override
-	public boolean performClick() {
-		if (mDrawsItself && isClickable())
-			toggle();
-		return super.performClick();
-	}
-
-	/* like Material's switch_thumb_material and switch_track_material: the thumb is
-	 * colorSwitchThumbNormal (colorControlActivated when checked), the track colorForeground
-	 * (colorControlActivated) at disabledAlpha */
-	private void setSwitchColorsFromTheme(Context context) {
-		/* sorted by id, as obtainStyledAttributes() expects */
-		TypedArray a = context.obtainStyledAttributes(new int[] {R.attr.colorForeground, R.attr.disabledAlpha,
-		                                                         R.attr.colorControlActivated, R.attr.colorSwitchThumbNormal});
-		int foreground = a.getColor(0, 0xff000000);
-		float alpha = a.getFloat(1, 0.3f);
-		int activated = a.getColor(2, 0xff009688);
-		int thumb = a.getColor(3, 0xfff1f1f1);
+		setChecked(a.getBoolean(R.styleable.CompoundButton_checked, false));
 		a.recycle();
-		gtk(() -> native_setSwitchColors(widget, thumb, activated, withAlpha(foreground, alpha), withAlpha(activated, alpha)));
+		applyButtonTint();
 	}
-
-	private static int withAlpha(int color, float alpha) {
-		return (Math.round(Color.alpha(color) * alpha) << 24) | (color & 0xffffff);
-	}
-
-	private native void native_setSwitchColors(long widget, int thumb, int thumbChecked, int track, int trackChecked);
 
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
 	@Override
-	public native void native_setText(long widget, String text);
+	protected native void nativeSetOnClickListener(long widget);
+
+	@Override
+	public void toggle() {
+		setChecked(!mChecked);
+	}
+
+	@Override
+	public boolean performClick() {
+		toggle();
+		final boolean handled = super.performClick();
+		if (!handled)
+			playSoundEffect(SoundEffectConstants.CLICK);
+		return handled;
+	}
+
+	@Export
+	@Override
+	public boolean isChecked() {
+		return mChecked;
+	}
+
+	@Override
+	public void setChecked(boolean checked) {
+		if (mChecked == checked)
+			return;
+		mChecked = checked;
+		refreshDrawableState();
+
+		// Avoid infinite recursions if setChecked() is called from a listener
+		if (mBroadcasting)
+			return;
+		mBroadcasting = true;
+		if (mOnCheckedChangeListener != null)
+			mOnCheckedChangeListener.onCheckedChanged(this, mChecked);
+		if (mOnCheckedChangeWidgetListener != null)
+			mOnCheckedChangeWidgetListener.onCheckedChanged(this, mChecked);
+		mBroadcasting = false;
+	}
 
 	public static interface OnCheckedChangeListener {
 		@Export
 		public void onCheckedChanged(CompoundButton buttonView, boolean isChecked);
 	}
 
-	/* kept here as on AOSP; the native side holds no reference to it, a global reference there
-	 * would keep the listener, and with it usually this view, alive forever */
-	private OnCheckedChangeListener mOnCheckedChangeListener;
-
 	public void setOnCheckedChangeListener(OnCheckedChangeListener listener) {
 		mOnCheckedChangeListener = listener;
 	}
 
-	/* the state of the native widget; kept here too for isChecked() off the main thread */
-	private boolean mChecked;
-
-	@Override
-	public void setChecked(boolean checked) {
-		mChecked = checked;
-		gtk(() -> native_setChecked(checked));
+	/* for RadioGroup, beside the listener of the app */
+	void setOnCheckedChangeWidgetListener(OnCheckedChangeListener listener) {
+		mOnCheckedChangeWidgetListener = listener;
 	}
 
-	@Override
-	public boolean isChecked() {
-		return gtkReady() ? native_isChecked() : mChecked;
+	public void setButtonDrawable(int resId) {
+		if (resId != 0 && resId == mButtonResource)
+			return;
+		mButtonResource = resId;
+		setButtonDrawable(resId != 0 ? getContext().getDrawable(resId) : null);
 	}
 
-	protected native void native_setChecked(boolean checked);
-	protected native boolean native_isChecked();
-
-	@Override
-	/* Copyright (C) 2007 The Android Open Source Project */
-	protected int[] onCreateDrawableState(int extraSpace) {
-		final int[] drawableState = super.onCreateDrawableState(extraSpace + 1);
-		if (isChecked()) {
-			mergeDrawableStates(drawableState, CHECKED_STATE_SET);
+	public void setButtonDrawable(Drawable drawable) {
+		if (mButtonDrawable == drawable)
+			return;
+		if (mButtonDrawable != null) {
+			mButtonDrawable.setCallback(null);
+			unscheduleDrawable(mButtonDrawable);
 		}
-		return drawableState;
-	}
-
-	@Override
-	/* Copyright (C) 2007 The Android Open Source Project */
-	protected void drawableStateChanged() {
-		super.drawableStateChanged();
-
-		final Drawable buttonDrawable = button_drawable;
-		if (buttonDrawable != null && buttonDrawable.isStateful()
-		    && buttonDrawable.setState(getDrawableState())) {
-			invalidateDrawable(buttonDrawable);
+		mButtonDrawable = drawable;
+		if (drawable != null) {
+			drawable.setCallback(this);
+			drawable.setLayoutDirection(getLayoutDirection());
+			if (drawable.isStateful())
+				drawable.setState(getDrawableState());
+			drawable.setVisible(getVisibility() == VISIBLE, false);
+			setMinHeight(drawable.getIntrinsicHeight());
+			applyButtonTint();
 		}
+		requestLayout();
+		invalidate();
 	}
 
-	public void toggle() {
-		setChecked(!isChecked());
+	public Drawable getButtonDrawable() {
+		return mButtonDrawable;
 	}
-
-	// following methods are overridden to prevent calling incompatible methods from superclasses
-	@Override
-	public void setOnClickListener(final OnClickListener l) {}
-	@Override
-	public void setTextColor(int color) {}
-	@Override
-	protected void applyNativeTextSize(float size) {}
-	/* the text as set, like AOSP's TextView.mText; no initializer, as Button's constructor sets the
-	 * text from the attributes before the fields of this class are initialized */
-	private CharSequence mText;
-
-	@Override
-	public void setText(CharSequence text) {
-		mText = text == null ? "" : text;
-		gtk(() -> native_setText(widget, mText.toString()));
-	}
-
-	@Override
-	public CharSequence getText() {
-		return mText == null ? "" : mText;
-	}
-
-	/* AOSP CompoundButton.setButtonTintList()/setButtonTintMode(): the tint of the button drawable, kept and applied to it */
-	private ColorStateList mButtonTintList;
-	private PorterDuff.Mode mButtonTintMode;
 
 	public void setButtonTintList(ColorStateList list) {
 		mButtonTintList = list;
 		applyButtonTint();
+	}
+
+	public ColorStateList getButtonTintList() {
+		return mButtonTintList;
 	}
 
 	public void setButtonTintMode(PorterDuff.Mode tintMode) {
@@ -206,49 +163,177 @@ public abstract class CompoundButton extends Button implements Checkable {
 		applyButtonTint();
 	}
 
+	public PorterDuff.Mode getButtonTintMode() {
+		return mButtonTintMode;
+	}
+
 	private void applyButtonTint() {
-		if (button_drawable != null && (mButtonTintList != null || mButtonTintMode != null)) {
-			button_drawable = button_drawable.mutate();
+		if (mButtonDrawable != null && (mButtonTintList != null || mButtonTintMode != null)) {
+			mButtonDrawable = mButtonDrawable.mutate();
 			if (mButtonTintList != null)
-				button_drawable.setTintList(mButtonTintList);
+				mButtonDrawable.setTintList(mButtonTintList);
 			if (mButtonTintMode != null)
-				button_drawable.setTintMode(mButtonTintMode);
+				mButtonDrawable.setTintMode(mButtonTintMode);
+			if (mButtonDrawable.isStateful())
+				mButtonDrawable.setState(getDrawableState());
 		}
-	}
-
-	public void setButtonDrawable(Drawable drawable) {
-		button_drawable = drawable;
-		applyButtonTint();
-	}
-
-	/* AOSP CompoundButton.setButtonDrawable(int): resource 0 clears the drawable; the same resource is not reloaded */
-	private int mButtonResource;
-
-	public void setButtonDrawable(int resId) {
-		final int resource = resId != 0 ? resId : 0;
-		if (resource != 0 && resource == mButtonResource) {
-			return;
-		}
-		mButtonResource = resource;
-		Drawable d = null;
-		if (mButtonResource != 0) {
-			d = getContext().getDrawable(mButtonResource);
-		}
-		setButtonDrawable(d);
-	}
-
-	public Drawable getButtonDrawable() {
-		return button_drawable;
-	}
-
-	public ColorStateList getButtonTintList() {
-		return mButtonTintList;
 	}
 
 	@Override
-	public void setCompoundDrawables(Drawable left, Drawable top, Drawable right, Drawable bottom) {}
+	public int getCompoundPaddingLeft() {
+		int padding = super.getCompoundPaddingLeft();
+		if (!isLayoutRtl() && mButtonDrawable != null)
+			padding += mButtonDrawable.getIntrinsicWidth();
+		return padding;
+	}
 
-	public PorterDuff.Mode getButtonTintMode() {
-		return mButtonTintMode;
+	@Override
+	public int getCompoundPaddingRight() {
+		int padding = super.getCompoundPaddingRight();
+		if (isLayoutRtl() && mButtonDrawable != null)
+			padding += mButtonDrawable.getIntrinsicWidth();
+		return padding;
+	}
+
+	/* ATL: the room that AOSP's TextView leaves for what is drawn beside the text (the overridden compound paddings: the
+	 * button drawable, the switch of SwitchCompat), as padding of the native label */
+	private int mNativeExtraLeft;
+	private int mNativeExtraRight;
+
+	@Override
+	public void native_setPadding(long widget, int left, int top, int right, int bottom) {
+		super.native_setPadding(widget, left + mNativeExtraLeft, top, right + mNativeExtraRight, bottom);
+	}
+
+	@Override
+	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		final int left = getCompoundPaddingLeft() - getDrawablesPaddingLeft();
+		final int right = getCompoundPaddingRight() - getDrawablesPaddingRight();
+		if (left != mNativeExtraLeft || right != mNativeExtraRight) {
+			mNativeExtraLeft = left;
+			mNativeExtraRight = right;
+			gtk(() -> native_setPadding(widget, getPaddingLeft(), getPaddingTop(), getPaddingRight(), getPaddingBottom()));
+		}
+		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+	}
+
+	@Override
+	public void onDraw(Canvas canvas) {
+		final Drawable buttonDrawable = mButtonDrawable;
+		if (buttonDrawable != null) {
+			final int verticalGravity = getGravity() & Gravity.VERTICAL_GRAVITY_MASK;
+			final int drawableHeight = buttonDrawable.getIntrinsicHeight();
+			final int drawableWidth = buttonDrawable.getIntrinsicWidth();
+			final int top;
+			switch (verticalGravity) {
+				case Gravity.BOTTOM:
+					top = getHeight() - drawableHeight;
+					break;
+				case Gravity.CENTER_VERTICAL:
+					top = (getHeight() - drawableHeight) / 2;
+					break;
+				default:
+					top = 0;
+			}
+			final int left = isLayoutRtl() ? getWidth() - drawableWidth : 0;
+			final int right = isLayoutRtl() ? getWidth() : drawableWidth;
+			buttonDrawable.setBounds(left, top, right, top + drawableHeight);
+			final Drawable background = getBackground();
+			if (background != null)
+				background.setHotspotBounds(left, top, right, top + drawableHeight);
+		}
+		super.onDraw(canvas);
+		if (buttonDrawable != null) {
+			final int scrollX = getScrollX();
+			final int scrollY = getScrollY();
+			if (scrollX == 0 && scrollY == 0) {
+				buttonDrawable.draw(canvas);
+			} else {
+				canvas.translate(scrollX, scrollY);
+				buttonDrawable.draw(canvas);
+				canvas.translate(-scrollX, -scrollY);
+			}
+		}
+	}
+
+	@Override
+	protected int[] onCreateDrawableState(int extraSpace) {
+		final int[] drawableState = super.onCreateDrawableState(extraSpace + 1);
+		if (isChecked())
+			mergeDrawableStates(drawableState, CHECKED_STATE_SET);
+		return drawableState;
+	}
+
+	@Override
+	protected void drawableStateChanged() {
+		super.drawableStateChanged();
+		final Drawable buttonDrawable = mButtonDrawable;
+		if (buttonDrawable != null && buttonDrawable.isStateful() && buttonDrawable.setState(getDrawableState()))
+			invalidateDrawable(buttonDrawable);
+	}
+
+	@Override
+	public void drawableHotspotChanged(float x, float y) {
+		super.drawableHotspotChanged(x, y);
+		if (mButtonDrawable != null)
+			mButtonDrawable.setHotspot(x, y);
+	}
+
+	@Override
+	protected boolean verifyDrawable(Drawable who) {
+		return super.verifyDrawable(who) || who == mButtonDrawable;
+	}
+
+	@Override
+	public void jumpDrawablesToCurrentState() {
+		super.jumpDrawablesToCurrentState();
+		if (mButtonDrawable != null)
+			mButtonDrawable.jumpToCurrentState();
+	}
+
+	static class SavedState extends BaseSavedState {
+		boolean checked;
+
+		SavedState(Parcelable superState) {
+			super(superState);
+		}
+
+		private SavedState(Parcel in) {
+			super(in);
+			checked = in.readInt() != 0;
+		}
+
+		@Override
+		public void writeToParcel(Parcel out, int flags) {
+			super.writeToParcel(out, flags);
+			out.writeInt(checked ? 1 : 0);
+		}
+
+		public static final Parcelable.Creator<SavedState> CREATOR = new Parcelable.Creator<SavedState>() {
+			@Override
+			public SavedState createFromParcel(Parcel in) {
+				return new SavedState(in);
+			}
+
+			@Override
+			public SavedState[] newArray(int size) {
+				return new SavedState[size];
+			}
+		};
+	}
+
+	@Override
+	public Parcelable onSaveInstanceState() {
+		final SavedState ss = new SavedState(super.onSaveInstanceState());
+		ss.checked = isChecked();
+		return ss;
+	}
+
+	@Override
+	public void onRestoreInstanceState(Parcelable state) {
+		final SavedState ss = (SavedState)state;
+		super.onRestoreInstanceState(ss.getSuperState());
+		setChecked(ss.checked);
+		requestLayout();
 	}
 }

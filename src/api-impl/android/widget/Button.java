@@ -38,6 +38,11 @@ public class Button extends TextView {
 			gtk(() -> native_setBackgroundDrawable(widget, 0));
 	}
 
+	/* CompoundButton has the label of a TextView in place of the GtkButton */
+	private boolean hasGtkButton() {
+		return !(this instanceof CompoundButton);
+	}
+
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
 	public native void native_setText(long widget, String text);
@@ -52,6 +57,8 @@ public class Button extends TextView {
 	 * delivers it, so the touch is AOSP's: View.onTouchEvent() presses and clicks */
 	@Override
 	public boolean onTouchEvent(MotionEvent event) {
+		if (!hasGtkButton())
+			return super.onTouchEvent(event);
 		if (event.getActionMasked() == MotionEvent.ACTION_DOWN)
 			touchOnGtkPath = native_gtkEventReaches();
 		if (!touchOnGtkPath)
@@ -61,6 +68,10 @@ public class Button extends TextView {
 
 	@Override
 	public void setText(CharSequence text) {
+		if (!hasGtkButton()) {
+			super.setText(text);
+			return;
+		}
 		/* AOSP TextView.setText(): a null text is the empty text (icon-only buttons set null) */
 		String label = text == null ? "" : text.toString();
 		this.label = label;
@@ -71,6 +82,8 @@ public class Button extends TextView {
 
 	@Override
 	public CharSequence getText() {
+		if (!hasGtkButton())
+			return super.getText();
 		return gtkReady() ? native_getText() : label == null ? "" : label;
 	}
 	private native CharSequence native_getText();
@@ -79,6 +92,10 @@ public class Button extends TextView {
 	 * (in points) follows gtk-xft-dpi, which Android's sp do not */
 	@Override
 	protected void applyNativeTextSize(float size) {
+		if (!hasGtkButton()) {
+			super.applyNativeTextSize(size);
+			return;
+		}
 		gtk(() -> native_setTextSize(widget, size));
 	}
 

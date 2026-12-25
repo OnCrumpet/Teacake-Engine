@@ -21,23 +21,10 @@ public class RadioButton extends CompoundButton {
 		super(context, attrs, defStyleAttr, defStyleRes);
 	}
 
+	/** A checked radio button stays checked (AOSP). */
 	@Override
-	protected native long native_constructor(Context context, AttributeSet attrs);
-
-	@Override
-	protected native void native_setChecked(boolean checked);
-
-	@Override
-	protected native boolean native_isChecked();
-
-	@Override
-	public native void native_setText(long widget, String text);
-
-	// following methods are overridden to prevent calling incompatible methods from superclasses
-	@Override
-	public void setOnClickListener(final OnClickListener l) {}
-	@Override
-	public void setTextColor(int color) {}
-	@Override
-	protected void applyNativeTextSize(float size) {}
+	public void toggle() {
+		if (!isChecked())
+			super.toggle();
+	}
 }
