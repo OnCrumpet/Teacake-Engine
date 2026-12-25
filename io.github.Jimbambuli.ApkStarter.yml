@@ -295,12 +295,15 @@ modules:
       # as for x86_64 apps and on Android before the library existed (TFLite's NNAPI probe then runs on the CPU).
       - rm /app/lib/digitalis/system/lib64/arm64/libneuralnetworks.so /app/lib/digitalis/system/lib64/libberberis_proxy_libneuralnetworks.so
       - rm /app/lib/digitalis/system/lib64/arm64/libwebviewchromium_plat_support.so /app/lib/digitalis/system/lib64/libberberis_proxy_libwebviewchromium_plat_support.so
+      - python3 vdso_versions.py /app/lib/digitalis/system/lib64/arm64/libnative_bridge_vdso.so  # for programs written in Go
       - cp LICENSE NOTICE BUILD-INFO README.md /app/share/licenses/digitalis/
       - cp -r NOTICES /app/share/licenses/digitalis/
     sources:
       - type: archive
         url: https://github.com/Jimbambuli/digitalis/releases/download/atl-bundle-d6cbcdb/digitalis-bundle-d6cbcdb.tar.gz
         sha256: 7dbdc00bbc072df817503bb8cb77a1ed4ebb812c3fdc6d4283f8c7383c1652c0
+      - type: file
+        path: build-aux/digitalis/vdso_versions.py
 
   - name: android_translation_layer
     buildsystem: meson
