@@ -33,14 +33,16 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1addView(JNIEnv *env, 
 		}*/
 	}
 	GtkWidget *parent = _PTR(widget);
-	GtkWidget *iter = gtk_widget_get_first_child(parent);
-	for (int i = 0; i < index; i++) {
-		iter = gtk_widget_get_next_sibling(iter);
-		if (iter == NULL)
-			break;
-	}
-
 	GtkWidget *child_wrapper = gtk_widget_get_parent(GTK_WIDGET(_PTR(child)));
+	/* the index counts the siblings below the child, which can be a child of this parent already (new z) */
+	GtkWidget *iter = gtk_widget_get_first_child(parent);
+	while (iter && (iter == child_wrapper || index > 0)) {
+		if (iter != child_wrapper)
+			index--;
+		iter = gtk_widget_get_next_sibling(iter);
+	}
+	if (gtk_widget_get_parent(child_wrapper) == parent && gtk_widget_get_next_sibling(child_wrapper) == iter)
+		return;
 	gtk_widget_insert_before(child_wrapper, parent, iter);
 	/* GTK only adds the parent's INSENSITIVE state on reparenting, it never clears it. A view moved
 	 * out of an insensitive (INVISIBLE) container would stay untouchable, so recompute the state. */

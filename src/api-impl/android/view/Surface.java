@@ -191,6 +191,7 @@ public class Surface implements android.os.Parcelable {
 		android.atl.GskCanvas canvas = new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
 		canvas.width = atl_width;
 		canvas.height = atl_height;
+		canvas.offscreen = true; // its picture is rendered on its own: Porter-Duff modes see only the surface
 		return canvas;
 	}
 
@@ -241,6 +242,7 @@ public class Surface implements android.os.Parcelable {
 			throw new IllegalArgumentException("canvas object must be the same instance that was previously returned by lockCanvas");
 		if (!isValid())
 			throw new IllegalStateException("Surface has no native object.");
+		((android.atl.GskCanvas)canvas).finishRecording(this); // what the app left saved or clipped
 		SurfaceView.native_postSnapshot(widget, ((android.atl.GskCanvas)canvas).snapshot);
 	}
 

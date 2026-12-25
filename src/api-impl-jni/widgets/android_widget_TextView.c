@@ -163,7 +163,9 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setPaintFlags(JNIEnv
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setWrap(JNIEnv *env, jobject this, jboolean wrap)
 {
 	GtkWidget *box = _PTR(_GET_LONG_FIELD(this, "widget"));
-	if (!GTK_IS_BOX(box)) // EditText (GtkText) and Button have widgets of their own
+	if (GTK_IS_BUTTON(box)) // the box of its label is in the GtkButton
+		box = gtk_button_get_child(GTK_BUTTON(box));
+	if (!GTK_IS_BOX(box)) // EditText (GtkText) has a widget of its own
 		return;
 	GtkLabel *label = box_get_label(env, box);
 	if (label)
@@ -172,7 +174,8 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setWrap(JNIEnv *env,
 
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLines(JNIEnv *env, jobject this, jint lines, jint ellipsize_mode)
 {
-	GtkLabel *label = box_get_label(env, _PTR(_GET_LONG_FIELD(this, "widget")));
+	GtkWidget *widget = _PTR(_GET_LONG_FIELD(this, "widget"));
+	GtkLabel *label = box_get_label(env, GTK_IS_BUTTON(widget) ? gtk_button_get_child(GTK_BUTTON(widget)) : widget);
 	if (!label)
 		return;
 	gtk_label_set_lines(label, lines);

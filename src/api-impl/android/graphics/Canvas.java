@@ -768,6 +768,10 @@ public class Canvas {
 	}
 
 	public void drawColor(int color, PorterDuff.Mode mode) {
+		if (mode == PorterDuff.Mode.SRC && Color.alpha(color) == 255) { // the same, without composing
+			drawColor(color);
+			return;
+		}
 		Paint paint = new Paint();
 		paint.setColor(color);
 		paint.setXfermode(new PorterDuffXfermode(mode));

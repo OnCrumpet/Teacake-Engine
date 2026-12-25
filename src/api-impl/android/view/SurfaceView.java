@@ -204,8 +204,13 @@ public class SurfaceView extends View {
 			// for backward compatibility reason, OPAQUE always means 565 for SurfaceView (AOSP)
 			if (format == PixelFormat.OPAQUE)
 				format = PixelFormat.RGB_565;
+			boolean changed = format != mRequestedFormat;
 			mRequestedFormat = format;
 			mSurface.atl_format = format;
+			/* AOSP updateSurface(): a new format of an existing surface is reported at once, also from within
+			 * surfaceCreated() (Pocket Paint computes its scale in the second surfaceChanged()) */
+			if (changed && mSurfaceCreated && getWidth() > 0 && getHeight() > 0)
+				SurfaceView.this.surfaceChanged(format, surfaceWidth(), surfaceHeight());
 		}
 
 
@@ -299,6 +304,7 @@ public class SurfaceView extends View {
 			GskCanvas canvas = new GskCanvas(native_createSnapshot());
 			canvas.width = surfaceWidth();
 			canvas.height = surfaceHeight();
+			canvas.offscreen = true; // as in Surface.lockCanvas()
 			return canvas;
 		}
 
@@ -310,6 +316,7 @@ public class SurfaceView extends View {
 		 */
 		@Override
 		public void unlockCanvasAndPost(Canvas canvas) {
+			((GskCanvas)canvas).finishRecording(SurfaceView.this); // what the app left saved or clipped
 			native_postSnapshot(widget, ((GskCanvas)canvas).snapshot);
 			//		mSurface.unlockCanvasAndPost(canvas);
 			//		mSurfaceLock.unlock();

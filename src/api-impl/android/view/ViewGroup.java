@@ -205,22 +205,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		if (index < 0)
 			index = children.size();
 		children.add(index, child);
-		int sortedIndex = index;
-		for (View v : children) {
-			if (v.getZ() != 0.0f) {
-				// sort children by z-order
-				ArrayList<View> sortedChildren = new ArrayList<View>(children);
-				sortedChildren.sort(new Comparator<View>() {
-					@Override
-					public int compare(View o1, View o2) {
-						return (int)(o1.getZ() - o2.getZ());
-					}
-				});
-				sortedIndex = sortedChildren.indexOf(child);
-				break;
-			}
-		}
-		final int gtkIndex = sortedIndex;
+		final int gtkIndex = drawingPosition(child, child.getZ());
 		final LayoutParams gtkParams = params;
 		gtk(() -> {
 			native_addView(widget, child.gtkWidget(), gtkIndex, gtkParams);
@@ -1000,6 +985,35 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		return p;
 	}
 
+	/* AOSP ViewGroup.buildOrderedChildList(): children are drawn in the order of their z, those of the same z in the
+	 * order in which they were added. The place of the child among its siblings if its z were this one */
+	private int drawingPosition(View child, float z) {
+		int position = 0;
+		boolean before = true;
+		for (int i = 0; i < children.size(); i++) {
+			View v = children.get(i);
+			if (v == child)
+				before = false;
+			else if (before ? v.getZ() <= z : v.getZ() < z)
+				position++;
+		}
+		return position;
+	}
+
+	/* the elevation or translationZ of the child changed, so it may now be drawn above or below other siblings */
+	void onChildZChanged(View child, float oldZ) {
+		if (children.size() < 2)
+			return;
+		final int position = drawingPosition(child, child.getZ());
+		if (position == drawingPosition(child, oldZ))
+			return;
+		gtk(() -> {
+			if (child.parent == this)
+				native_addView(widget, child.gtkWidget(), position, null);
+		});
+		invalidate();
+	}
+
 	/* AOSP ViewGroup.bringChildToFront(): the child becomes the last one, drawn above and picked before its siblings
 	 * (in GTK's order of the children as addView() sorts them by z) */
 	public void bringChildToFront(View child) {
@@ -1008,21 +1022,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			return;
 		children.remove(index);
 		children.add(child);
-		int sortedIndex = children.size() - 1;
-		for (View v : children) {
-			if (v.getZ() != 0.0f) {
-				ArrayList<View> sortedChildren = new ArrayList<View>(children);
-				sortedChildren.sort(new Comparator<View>() {
-					@Override
-					public int compare(View o1, View o2) {
-						return (int)(o1.getZ() - o2.getZ());
-					}
-				});
-				sortedIndex = sortedChildren.indexOf(child);
-				break;
-			}
-		}
-		final int gtkIndex = sortedIndex;
+		final int gtkIndex = drawingPosition(child, child.getZ());
 		gtk(() -> native_addView(widget, child.gtkWidget(), gtkIndex, null));
 		requestLayout();
 		invalidate();

@@ -4461,8 +4461,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	private boolean has_shadow;
 	public void setElevation(float elevation) {
 		if (elevation != this.elevation) {
+			float oldZ = getZ();
 			this.elevation = elevation;
 			invalidateOutline();
+			if (parent instanceof ViewGroup)
+				((ViewGroup)parent).onChildZChanged(this, oldZ);
 		}
 	}
 	public float getElevation() {
@@ -5346,8 +5349,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setTranslationZ(float translationZ) {
 		if (translationZ != translation_z) {
+			float oldZ = getZ();
 			translation_z = translationZ;
 			invalidateOutline();
+			if (parent instanceof ViewGroup)
+				((ViewGroup)parent).onChildZChanged(this, oldZ);
 		}
 	}
 
