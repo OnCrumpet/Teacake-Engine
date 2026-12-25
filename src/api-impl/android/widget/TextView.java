@@ -789,9 +789,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		setRawTextSize(TypedValue.applyDimension(unit, size, r.getDisplayMetrics()), shouldRequestLayout);
 	}
 
-	/* AOSP skips this when the paint already has the size; here the label's size is independent of the
-	 * paint's initial one, so it is always passed on */
+	/* as in AOSP nothing happens when the text has the size already (Night Clock sets it in its invalidate()); here
+	 * the widget must have been given it too, since its first size is independent of the paint's */
+	private float nativeTextSize = Float.NaN;
 	private void setRawTextSize(float size, boolean shouldRequestLayout) {
+		if (size == nativeTextSize && size == getPaint().getTextSize())
+			return;
+		nativeTextSize = size;
 		getPaint().setTextSize(size);
 		applyNativeTextSize(size);
 		if (getPaint().getLetterSpacing() != 0)

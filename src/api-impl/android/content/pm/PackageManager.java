@@ -2127,7 +2127,8 @@ public class PackageManager {
 	 */
 	public int[] getPackageGids(String packageName)
 	    throws NameNotFoundException {
-		return null;
+		getPackageInfo(packageName, 0); // throws when there is no such package
+		return new int[0];
 	}
 
 	/**
@@ -2145,7 +2146,7 @@ public class PackageManager {
 	 */
 	public int getPackageUid(String packageName, int userHandle)
 	    throws NameNotFoundException {
-		return ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.uid;
+		return getApplicationInfo(packageName, 0).uid;
 	}
 
 	/**
@@ -2202,7 +2203,7 @@ public class PackageManager {
 	 */
 	public List<PermissionInfo> queryPermissionsByGroup(String group,
 	                                                    int flags) throws NameNotFoundException {
-		return null;
+		return new java.util.ArrayList<>();
 	}
 
 	/**
@@ -2222,7 +2223,7 @@ public class PackageManager {
 	 */
 	public PermissionGroupInfo getPermissionGroupInfo(String name,
 	                                                  int flags) throws NameNotFoundException {
-		return null;
+		throw new NameNotFoundException(name);
 	}
 
 	/**
@@ -3627,7 +3628,7 @@ public class PackageManager {
 	 */
 	public InstrumentationInfo getInstrumentationInfo(
 	    ComponentName className, int flags) throws NameNotFoundException {
-		return null;
+		throw new NameNotFoundException(className.toShortString());
 	}
 
 	/**
@@ -3771,7 +3772,7 @@ public class PackageManager {
 	public Drawable getApplicationIcon(String packageName) throws NameNotFoundException {
 		ATLLoadedApp app = ATLLoadedAppManager.getAppFromPackageName(packageName);
 		if (app == null)
-			return null;
+			throw new NameNotFoundException(packageName);
 		return app.default_resources.getDrawable(app.pkg.applicationInfo.icon, app.getDefaultTheme());
 	}
 
@@ -3792,6 +3793,7 @@ public class PackageManager {
 	 * @see #getActivityLogo(Intent)
 	 */
 	public Drawable getActivityLogo(ComponentName activityName) throws NameNotFoundException {
+		getActivityInfo(activityName, 0); // throws when there is no such activity
 		return null;
 	}
 
@@ -3850,6 +3852,7 @@ public class PackageManager {
 	 * @see #getApplicationLogo(ApplicationInfo)
 	 */
 	public Drawable getApplicationLogo(String packageName) throws NameNotFoundException {
+		getPackageInfo(packageName, 0);
 		return null;
 	}
 
@@ -3927,7 +3930,7 @@ public class PackageManager {
 	 * @see #getResourcesForApplication(ApplicationInfo)
 	 */
 	public Resources getResourcesForActivity(ComponentName activityName) throws NameNotFoundException {
-		return null;
+		return getResourcesForApplication(activityName.getPackageName());
 	}
 
 	/**

@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+#include <fcntl.h>
 #include <math.h>
 #include <string.h>
 #include <gio/gunixinputstream.h>
@@ -538,10 +540,17 @@ static void intercept_setup(WebKitWebContext *web_context)
 	g_mkdir_with_parents(dir, 0700);
 	intercept_socket_path = g_build_filename(dir, "s", NULL);
 	g_unlink(intercept_socket_path);
-	g_autoptr(GSocketAddress) address = g_unix_socket_address_new(intercept_socket_path);
+	/* a socket's path has room for 107 bytes and GLib cuts a longer one off, which the app's data folder with a long
+	 * package or user name in it reaches: the folder is named by its file descriptor (as in atl_webext.c) */
+	int dir_fd = open(dir, O_PATH | O_DIRECTORY | O_CLOEXEC);
+	g_autofree char *short_path = g_strdup_printf("/proc/self/fd/%d/s", dir_fd);
+	g_autoptr(GSocketAddress) address = g_unix_socket_address_new(short_path);
 	GSocketService *service = g_threaded_socket_service_new(-1);
 	g_autoptr(GError) error = NULL;
-	if (!g_socket_listener_add_address(G_SOCKET_LISTENER(service), address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &error)) {
+	gboolean listening = g_socket_listener_add_address(G_SOCKET_LISTENER(service), address, G_SOCKET_TYPE_STREAM, G_SOCKET_PROTOCOL_DEFAULT, NULL, NULL, &error);
+	if (dir_fd >= 0)
+		close(dir_fd);
+	if (!listening) {
 		g_warning("WebView: no shouldInterceptRequest(): %s", error->message);
 		g_object_unref(service);
 		return;

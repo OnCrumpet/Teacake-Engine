@@ -13,7 +13,10 @@
  * listener objects (it gets the function that posts a message and returns the one that delivers a reply), then the
  * scripts, each run as a script of its own. */
 
+#define _GNU_SOURCE
+#include <fcntl.h>
 #include <string.h>
+#include <unistd.h>
 #include <gio/gio.h>
 #include <gio/gunixsocketaddress.h>
 #include <webkit/webkit-web-process-extension.h>
@@ -196,9 +199,16 @@ static void page_created_cb(WebKitWebProcessExtension *extension, WebKitWebPage 
 G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebKitWebProcessExtension *extension, GVariant *user_data)
 {
 	g_autoptr(GSocketClient) client = g_socket_client_new();
-	g_autoptr(GSocketAddress) address = g_unix_socket_address_new(g_variant_get_string(user_data, NULL));
+	/* the path can be longer than the 107 bytes a socket's address has room for (see intercept_setup()) */
+	g_autofree char *dir = g_path_get_dirname(g_variant_get_string(user_data, NULL));
+	g_autofree char *name = g_path_get_basename(g_variant_get_string(user_data, NULL));
+	int dir_fd = open(dir, O_PATH | O_DIRECTORY | O_CLOEXEC);
+	g_autofree char *short_path = g_strdup_printf("/proc/self/fd/%d/%s", dir_fd, name);
+	g_autoptr(GSocketAddress) address = g_unix_socket_address_new(short_path);
 	g_autoptr(GError) error = NULL;
 	connection = g_socket_client_connect(client, G_SOCKET_CONNECTABLE(address), NULL, &error);
+	if (dir_fd >= 0)
+		close(dir_fd);
 	if (!connection) {
 		lost_connection(error);
 		return;
