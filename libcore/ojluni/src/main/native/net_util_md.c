@@ -456,7 +456,15 @@ jint  IPv6_supported()
         getaddrinfo_ptr = NULL;
     }
 
-    //close(fd);
+    // Android always has IPv6; a desktop's kernel may have it switched off. Only that answer counts,
+    // no other failure of socket().
+    fd = socket(AF_INET6, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0 && errno == EAFNOSUPPORT) {
+        return JNI_FALSE;
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
     return JNI_TRUE;
 #endif /* AF_INET6 */
 }
