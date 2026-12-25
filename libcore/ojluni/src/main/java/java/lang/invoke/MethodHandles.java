@@ -1530,6 +1530,32 @@ return mh1;
             return createMethodHandleForConstructor(c);
         }
 
+        // Android-added: from Android 16.
+        public VarHandle findVarHandle(Class<?> recv, String name, Class<?> type) throws NoSuchFieldException, IllegalAccessException {
+            return varHandle(recv, name, type, false);
+        }
+
+        public VarHandle findStaticVarHandle(Class<?> decl, String name, Class<?> type) throws NoSuchFieldException, IllegalAccessException {
+            return varHandle(decl, name, type, true);
+        }
+
+        private VarHandle varHandle(Class<?> refc, String name, Class<?> type, boolean isStatic) throws NoSuchFieldException, IllegalAccessException {
+            Field field = refc.getDeclaredField(name);
+            if (field.getType() != type) {
+                throw new NoSuchFieldException("Field has wrong type: " + field.getType() + " != " + type);
+            }
+            if (Modifier.isStatic(field.getModifiers()) != isStatic) {
+                throw new IllegalAccessException("Field " + field + (isStatic ? " is not static" : " is static"));
+            }
+            checkAccess(refc, field.getDeclaringClass(), field.getModifiers(), field.getName());
+            return FieldVarHandle.create(field);
+        }
+
+        public VarHandle unreflectVarHandle(Field f) throws IllegalAccessException {
+            checkAccess(f.getDeclaringClass(), f.getDeclaringClass(), f.getModifiers(), f.getName());
+            return FieldVarHandle.create(f);
+        }
+
         /**
          * Produces a method handle giving read access to a reflected field.
          * The type of the method handle will have a return type of the field's
@@ -3000,5 +3026,33 @@ assertEquals("boojum", (String) catTrace.invokeExact("boo", "jum"));
             throw new ClassCastException(exType.getName());
 
         return new Transformers.AlwaysThrow(returnType, exType);
+    }
+
+    // Android-added: from Android 16.
+    public static VarHandle arrayElementVarHandle(Class<?> arrayClass) throws IllegalArgumentException {
+        if (!arrayClass.isArray()) {
+            throw new IllegalArgumentException("not an array type: " + arrayClass);
+        }
+        return ArrayElementVarHandle.create(arrayClass);
+    }
+
+    public static VarHandle byteArrayViewVarHandle(Class<?> viewArrayClass, java.nio.ByteOrder byteOrder) throws IllegalArgumentException {
+        checkViewArray(viewArrayClass);
+        return ByteArrayViewVarHandle.create(viewArrayClass, byteOrder);
+    }
+
+    public static VarHandle byteBufferViewVarHandle(Class<?> viewArrayClass, java.nio.ByteOrder byteOrder) throws IllegalArgumentException {
+        checkViewArray(viewArrayClass);
+        return ByteBufferViewVarHandle.create(viewArrayClass, byteOrder);
+    }
+
+    private static void checkViewArray(Class<?> c) {
+        if (!c.isArray()) {
+            throw new IllegalArgumentException("not an array type: " + c);
+        }
+        Class<?> element = c.getComponentType();
+        if (!element.isPrimitive() || element == boolean.class || element == byte.class) {
+            throw new UnsupportedOperationException("Component type not supported: " + element);
+        }
     }
 }

@@ -82,4 +82,13 @@ public class FileReader extends InputStreamReader {
         super(new FileInputStream(fd));
     }
 
+
+    // Android-added: from Android 16.
+    public FileReader(String fileName, java.nio.charset.Charset charset) throws IOException {
+        super(new FileInputStream(fileName), charset);
+    }
+
+    public FileReader(File file, java.nio.charset.Charset charset) throws IOException {
+        super(new FileInputStream(file), charset);
+    }
 }

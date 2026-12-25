@@ -1905,4 +1905,13 @@ public abstract class SSLEngine {
         }
     }
 
+
+    // Android-added: from Android 16.
+    public String getApplicationProtocol() {
+        throw new UnsupportedOperationException();
+    }
+
+    public String getHandshakeApplicationProtocol() {
+        throw new UnsupportedOperationException();
+    }
 }

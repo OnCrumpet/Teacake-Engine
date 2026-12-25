@@ -769,4 +769,25 @@ public abstract class LongBuffer
         return this;
     }}
     // END Android-added: covariant overloads of *Buffer methods that return this.
+
+    // Android-added: from Android 16.
+    public LongBuffer slice(int index, int length) {
+        java.util.Objects.checkFromIndexSize(index, length, limit());
+        LongBuffer copy = duplicate();
+        copy.position(index);
+        copy.limit(index + length);
+        return copy.slice();
+    }
+
+    public LongBuffer put(int index, LongBuffer src, int offset, int length) {
+        java.util.Objects.checkFromIndexSize(index, length, limit());
+        java.util.Objects.checkFromIndexSize(offset, length, src.limit());
+        if (isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        LongBuffer target = duplicate();
+        target.position(index);
+        target.put(src.slice(offset, length));
+        return this;
+    }
 }

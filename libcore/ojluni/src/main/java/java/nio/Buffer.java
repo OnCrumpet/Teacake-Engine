@@ -425,6 +425,9 @@ public abstract class Buffer {
      */
     public abstract Buffer slice();
 
+    // Android-added: from Android 16.
+    public abstract Buffer slice(int index, int length);
+
     /**
      * Tells whether or not this buffer is backed by an accessible
      * array.

@@ -335,4 +335,29 @@ public class AtomicInteger extends Number implements java.io.Serializable {
         return (double)get();
     }
 
+
+    // Android-added: from Android 16.
+    public final int getPlain() {
+        return get();
+    }
+
+    public final void setPlain(int newValue) {
+        set(newValue);
+    }
+
+    public final int getOpaque() {
+        return get();
+    }
+
+    public final void setOpaque(int newValue) {
+        set(newValue);
+    }
+
+    public final int getAcquire() {
+        return get();
+    }
+
+    public final void setRelease(int newValue) {
+        lazySet(newValue);
+    }
 }

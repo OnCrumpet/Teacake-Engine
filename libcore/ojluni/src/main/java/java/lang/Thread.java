@@ -2225,4 +2225,16 @@ class Thread implements Runnable {
     @FastNative
     private native void interrupt0();
     private native void setNativeName(String name);
+
+    // Android-added: from Android 16.
+    public static void onSpinWait() {
+        yield();
+    }
+
+    public Thread(ThreadGroup group, Runnable target, String name, long stackSize, boolean inheritThreadLocals) {
+        this(group, target, name, stackSize);
+        if (!inheritThreadLocals) {
+            this.inheritableThreadLocals = null;
+        }
+    }
 }

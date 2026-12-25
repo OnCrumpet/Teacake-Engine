@@ -1703,4 +1703,13 @@ public abstract class ByteBuffer
         return this;
     }}
     // END Android-added: covariant overloads of *Buffer methods that return this.
+
+    // Android-added: from Android 16.
+    public ByteBuffer slice(int index, int length) {
+        java.util.Objects.checkFromIndexSize(index, length, limit());
+        ByteBuffer copy = duplicate();
+        copy.position(index);
+        copy.limit(index + length);
+        return copy.slice();
+    }
 }

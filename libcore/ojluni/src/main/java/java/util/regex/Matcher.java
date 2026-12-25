@@ -1259,4 +1259,45 @@ public final class Matcher implements MatchResult {
             return (offsets.length / 2) - 1;
         }
     }
+
+    // Android-added: from Android 16.
+    public Matcher appendReplacement(StringBuilder sb, String replacement) {
+        StringBuffer buffer = new StringBuffer();
+        appendReplacement(buffer, replacement);
+        sb.append(buffer);
+        return this;
+    }
+
+    public StringBuilder appendTail(StringBuilder sb) {
+        return sb.append(appendTail(new StringBuffer()));
+    }
+
+    public String replaceAll(java.util.function.Function<MatchResult, String> replacer) {
+        java.util.Objects.requireNonNull(replacer);
+        reset();
+        StringBuffer buffer = new StringBuffer(input.length());
+        while (find()) {
+            appendReplacement(buffer, replacer.apply(this));
+        }
+        return appendTail(buffer).toString();
+    }
+
+    public String replaceFirst(java.util.function.Function<MatchResult, String> replacer) {
+        java.util.Objects.requireNonNull(replacer);
+        reset();
+        StringBuffer buffer = new StringBuffer(input.length());
+        if (find()) {
+            appendReplacement(buffer, replacer.apply(this));
+        }
+        return appendTail(buffer).toString();
+    }
+
+    public java.util.stream.Stream<MatchResult> results() {
+        reset();
+        java.util.ArrayList<MatchResult> results = new java.util.ArrayList<>();
+        while (find()) {
+            results.add(toMatchResult());
+        }
+        return results.stream();
+    }
 }

@@ -619,4 +619,36 @@ public final class ServiceLoader<S>
         return "java.util.ServiceLoader[" + service.getName() + "]";
     }
 
+
+    // Android-added: from Android 16.
+    public interface Provider<S> extends java.util.function.Supplier<S> {
+        Class<? extends S> type();
+
+        @Override
+        S get();
+    }
+
+    public java.util.stream.Stream<Provider<S>> stream() {
+        List<Provider<S>> providers = new ArrayList<>();
+        for (S provider : this) {
+            providers.add(new Provider<S>() {
+                @Override
+                @SuppressWarnings("unchecked")
+                public Class<? extends S> type() {
+                    return (Class<? extends S>) provider.getClass();
+                }
+
+                @Override
+                public S get() {
+                    return provider;
+                }
+            });
+        }
+        return providers.stream();
+    }
+
+    public java.util.Optional<S> findFirst() {
+        Iterator<S> iterator = iterator();
+        return iterator.hasNext() ? java.util.Optional.of(iterator.next()) : java.util.Optional.empty();
+    }
 }

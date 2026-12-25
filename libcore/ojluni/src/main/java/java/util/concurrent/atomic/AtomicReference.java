@@ -239,4 +239,29 @@ public class AtomicReference<V> implements java.io.Serializable {
         return String.valueOf(get());
     }
 
+
+    // Android-added: from Android 16.
+    public final V getPlain() {
+        return get();
+    }
+
+    public final void setPlain(V newValue) {
+        set(newValue);
+    }
+
+    public final V getOpaque() {
+        return get();
+    }
+
+    public final void setOpaque(V newValue) {
+        set(newValue);
+    }
+
+    public final V getAcquire() {
+        return get();
+    }
+
+    public final void setRelease(V newValue) {
+        lazySet(newValue);
+    }
 }

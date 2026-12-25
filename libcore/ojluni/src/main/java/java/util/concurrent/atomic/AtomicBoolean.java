@@ -161,4 +161,29 @@ public class AtomicBoolean implements java.io.Serializable {
         return Boolean.toString(get());
     }
 
+
+    // Android-added: from Android 16.
+    public final boolean getPlain() {
+        return get();
+    }
+
+    public final void setPlain(boolean newValue) {
+        set(newValue);
+    }
+
+    public final boolean getOpaque() {
+        return get();
+    }
+
+    public final void setOpaque(boolean newValue) {
+        set(newValue);
+    }
+
+    public final boolean getAcquire() {
+        return get();
+    }
+
+    public final void setRelease(boolean newValue) {
+        lazySet(newValue);
+    }
 }

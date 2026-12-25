@@ -766,4 +766,25 @@ public abstract class FloatBuffer
         return this;
     }}
     // END Android-added: covariant overloads of *Buffer methods that return this.
+
+    // Android-added: from Android 16.
+    public FloatBuffer slice(int index, int length) {
+        java.util.Objects.checkFromIndexSize(index, length, limit());
+        FloatBuffer copy = duplicate();
+        copy.position(index);
+        copy.limit(index + length);
+        return copy.slice();
+    }
+
+    public FloatBuffer put(int index, FloatBuffer src, int offset, int length) {
+        java.util.Objects.checkFromIndexSize(index, length, limit());
+        java.util.Objects.checkFromIndexSize(offset, length, src.limit());
+        if (isReadOnly()) {
+            throw new ReadOnlyBufferException();
+        }
+        FloatBuffer target = duplicate();
+        target.position(index);
+        target.put(src.slice(offset, length));
+        return this;
+    }
 }

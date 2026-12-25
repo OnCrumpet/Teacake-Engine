@@ -576,4 +576,25 @@ class Deflater {
     private native static int getAdler(long addr);
     private native static void reset(long addr);
     private native static void end(long addr);
+
+    // Android-added: from Android 16.
+    public void setInput(java.nio.ByteBuffer input) {
+        byte[] b = new byte[input.remaining()];
+        input.get(b);
+        setInput(b);
+    }
+
+    public int deflate(java.nio.ByteBuffer output) {
+        return deflate(output, NO_FLUSH);
+    }
+
+    public int deflate(java.nio.ByteBuffer output, int flush) {
+        if (output.isReadOnly()) {
+            throw new java.nio.ReadOnlyBufferException();
+        }
+        byte[] b = new byte[output.remaining()];
+        int n = deflate(b, 0, b.length, flush);
+        output.put(b, 0, n);
+        return n;
+    }
 }

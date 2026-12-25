@@ -351,4 +351,29 @@ public class AtomicLong extends Number implements java.io.Serializable {
         return (double)get();
     }
 
+
+    // Android-added: from Android 16.
+    public final long getPlain() {
+        return get();
+    }
+
+    public final void setPlain(long newValue) {
+        set(newValue);
+    }
+
+    public final long getOpaque() {
+        return get();
+    }
+
+    public final void setOpaque(long newValue) {
+        set(newValue);
+    }
+
+    public final long getAcquire() {
+        return get();
+    }
+
+    public final void setRelease(long newValue) {
+        lazySet(newValue);
+    }
 }

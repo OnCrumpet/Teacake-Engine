@@ -191,4 +191,9 @@ public abstract class Reference<T> {
             }
         };
     }
+
+    // Android-added: from Android 16.
+    public final boolean refersTo(T obj) {
+        return getReferent() == obj;
+    }
 }

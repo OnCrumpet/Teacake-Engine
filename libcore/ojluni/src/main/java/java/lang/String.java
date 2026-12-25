@@ -2999,4 +2999,79 @@ public final class String
      */
     @FastNative
     public native String intern();
+
+    // Android-added: from Android 16.
+    public boolean isBlank() {
+        return firstNonWhitespace() == length();
+    }
+
+    public String strip() {
+        return stripLeading().stripTrailing();
+    }
+
+    public String stripLeading() {
+        return substring(firstNonWhitespace());
+    }
+
+    public String stripTrailing() {
+        int end = length();
+        while (end > 0) {
+            int c = codePointBefore(end);
+            if (!Character.isWhitespace(c)) {
+                break;
+            }
+            end -= Character.charCount(c);
+        }
+        return substring(0, end);
+    }
+
+    private int firstNonWhitespace() {
+        int start = 0;
+        while (start < length()) {
+            int c = codePointAt(start);
+            if (!Character.isWhitespace(c)) {
+                break;
+            }
+            start += Character.charCount(c);
+        }
+        return start;
+    }
+
+    public java.util.stream.Stream<String> lines() {
+        ArrayList<String> lines = new ArrayList<>();
+        int start = 0;
+        for (int i = 0; i < length(); i++) {
+            char c = charAt(i);
+            if (c == '\n' || c == '\r') {
+                lines.add(substring(start, i));
+                if (c == '\r' && i + 1 < length() && charAt(i + 1) == '\n') {
+                    i++;
+                }
+                start = i + 1;
+            }
+        }
+        if (start < length()) {
+            lines.add(substring(start));
+        }
+        return lines.stream();
+    }
+
+    public String repeat(int count) {
+        if (count < 0) {
+            throw new IllegalArgumentException("count is negative: " + count);
+        }
+        StringBuilder result = new StringBuilder(Math.multiplyExact(length(), count));
+        for (int i = 0; i < count; i++) {
+            result.append(this);
+        }
+        return result.toString();
+    }
+
+    public String formatted(Object... args) {
+        return new Formatter().format(this, args).toString();
+    }
+
+    public <R> R transform(java.util.function.Function<? super String, ? extends R> f) {
+        return f.apply(this);
+    }
 }

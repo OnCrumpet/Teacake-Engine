@@ -2076,4 +2076,11 @@ public final class LocalDate
         return LocalDate.of(year, month, dayOfMonth);
     }
 
+
+    // Android-added: from Android 16.
+    public static LocalDate ofInstant(Instant instant, ZoneId zone) {
+        Objects.requireNonNull(instant, "instant");
+        Objects.requireNonNull(zone, "zone");
+        return instant.atZone(zone).toLocalDate();
+    }
 }

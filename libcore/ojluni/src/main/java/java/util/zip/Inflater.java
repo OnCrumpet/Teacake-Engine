@@ -416,4 +416,21 @@ class Inflater {
     private native static int getAdler(long addr);
     private native static void reset(long addr);
     private native static void end(long addr);
+
+    // Android-added: from Android 16.
+    public void setInput(java.nio.ByteBuffer input) {
+        byte[] b = new byte[input.remaining()];
+        input.get(b);
+        setInput(b);
+    }
+
+    public int inflate(java.nio.ByteBuffer output) throws DataFormatException {
+        if (output.isReadOnly()) {
+            throw new java.nio.ReadOnlyBufferException();
+        }
+        byte[] b = new byte[output.remaining()];
+        int n = inflate(b);
+        output.put(b, 0, n);
+        return n;
+    }
 }

@@ -1112,4 +1112,9 @@ public class DecimalFormatSymbols implements Cloneable, Serializable {
     private static final ConcurrentHashMap<Locale, Object[]> cachedLocaleData = new ConcurrentHashMap<Locale, Object[]>(3);
 
     private transient android.icu.text.DecimalFormatSymbols cachedIcuDFS = null;
+
+    // Android-added: from Android 16.
+    public char getMonetaryGroupingSeparator() {
+        return groupingSeparator;
+    }
 }

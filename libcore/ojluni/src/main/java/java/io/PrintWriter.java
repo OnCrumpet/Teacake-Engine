@@ -1063,4 +1063,12 @@ public class PrintWriter extends Writer {
         write(c);
         return this;
     }
+
+    // Android-added: from Android 16.
+    public PrintWriter(OutputStream out, boolean autoFlush, Charset charset) {
+        this(new BufferedWriter(new OutputStreamWriter(out, charset)), autoFlush);
+        if (out instanceof java.io.PrintStream) {
+            psOut = (PrintStream) out;
+        }
+    }
 }
