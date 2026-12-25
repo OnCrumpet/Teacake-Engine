@@ -1116,6 +1116,16 @@ public class Window {
 			return cb != null ? cb.dispatchGenericMotionEvent(ev) : super.dispatchGenericMotionEvent(ev);
 		}
 
+		@Override
+		public boolean showContextMenuForChild(View originalView) {
+			return Window.this.showContextMenu(originalView, Float.NaN, Float.NaN);
+		}
+
+		@Override
+		public boolean showContextMenuForChild(View originalView, float x, float y) {
+			return Window.this.showContextMenu(originalView, x, y);
+		}
+
 		boolean superDispatchTouchEvent(MotionEvent event) {
 			return super.dispatchTouchEvent(event);
 		}
@@ -2165,6 +2175,97 @@ public class Window {
 		if (featureId == FEATURE_OPTIONS_PANEL && mDecorContentParent != null && mDecorContentParent.canShowOverflowMenu()
 		    && !ViewConfiguration.get(getContext()).hasPermanentMenuKey()) {
 			mDecorContentParent.hideOverflowMenu();
+		} else if (featureId == FEATURE_CONTEXT_MENU && mContextMenu != null) {
+			mContextMenu.close();
+			dismissContextMenu();
+		}
+	}
+
+	/* the context menu that is shown, AOSP PhoneWindow */
+	private com.android.internal.view.menu.ContextMenuBuilder mContextMenu;
+	private com.android.internal.view.menu.MenuHelper mContextMenuHelper;
+	private final ContextMenuCallback mContextMenuCallback = new ContextMenuCallback();
+
+	private void dismissContextMenu() {
+		mContextMenu = null;
+		if (mContextMenuHelper != null) {
+			mContextMenuHelper.dismiss();
+			mContextMenuHelper = null;
+		}
+	}
+
+	/* AOSP DecorView.showContextMenuForChildInternal() */
+	private boolean showContextMenu(View originalView, float x, float y) {
+		// Only allow one context menu at a time.
+		if (mContextMenuHelper != null) {
+			mContextMenuHelper.dismiss();
+			mContextMenuHelper = null;
+		}
+		// Reuse the context menu builder.
+		if (mContextMenu == null) {
+			mContextMenu = new com.android.internal.view.menu.ContextMenuBuilder(getContext());
+			mContextMenu.setCallback(mContextMenuCallback);
+		} else {
+			mContextMenu.clearAll();
+		}
+		final boolean isPopup = !Float.isNaN(x) && !Float.isNaN(y);
+		final com.android.internal.view.menu.MenuHelper helper;
+		if (isPopup)
+			helper = mContextMenu.showPopup(originalView.getContext(), originalView, x, y);
+		else
+			helper = mContextMenu.showDialog(originalView, originalView.getWindowToken());
+		if (helper != null) {
+			// If it's a dialog, the callback needs to handle showing sub-menus.
+			mContextMenuCallback.mShowDialogForSubmenu = !isPopup;
+			helper.setPresenterCallback(mContextMenuCallback);
+		}
+		mContextMenuHelper = helper;
+		return helper != null;
+	}
+
+	/* AOSP PhoneWindow.PhoneWindowMenuCallback */
+	private final class ContextMenuCallback implements com.android.internal.view.menu.MenuBuilder.Callback, com.android.internal.view.menu.MenuPresenter.Callback {
+		private com.android.internal.view.menu.MenuDialogHelper mSubMenuHelper;
+		boolean mShowDialogForSubmenu;
+
+		@Override
+		public void onCloseMenu(com.android.internal.view.menu.MenuBuilder menu, boolean allMenusAreClosing) {
+			final Callback cb = getCallback();
+			if (menu.getRootMenu() != menu && cb != null)
+				cb.onPanelClosed(FEATURE_CONTEXT_MENU, menu.getRootMenu());
+			if (allMenusAreClosing) {
+				if (cb != null)
+					cb.onPanelClosed(FEATURE_CONTEXT_MENU, menu);
+				if (menu == mContextMenu)
+					dismissContextMenu();
+				// Dismiss the submenu, if it is showing
+				if (mSubMenuHelper != null) {
+					mSubMenuHelper.dismiss();
+					mSubMenuHelper = null;
+				}
+			}
+		}
+
+		@Override
+		public boolean onMenuItemSelected(com.android.internal.view.menu.MenuBuilder menu, MenuItem item) {
+			final Callback cb = getCallback();
+			return cb != null && cb.onMenuItemSelected(FEATURE_CONTEXT_MENU, item);
+		}
+
+		@Override
+		public void onMenuModeChange(com.android.internal.view.menu.MenuBuilder menu) {}
+
+		@Override
+		public boolean onOpenSubMenu(com.android.internal.view.menu.MenuBuilder subMenu) {
+			if (subMenu == null)
+				return false;
+			subMenu.setCallback(this);
+			if (mShowDialogForSubmenu) {
+				mSubMenuHelper = new com.android.internal.view.menu.MenuDialogHelper(subMenu);
+				mSubMenuHelper.show(null);
+				return true;
+			}
+			return false;
 		}
 	}
 

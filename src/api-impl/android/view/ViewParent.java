@@ -46,6 +46,9 @@ public interface ViewParent {
 
 	public boolean showContextMenuForChild(View originalView);
 
+	/* AOSP ViewParent.createContextMenu(): the parents add their items to the menu of a child */
+	public void createContextMenu(ContextMenu menu);
+
 	/* AOSP ViewParent.showContextMenuForChild(View, float, float): the same with the position of the press in the child */
 	public boolean showContextMenuForChild(View originalView, float x, float y);
 

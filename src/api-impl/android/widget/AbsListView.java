@@ -39,6 +39,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.ContextMenu;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -2335,7 +2336,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
 				boolean handled = false;
 				if (sameWindow() && !mDataChanged) {
-					handled = performLongPress(child, longPressPosition, longPressId);
+					handled = performLongPress(child, longPressPosition, longPressId, mMotionX, mMotionY);
 				}
 				if (handled) {
 					mTouchMode = TOUCH_MODE_REST;
@@ -2373,8 +2374,31 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 		}
 	}
 
+	private ContextMenu.ContextMenuInfo mContextMenuInfo = null;
+
+	ContextMenu.ContextMenuInfo createContextMenuInfo(View view, int position, long id) {
+		return new AdapterContextMenuInfo(view, position, id);
+	}
+
 	boolean performLongPress(final View child,
 	                         final int longPressPosition, final long longPressId) {
+		return performLongPress(child, longPressPosition, longPressId, -1, -1);
+	}
+
+	/* View.performButtonActionOnTouchDown() for the item under the mouse */
+	@Override
+	protected boolean performButtonActionOnTouchDown(MotionEvent event) {
+		if (!event.isFromSource(InputDevice.SOURCE_MOUSE) || (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) == 0)
+			return false;
+		final View child = getChildAt(mMotionPosition - mFirstPosition);
+		if (child != null && isLongClickable() && !mDataChanged)
+			performLongPress(child, mMotionPosition, mAdapter.getItemId(mMotionPosition), event.getX(), event.getY());
+		return true;
+	}
+
+	/* x and y: where the press was, or -1 for a key */
+	boolean performLongPress(final View child,
+	                         final int longPressPosition, final long longPressId, float x, float y) {
 		// CHOICE_MODE_MULTIPLE_MODAL takes over long press.
 		if (mChoiceMode == CHOICE_MODE_MULTIPLE_MODAL) {
 			if (mChoiceActionMode == null
@@ -2390,6 +2414,95 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			handled = mOnItemLongClickListener.onItemLongClick(AbsListView.this, child,
 			                                                   longPressPosition, longPressId);
 		}
+		if (!handled) {
+			mContextMenuInfo = createContextMenuInfo(child, longPressPosition, longPressId);
+			if (x != -1 && y != -1) {
+				handled = super.showContextMenuForChild(AbsListView.this, x, y);
+			} else {
+				handled = super.showContextMenuForChild(AbsListView.this);
+			}
+		}
+		if (handled) {
+			performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+		}
+		return handled;
+	}
+
+	@Override
+	protected ContextMenu.ContextMenuInfo getContextMenuInfo() {
+		return mContextMenuInfo;
+	}
+
+	@Override
+	public boolean showContextMenu() {
+		return showContextMenuInternal(0, 0, false);
+	}
+
+	@Override
+	public boolean showContextMenu(float x, float y) {
+		return showContextMenuInternal(x, y, true);
+	}
+
+	private boolean showContextMenuInternal(float x, float y, boolean useOffsets) {
+		final int position = pointToPosition((int)x, (int)y);
+		if (position != INVALID_POSITION) {
+			final long id = mAdapter.getItemId(position);
+			View child = getChildAt(position - mFirstPosition);
+			if (child != null) {
+				mContextMenuInfo = createContextMenuInfo(child, position, id);
+				if (useOffsets) {
+					return super.showContextMenuForChild(this, x, y);
+				} else {
+					return super.showContextMenuForChild(this);
+				}
+			}
+		}
+		if (useOffsets) {
+			return super.showContextMenu(x, y);
+		} else {
+			return super.showContextMenu();
+		}
+	}
+
+	@Override
+	public boolean showContextMenuForChild(View originalView) {
+		if (isShowingContextMenuWithCoords()) {
+			return false;
+		}
+		return showContextMenuForChildInternal(originalView, 0, 0, false);
+	}
+
+	@Override
+	public boolean showContextMenuForChild(View originalView, float x, float y) {
+		return showContextMenuForChildInternal(originalView,x, y, true);
+	}
+
+	private boolean showContextMenuForChildInternal(View originalView, float x, float y,
+			boolean useOffsets) {
+		final int longPressPosition = getPositionForView(originalView);
+		if (longPressPosition < 0) {
+			return false;
+		}
+
+		final long longPressId = mAdapter.getItemId(longPressPosition);
+		boolean handled = false;
+
+		if (mOnItemLongClickListener != null) {
+			handled = mOnItemLongClickListener.onItemLongClick(this, originalView,
+					longPressPosition, longPressId);
+		}
+
+		if (!handled) {
+			final View child = getChildAt(longPressPosition - mFirstPosition);
+			mContextMenuInfo = createContextMenuInfo(child, longPressPosition, longPressId);
+
+			if (useOffsets) {
+				handled = super.showContextMenuForChild(originalView, x, y);
+			} else {
+				handled = super.showContextMenuForChild(originalView);
+			}
+		}
+
 		return handled;
 	}
 
@@ -2945,10 +3058,11 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			mLastY = Integer.MIN_VALUE;
 		}
 
-		// if (mTouchMode == TOUCH_MODE_DOWN && mMotionPosition != INVALID_POSITION
-		// 		&& performButtonActionOnTouchDown(ev)) {
-		// 		removeCallbacks(mPendingCheckForTap);
-		// }
+		if (mTouchMode == TOUCH_MODE_DOWN && mMotionPosition != INVALID_POSITION
+		    && performButtonActionOnTouchDown(ev)) {
+			removeCallbacks(mPendingCheckForTap);
+			mTouchMode = TOUCH_MODE_DONE_WAITING; // the release of the button is no click
+		}
 	}
 
 	private void onTouchMove(MotionEvent ev, MotionEvent vtev) {

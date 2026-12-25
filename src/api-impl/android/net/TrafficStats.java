@@ -17,7 +17,29 @@ public class TrafficStats {
 		return -1;
 	}
 
-	/* AOSP TrafficStats: no per-uid or interface counters here, UNSUPPORTED (-1) like a device without them */
+	/* the kernel's counters of an interface, or of all but the loopback; column as in /proc/net/dev */
+	private static long count(String iface, int column) {
+		long sum = 0;
+		boolean found = false;
+		try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader("/proc/net/dev"))) {
+			String line;
+			while ((line = reader.readLine()) != null) {
+				int colon = line.indexOf(':');
+				if (colon < 0)
+					continue;
+				String name = line.substring(0, colon).trim();
+				if (iface != null ? !iface.equals(name) : name.equals("lo"))
+					continue;
+				sum += Long.parseLong(line.substring(colon + 1).trim().split(" +")[column]);
+				found = true;
+			}
+		} catch (java.io.IOException | RuntimeException e) {
+			return UNSUPPORTED;
+		}
+		return found ? sum : UNSUPPORTED;
+	}
+
+	/* AOSP TrafficStats: no per-uid counters here, UNSUPPORTED (-1) like a device without them */
 	public static final int UNSUPPORTED = -1;
 	public static final int TAG_SYSTEM_DOWNLOAD = 0xFFFFFF01;
 	public static long getUidTxPackets(int uid) { return UNSUPPORTED; }
@@ -26,10 +48,10 @@ public class TrafficStats {
 	public static long getUidTcpRxBytes(int uid) { return UNSUPPORTED; }
 	public static long getUidUdpTxBytes(int uid) { return UNSUPPORTED; }
 	public static long getUidUdpRxBytes(int uid) { return UNSUPPORTED; }
-	public static long getTotalTxBytes() { return UNSUPPORTED; }
-	public static long getTotalRxBytes() { return UNSUPPORTED; }
-	public static long getTotalTxPackets() { return UNSUPPORTED; }
-	public static long getTotalRxPackets() { return UNSUPPORTED; }
+	public static long getTotalTxBytes() { return count(null, 8); }
+	public static long getTotalRxBytes() { return count(null, 0); }
+	public static long getTotalTxPackets() { return count(null, 9); }
+	public static long getTotalRxPackets() { return count(null, 1); }
 	public static long getMobileTxBytes() { return UNSUPPORTED; }
 	public static long getMobileRxBytes() { return UNSUPPORTED; }
 	public static long getMobileTxPackets() { return UNSUPPORTED; }
@@ -53,14 +75,10 @@ public class TrafficStats {
 	public static void untagDatagramSocket(java.net.DatagramSocket socket) throws java.net.SocketException {}
     /* AOSP 16 API; no backing hardware/service in ATL */
     public static int getAndSetThreadStatsTag(int arg0) { return 0; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static long getRxBytes(String arg0) { return 0L; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static long getRxPackets(String arg0) { return 0L; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static long getTxBytes(String arg0) { return 0L; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static long getTxPackets(String arg0) { return 0L; }
+    public static long getRxBytes(String iface) { return count(iface, 0); }
+    public static long getRxPackets(String iface) { return count(iface, 1); }
+    public static long getTxBytes(String iface) { return count(iface, 8); }
+    public static long getTxPackets(String iface) { return count(iface, 9); }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public static long getUidTcpRxSegments(int arg0) { return 0L; }
     /* AOSP 16 API; no backing hardware/service in ATL */

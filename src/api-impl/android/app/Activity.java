@@ -71,7 +71,7 @@ import android.os.Parcelable;
 import java.util.List;
 import java.util.Map;
 
-public class Activity extends ContextThemeWrapper implements Window.Callback, KeyEvent.Callback, LayoutInflater.Factory2, android.content.ComponentCallbacks2 {
+public class Activity extends ContextThemeWrapper implements Window.Callback, KeyEvent.Callback, LayoutInflater.Factory2, android.content.ComponentCallbacks2, View.OnCreateContextMenuListener {
 	// constants of API 36 that native code and reflection look up by name
 	public static final int FULLSCREEN_MODE_REQUEST_ENTER = 1;
 	public static final int FULLSCREEN_MODE_REQUEST_EXIT = 0;
@@ -216,7 +216,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 					Slog.i(TAG, filter.toString());
 					int score;
 					if (uri == null)
-						score = filter.hasCategory("android.intent.category.LAUNCHER") && filter.hasAction("android.intent.action.MAIN") ? 1 : 0;
+						score = !filter.hasAction(Intent.ACTION_MAIN) ? 0
+						        : filter.hasCategory(Intent.CATEGORY_LAUNCHER) ? 3
+						        : filter.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) ? 2 // an app for TVs only
+						        : filter.hasCategory(Intent.CATEGORY_HOME) ? 1 : 0; // a home screen
 					else if (filter.hasCategory(Intent.CATEGORY_DEFAULT))
 						score = filter.match(intent.getAction(), intent.getType(), uri.getScheme(), uri, intent.getCategories(), TAG);
 					else
@@ -226,7 +229,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 						best = score;
 					}
 				}
-				if (uri == null && className != null)
+				if (uri == null && best == 3)
 					break;
 			}
 		} else {
@@ -1237,6 +1240,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			}
 			return false;
 		}
+		if (featureId == Window.FEATURE_CONTEXT_MENU) {
+			if (onContextItemSelected(item))
+				return true;
+			return mFragments.dispatchContextItemSelected(item);
+		}
 		return false;
 	}
 
@@ -1253,6 +1261,9 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			case Window.FEATURE_OPTIONS_PANEL:
 				mFragments.dispatchOptionsMenuClosed(menu);
 				onOptionsMenuClosed(menu);
+				break;
+			case Window.FEATURE_CONTEXT_MENU:
+				onContextMenuClosed(menu);
 				break;
 			case Window.FEATURE_ACTION_BAR:
 				initWindowDecorActionBar();
@@ -1803,7 +1814,9 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public final void setDefaultKeyMode(int mode) {
 		mDefaultKeyMode = mode;
 	}
-	public void registerForContextMenu(View view) {}
+	public void registerForContextMenu(View view) {
+		view.setOnCreateContextMenuListener(this);
+	}
 
 	/* AOSP Activity.unregisterForContextMenu(): view.setOnCreateContextMenuListener(null) */
 	public void unregisterForContextMenu(View view) {
@@ -3137,16 +3150,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		onCreate(savedInstanceState);
 	}
 
-	/* ATL has no context menus (View.showContextMenu() shows none), so openContextMenu() opens none and the
-	 * window has no FEATURE_CONTEXT_MENU panel for closeContextMenu() to close, as AOSP does when the window
-	 * lacks the feature; onContextItemSelected() and onContextMenuClosed() are only AOSP's defaults */
 	public void openContextMenu(View view) {
 		view.showContextMenu();
 	}
 
 	public void closeContextMenu() {
 		if (window.hasFeature(Window.FEATURE_CONTEXT_MENU)) {
-			/* not reachable: Window.hasFeature() says no */
+			window.closePanel(Window.FEATURE_CONTEXT_MENU);
 		}
 	}
 

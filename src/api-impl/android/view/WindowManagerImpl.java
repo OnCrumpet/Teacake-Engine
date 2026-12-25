@@ -113,7 +113,10 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 			return false;
 		}
 
-		/* ATL has no context menus and no action mode */
+		/* ViewRootImpl.createContextMenu(): empty; the window's DecorView shows the menus */
+		@Override
+		public void createContextMenu(ContextMenu menu) {}
+
 		@Override
 		public boolean showContextMenuForChild(View originalView) {
 			return false;

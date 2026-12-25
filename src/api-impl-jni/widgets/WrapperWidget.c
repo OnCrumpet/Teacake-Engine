@@ -467,6 +467,15 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	}
 	/* AOSP order: the bounds (if the parent clips its children), the clip bounds, the outline */
 	int clips = 0;
+	gboolean effect_moves = wrapper->effect_offset.x != 0 || wrapper->effect_offset.y != 0;
+	if (effect_moves) {
+		gtk_snapshot_save(snapshot);
+		gtk_snapshot_translate(snapshot, &wrapper->effect_offset);
+	}
+	if (wrapper->effect_sigma > 0) {
+		gtk_snapshot_push_blur(snapshot, 2 * wrapper->effect_sigma); // GSK's radius is twice the standard deviation
+		clips++;
+	}
 	/* AOSP clips to the bounds also when they are empty: a view laid out with no width (like a Toolbar
 	 * title next to a MATCH_PARENT custom view) shows nothing, while its GtkLabel would draw an ellipsis */
 	if ((wrapper->laid_out || (wrapper->real_height > 0 && wrapper->real_width > 0)) && parent_clips_children(widget)) {
@@ -548,6 +557,8 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	}
 	while (clips--)
 		gtk_snapshot_pop(snapshot);
+	if (effect_moves)
+		gtk_snapshot_restore(snapshot);
 	if (push_opacity)
 		gtk_snapshot_pop(snapshot);
 	if (transformation)

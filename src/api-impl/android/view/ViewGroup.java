@@ -2369,14 +2369,29 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 	@Override
 	public boolean showContextMenuForChild(View originalView) {
+		if (isShowingContextMenuWithCoords())
+			return false; // the overload with coordinates asks the parents itself
 		return parent != null && parent.showContextMenuForChild(originalView);
 	}
 
-	/* AOSP ViewGroup.showContextMenuForChild(View, float, float) without the coordinates flag (ATL has no context menu position) */
+	/** AOSP: a context menu with coordinates asks the overload without them first, for old subclasses */
+	private boolean mShowingContextMenuWithCoords;
+
+	/** AOSP ViewGroup.isShowingContextMenuWithCoords() */
+	public final boolean isShowingContextMenuWithCoords() {
+		return mShowingContextMenuWithCoords;
+	}
+
+	/* AOSP ViewGroup.showContextMenuForChild(View, float, float) */
 	@Override
 	public boolean showContextMenuForChild(View originalView, float x, float y) {
-		if (showContextMenuForChild(originalView)) {
-			return true;
+		try {
+			mShowingContextMenuWithCoords = true;
+			if (showContextMenuForChild(originalView)) {
+				return true;
+			}
+		} finally {
+			mShowingContextMenuWithCoords = false;
 		}
 		return parent != null && parent.showContextMenuForChild(originalView, x, y);
 	}

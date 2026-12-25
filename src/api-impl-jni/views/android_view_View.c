@@ -1302,6 +1302,14 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setShadow(JNIEnv *env, job
 	wrapper_widget_set_shadow(wrapper, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), radius, _PTR(path_ptr), z, alpha);
 }
 
+JNIEXPORT void JNICALL Java_android_view_View_native_1setRenderEffect(JNIEnv *env, jobject this, jlong widget_ptr, jfloat sigma, jfloat offset_x, jfloat offset_y)
+{
+	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
+	wrapper->effect_sigma = sigma;
+	wrapper->effect_offset = GRAPHENE_POINT_INIT(offset_x, offset_y);
+	gtk_widget_queue_draw(GTK_WIDGET(wrapper));
+}
+
 JNIEXPORT void JNICALL Java_android_view_View_native_1setClipBounds(JNIEnv *env, jobject this, jlong widget_ptr, jboolean enabled, jint left, jint top, jint right, jint bottom)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));

@@ -59,6 +59,10 @@ public abstract class Service extends ContextWrapper implements android.content.
 	 * (ServiceRecord.postNotification()); a new id replaces the notification of the old one */
 	public final void startForeground(int id, Notification notification) {
 		android.util.Log.d("Service", "startForeground(" + id + ", " + notification + ") called");
+		if (id == 0) { // AOSP ActiveServices: no foreground service at all, whatever the notification
+			stopForeground(true);
+			return;
+		}
 		if (notification == null)
 			throw new IllegalArgumentException("null notification");
 		NotificationManager notificationManager = new NotificationManager();

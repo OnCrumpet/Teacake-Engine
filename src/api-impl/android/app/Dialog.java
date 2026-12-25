@@ -699,11 +699,14 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 
 	@Override
 	public boolean onMenuItemSelected(int featureId, MenuItem item) {
-		return false;
+		return featureId == Window.FEATURE_CONTEXT_MENU && onContextItemSelected(item);
 	}
 
 	@Override
-	public void onPanelClosed(int featureId, Menu menu) {}
+	public void onPanelClosed(int featureId, Menu menu) {
+		if (featureId == Window.FEATURE_CONTEXT_MENU)
+			onContextMenuClosed(menu);
+	}
 
 	@Override
 	public boolean onMenuOpened(int featureId, Menu menu) {
@@ -978,7 +981,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 	}
 
 	/* AOSP Dialog.registerForContextMenu/unregisterForContextMenu/openContextMenu/onCreateContextMenu/
-	 * onContextItemSelected; ATL has no context menus (View.showContextMenu() shows none) */
+	 * onContextItemSelected */
 	public void registerForContextMenu(View view) {
 		view.setOnCreateContextMenuListener(this);
 	}

@@ -843,7 +843,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		 *            context menu should be shown. This information will vary
 		 *            depending on the class of v.
 		 */
-		//void onCreateContextMenu(ContextMenu menu, View v, ContextMenuInfo menuInfo);
+		void onCreateContextMenu(ContextMenu menu, View v, ContextMenu.ContextMenuInfo menuInfo);
 	}
 
 	/**
@@ -1896,8 +1896,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	private float mLongClickY = Float.NaN;
 
 	/* AOSP View.onTouchEvent() (android-14) without what ATL has no counterpart for: tooltips on touch
-	 * (GTK shows the tooltip, see setTooltipText()), mouse button actions (performButtonActionOnTouchDown,
-	 * the buttons are the native input stack's) and the touch classification (ATL's events are always
+	 * (GTK shows the tooltip, see setTooltipText()) and the touch classification (ATL's events are always
 	 * CLASSIFICATION_NONE) */
 	@Export
 	public boolean onTouchEvent(MotionEvent event) {
@@ -1977,6 +1976,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 				case MotionEvent.ACTION_DOWN:
 					mHasPerformedLongPress = false;
+
+					if (performButtonActionOnTouchDown(event)) {
+						break;
+					}
 
 					// Walk up the hierarchy to determine if we're inside a scrolling container.
 					boolean isInScrollingContainer = isInScrollingContainer();
@@ -2081,6 +2084,18 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		 * less than its own timeout. Remove it here.
 		 */
 		removeTapCallback();
+	}
+
+	/* AOSP View.performButtonActionOnTouchDown(): the right mouse button opens the context menu. A view that has
+	 * none gets a long press, which is what people expect of that button on a desktop (AOSP does nothing) */
+	protected boolean performButtonActionOnTouchDown(MotionEvent event) {
+		if (event.isFromSource(InputDevice.SOURCE_MOUSE)
+		    && (event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) {
+			if (parent != null && !showContextMenu(event.getX(), event.getY()) && isLongClickable())
+				performLongClick(event.getX(), event.getY());
+			return true;
+		}
+		return false;
 	}
 
 	/* AOSP View.checkForLongClick() */
@@ -2983,7 +2998,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	/* AOSP View.performLongClick() and performLongClickInternal(), without the accessibility event,
-	 * context menu, tooltip and haptic feedback ATL has no counterpart for */
+	 * tooltip and haptic feedback ATL has no counterpart for */
 	public boolean performLongClick() {
 		return performLongClickInternal(mLongClickX, mLongClickY);
 	}
@@ -3002,6 +3017,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		boolean handled = false;
 		if (on_long_click_listener != null) {
 			handled = on_long_click_listener.onLongClick(this);
+		}
+		if (!handled && parent != null) {
+			handled = Float.isNaN(x) || Float.isNaN(y) ? showContextMenu() : showContextMenu(x, y);
 		}
 		return handled;
 	}
@@ -4077,8 +4095,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 
-	/* AOSP View.setOnCreateContextMenuListener(): makes the view long-clickable and keeps the listener
-	 * (ATL shows no context menus, see showContextMenu()) */
+	/* AOSP View.setOnCreateContextMenuListener(): makes the view long-clickable and keeps the listener */
 	public void setOnCreateContextMenuListener(View.OnCreateContextMenuListener l) {
 		if (!isLongClickable())
 			setLongClickable(true);
@@ -6771,7 +6788,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public CharSequence getAccessibilityPaneTitle() { return accessibilityPaneTitle; }
 	public void setStateDescription(CharSequence description) { stateDescription = description; }
 	public CharSequence getStateDescription() { return stateDescription; }
-	public void setRenderEffect(android.graphics.RenderEffect renderEffect) {}
+	/* AOSP View.setRenderEffect(): the effect of the view's RenderNode */
+	public void setRenderEffect(android.graphics.RenderEffect renderEffect) {
+		final float[] effect = new float[3];
+		if (renderEffect != null)
+			renderEffect.accumulate(effect);
+		gtk(() -> native_setRenderEffect(widget, (float)Math.sqrt(effect[0]), effect[1], effect[2]));
+	}
+	private native void native_setRenderEffect(long widget, float sigma, float offsetX, float offsetY);
 	/* AOSP View.isShowingLayoutBounds(): DEBUG_DRAW || mAttachInfo.mDebugLayout, both only set by the developer
 	 * option "Show layout bounds" (debug.layout), which ATL does not have */
 	public boolean isShowingLayoutBounds() {
@@ -7901,13 +7925,34 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return mAutoHandwritingEnabled;
 	}
 
-	/* AOSP View.onCreateContextMenu(ContextMenu): empty hook; ATL never shows context menus */
+	/* AOSP View.createContextMenu(): the view, its listener and then its parents add their items */
+	public void createContextMenu(ContextMenu menu) {
+		final ContextMenu.ContextMenuInfo menuInfo = getContextMenuInfo();
+		// Sets the current menu info so all items added to menu will have my extra info set.
+		((com.android.internal.view.menu.MenuBuilder)menu).setCurrentMenuInfo(menuInfo);
+		onCreateContextMenu(menu);
+		final OnCreateContextMenuListener listener = getListenerInfo().mOnCreateContextMenuListener;
+		if (listener != null) {
+			listener.onCreateContextMenu(menu, this, menuInfo);
+		}
+		// Clear the extra information so subsequent items that aren't mine don't have my extra info.
+		((com.android.internal.view.menu.MenuBuilder)menu).setCurrentMenuInfo(null);
+		if (parent != null) {
+			parent.createContextMenu(menu);
+		}
+	}
+
+	/* AOSP View.getContextMenuInfo(): what the menu is about, for views with items (AdapterView) */
+	protected ContextMenu.ContextMenuInfo getContextMenuInfo() {
+		return null;
+	}
+
+	/* AOSP View.onCreateContextMenu(ContextMenu): empty hook */
 	protected void onCreateContextMenu(ContextMenu menu) {}
 
-	/* AOSP View.showContextMenu(): ATL has no context menus (the OnCreateContextMenuListener is never asked), so
-	 * no menu is shown and AOSP's answer for a view whose menu could not be shown is false */
+	/* AOSP View.showContextMenu(): the window's DecorView shows the menu */
 	public boolean showContextMenu() {
-		return false;
+		return getParent().showContextMenuForChild(this);
 	}
 
 	/* AOSP View.showContextMenu(float, float): anchored at the view-relative position, asked of the parent chain */

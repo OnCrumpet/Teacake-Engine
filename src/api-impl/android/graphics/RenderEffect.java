@@ -74,7 +74,7 @@ public final class RenderEffect {
 	private static boolean warned;
 
 	/* the blur variance and offset of this effect and its inputs: {variance, offset x, offset y} */
-	void accumulate(float[] out) {
+	public void accumulate(float[] out) {
 		if (input != null)
 			input.accumulate(out);
 		if (input2 != null)
