@@ -267,7 +267,9 @@ class Inet6AddressImpl implements InetAddressImpl {
             // Silently ignore and fall back.
         } finally {
             try {
-                Libcore.os.close(fd);
+                // the system may refuse ICMP sockets to users (net.ipv4.ping_group_range), or have no IPv6
+                if (fd != null)
+                    Libcore.os.close(fd);
             } catch (ErrnoException e) { }
         }
 
