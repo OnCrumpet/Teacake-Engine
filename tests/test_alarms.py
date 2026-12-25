@@ -50,3 +50,14 @@ def test_wait(tmp_path):
     finally:
         waiting.kill()
         is_open.close()
+
+
+def test_start_at_login(tmp_path, monkeypatch):
+    """The desktop is asked once to start the waiting at login, and once to stop that."""
+    calls = []
+    monkeypatch.setattr(alarms.subprocess, "run", lambda command, **_: calls.append(command[-1]))
+    exists = alarms.os.path.exists
+    monkeypatch.setattr(alarms.os.path, "exists", lambda path: path == "/.flatpak-info" or exists(path))
+    for yes in (False, True, True, False, False):
+        alarms.start_at_login(yes, str(tmp_path))
+    assert ["<true>" in call for call in calls] == [True, False]

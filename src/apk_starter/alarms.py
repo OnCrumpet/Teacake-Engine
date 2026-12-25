@@ -68,6 +68,27 @@ def hold(lock: str):
     return f
 
 
+def start_at_login(yes: bool, locks: str) -> None:
+    """Whether the desktop starts the waiting (apk-starter --wait-alarms) at the next login, so that alarms also come
+    after a restart of the computer. The desktop's Background portal does it for a Flatpak; the user can forbid it
+    in the desktop's settings."""
+    done = os.path.join(locks, "alarms.login")
+    if yes == os.path.exists(done) or not os.path.exists("/.flatpak-info"):
+        return
+    options = "{'autostart': <%s>, 'commandline': <['apk-starter', '--wait-alarms']>}" % ("true" if yes else "false")
+    try:
+        subprocess.run(["gdbus", "call", "--session", "--timeout", "10", "--dest", "org.freedesktop.portal.Desktop",
+                        "--object-path", "/org/freedesktop/portal/desktop",
+                        "--method", "org.freedesktop.portal.Background.RequestBackground", "", options],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except (OSError, subprocess.SubprocessError):
+        return
+    if yes:
+        open(done, "w").close()
+    else:
+        os.unlink(done)
+
+
 def wait(data: str, apps: str, locks: str, program: str) -> None:
     waiting = hold(os.path.join(locks, "alarms"))
     if waiting is None:
@@ -79,7 +100,9 @@ def wait(data: str, apps: str, locks: str, program: str) -> None:
         alarms = pending(data, apps, now)
         children = [c for c in children if c.poll() is None]
         if not alarms and not children:
+            start_at_login(False, locks)
             return
+        start_at_login(True, locks)
         sleep = LOOK_AGAIN_S
         for pkg, at in alarms.items():
             if at > now:

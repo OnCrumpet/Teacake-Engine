@@ -506,6 +506,7 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--allow-files", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app wants the user's files
     g.add_argument("--allow-microphone", metavar="PACKAGE", help=argparse.SUPPRESS)
     g.add_argument("--alarm", metavar="PACKAGE", help=argparse.SUPPRESS)  # an alarm of the app is due (alarms.py)
+    g.add_argument("--wait-alarms", action="store_true", help=argparse.SUPPRESS)  # started at login (alarms.py)
     g.add_argument("--setup-microg-window", action="store_true", help=argparse.SUPPRESS)  # microG offered: the window
     g.add_argument("--setup-aurora", action="store_true",
                    help=_("download Aurora Store from F-Droid, check its signature and install it"))
@@ -617,6 +618,9 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         if not paths.meta(args.alarm).is_file():
             return 1
         return _start(paths, args, None, None, [args.alarm], env)
+    if args.wait_alarms:                                # the desktop starts this at login (alarms.start_at_login())
+        _wait_for_alarms(paths, True)
+        return 0
     if not tail and level is None and args.sdk is None and not args.size:
         if not any(env.get(v) for v in DISPLAY_VARS):
             parser.error(_("no APK given and no display for the window"))
@@ -630,12 +634,12 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         _wait_for_alarms(paths)
 
 
-def _wait_for_alarms(paths: Paths) -> None:
+def _wait_for_alarms(paths: Paths, always: bool = False) -> None:
     """The app has ended. If an app has an alarm that starts it, this process goes on as the one that waits for it
     (a new program, which gives back the memory of this one)."""
     data, apps = str(paths.data_home / "data"), str(paths.apps_dir())
     locks = paths.lock("a.a").parent
-    if not alarms.pending(data, apps, int(time.time() * 1000)):
+    if not always and not alarms.pending(data, apps, int(time.time() * 1000)):
         return
     sys.stdout.flush()
     sys.stderr.flush()
