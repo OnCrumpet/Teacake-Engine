@@ -560,6 +560,10 @@ void JavaVMExt::JniAbort(const char* jni_function_name, const char* msg) {
   if (current_method != nullptr) {
     os << "\n    from " << current_method->PrettyMethod();
   }
+  // e.g. the name of the field or method that was not found
+  if (self->IsExceptionPending()) {
+    os << "\n    with the pending exception " << self->GetException()->Dump();
+  }
 
   if (check_jni_abort_hook_ != nullptr) {
     check_jni_abort_hook_(check_jni_abort_hook_data_, os.str());
