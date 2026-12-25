@@ -1,6 +1,7 @@
 """The sound server for one app: whoever may play sound there may also record the microphone and what other programs
 play, see what they play, and load the server's modules. So the app talks to the Starter instead (confine.py), which
-passes on what a player needs, and a recording only if the user allows the app the microphone.
+passes on what a player needs, and a recording only if the user allows the app the microphone. Even then it is one of
+the microphone, not of what other programs play.
 
 PulseAudio's protocol, which PipeWire speaks as well: packets with a head of five numbers, either a command (channel
 0xFFFFFFFF; pulsecore/native-common.h, tagstruct.h) or sound. Shared memory is turned off when a client signs in, since it
@@ -36,6 +37,12 @@ ALLOWED = {
 MICROPHONE = {CREATE_RECORD, 38, 40}        # SET_SOURCE_VOLUME, SET_SOURCE_MUTE
 OWN_PLAYBACK = {29, 37, 69}                 # GET_SINK_INPUT_INFO, SET_SINK_INPUT_VOLUME, .._MUTE: not other programs'
 OWN_RECORD = {31, 98, 99}                   # GET_SOURCE_OUTPUT_INFO, SET_SOURCE_OUTPUT_VOLUME, .._MUTE
+ANY = 0xFFFFFFFF
+MONITOR = b".monitor"                       # the source with what a sink plays
+# The properties of a recording, or of the program, which its streams inherit. PipeWire has some that lead to the sound of
+# others (stream.capture.sink, target.object, node.target).
+DESCRIBES = {CREATE_RECORD, 9, 80, 82}      # SET_CLIENT_NAME, UPDATE_RECORD_STREAM_PROPLIST, UPDATE_CLIENT_PROPLIST
+PROPERTIES = (b"application.", b"media.", b"window.", b"event.")
 
 
 def server(env: Mapping[str, str]) -> Path | None:
@@ -50,6 +57,86 @@ def _numbers(content: bytes, count: int) -> list[int] | None:
     if len(content) < 5 * count or any(content[5 * i] != ord("L") for i in range(count)):
         return None
     return [int.from_bytes(content[5 * i + 1:5 * i + 5], "big") for i in range(count)]
+
+
+Value = int | bytes | bool | dict[bytes, bytes] | None
+
+
+def _values(content: bytes) -> list[Value]:
+    """All parts of a command (PulseAudio's tagstruct); ValueError if it is none."""
+    at = 0
+
+    def take(length: int) -> bytes:
+        nonlocal at
+        if at + length > len(content):
+            raise ValueError("command cut off")
+        at += length
+        return content[at - length:at]
+
+    def text() -> bytes:
+        nonlocal at
+        end = content.index(0, at)
+        part, at = content[at:end], end + 1
+        return part
+
+    def properties() -> dict[bytes, bytes]:
+        found = {}
+        while (kind := take(1)) == b"t":
+            key = text()
+            length, again = take(5), take(5)
+            if length[:1] != b"L" or again[:1] != b"x" or length[1:] != again[1:]:
+                raise ValueError("no property")
+            found[key] = take(int.from_bytes(length[1:], "big"))
+        if kind != b"N":
+            raise ValueError("no properties")
+        return found
+
+    def value() -> Value:
+        kind = take(1)
+        if kind in b"LV":
+            return int.from_bytes(take(4), "big")
+        if kind in b"RrTU":
+            return int.from_bytes(take(8), "big")
+        if kind == b"B":
+            return take(1)[0]
+        if kind in b"10":
+            return kind == b"1"
+        if kind == b"N":
+            return None
+        if kind == b"t":
+            return text()
+        if kind == b"a":                                    # the format of the samples
+            return take(6)
+        if kind in b"mv":                                   # the channels' places, their volumes
+            return take(take(1)[0] * (1 if kind == b"m" else 4))
+        if kind == b"x":
+            return take(int.from_bytes(take(4), "big"))
+        if kind == b"P":
+            return properties()
+        if kind == b"f":                                    # a format: its encoding and its properties
+            value()
+            value()
+            return None
+        raise ValueError("unknown part")
+
+    values = []
+    while at < len(content):
+        values.append(value())
+    return values
+
+
+def _of_microphone(values: list[Value]) -> bool:
+    """Does a CREATE_RECORD_STREAM ask for no more than a microphone? Its parts: command, tag, sample format, channels,
+    number and name of the source; later the properties, and behind them the number of a program's sound to record."""
+    if len(values) < 6 or values[4] != ANY:
+        return False
+    name = values[5]
+    if name is not None and (not isinstance(name, bytes) or name.endswith(MONITOR) or name.startswith(b"@DEFAULT_MONITOR")):
+        return False
+    for i, part in enumerate(values):
+        if isinstance(part, dict):
+            return i + 1 < len(values) and values[i + 1] == ANY
+    return True
 
 
 def _packets(sock: socket.socket) -> Iterator[list[bytes]]:
@@ -79,6 +166,7 @@ class _Client:
         self.asked: dict[int, set[int]] = {}                # a new stream's request -> where its number goes
         self.playback: set[int] = set()
         self.record: set[int] = set()
+        self.named: set[int] = set()                        # requests to record a source that the app names
 
     def run(self) -> None:
         threading.Thread(target=self._pass, args=(self._from_server,), daemon=True).start()
@@ -126,6 +214,8 @@ class _Client:
                     self.app.sendall(HEAD.pack(len(refusal), COMMAND, 0, 0, 0) + refusal)
             return None
         if command in (CREATE_PLAYBACK, CREATE_RECORD):
+            if command == CREATE_RECORD and _values(content)[5] not in (None, b"@DEFAULT_SOURCE@"):
+                self.named.add(tag)
             self.asked[tag] = self.playback if command == CREATE_PLAYBACK else self.record
         return packet
 
@@ -133,6 +223,11 @@ class _Client:
         if command in OWN_PLAYBACK or command in OWN_RECORD:
             numbers = _numbers(content, 3)
             return numbers is not None and numbers[2] in (self.playback if command in OWN_PLAYBACK else self.record)
+        if command in DESCRIBES:
+            values = _values(content)
+            if any(not key.startswith(PROPERTIES) for part in values if isinstance(part, dict) for key in part) or \
+                    command == CREATE_RECORD and not _of_microphone(values):
+                return False
         return command in ALLOWED or command in MICROPHONE and self.microphone()
 
     def _from_server(self) -> None:
@@ -148,8 +243,13 @@ class _Client:
         if HEAD.unpack_from(packet)[1] != COMMAND or (numbers := _numbers(content, 2)) is None:
             return
         if numbers[0] in (ERROR, REPLY) and (streams := self.asked.pop(numbers[1], None)) is not None \
-                and numbers[0] == REPLY and (numbers := _numbers(content, 4)) is not None:
-            streams.add(numbers[3])                         # its channel, its number
+                and numbers[0] == REPLY and (stream := _numbers(content, 4)) is not None:
+            streams.add(stream[3])                          # its channel, its number
+            if numbers[1] in self.named:                    # a name can also mean the sound of a sink or a program
+                self.named.discard(numbers[1])
+                source = _values(content)[9:10]             # behind the sizes, the sample format and the channels
+                if not source or not isinstance(source[0], bytes) or source[0].endswith(MONITOR):
+                    raise ValueError("not a microphone")
 
 
 class Sound:

@@ -62,12 +62,56 @@ def test_a_packet_may_come_in_pieces(ends):
     assert server.recv(1 << 16) == packet
 
 
+def text(value):
+    return b"N" if value is None else b"t" + value + b"\0"
+
+
+def properties(**values):
+    parts = [text(key.replace("_", ".").encode()) + b"L" + struct.pack(">I", len(value)) + b"x" + struct.pack(">I", len(value)) + value
+             for key, value in values.items()]
+    return b"P" + b"".join(parts) + b"N"
+
+
+def recording(tag, source=None, number=sound.ANY, of=sound.ANY, **values):
+    """CREATE_RECORD_STREAM as libpulse sends it (protocol 13)."""
+    return command(5, tag, rest=b"a\3\1\0\0\xac\x44" + b"m\1\0" + b"L" + struct.pack(">I", number) + text(source) + b"L\xff\xff\xff\xff" + b"0"
+                   + b"L\xff\xff\xff\xff" + b"0" * 7 + b"01" + properties(media_name=b"x\0", **values) + b"L" + struct.pack(">I", of))
+
+
+def recorded(tag, source):
+    return command(2, tag, 0, 5, 4096, 1024, rest=b"a\3\1\0\0\xac\x44" + b"m\1\0" + b"L\0\0\0\1" + text(source) + b"0")
+
+
 def test_recording_needs_the_user(ends):
     app, server, allowed = ends
-    app.sendall(command(5, 4))
+    app.sendall(recording(4))
     assert refused(app, 4)
     allowed.append(True)
-    assert passes(app, server, command(5, 5))
+    assert passes(app, server, recording(5))
+    assert passes(app, server, recording(6, b"@DEFAULT_SOURCE@", application_name=b"y\0"))
+    server.sendall(recorded(6, b"sink.monitor"))                    # what the user has set as the microphone
+    assert app.recv(1 << 16) == recorded(6, b"sink.monitor")
+
+
+def test_a_microphone_is_not_what_others_play(ends):
+    app, server, allowed = ends
+    allowed.append(True)
+    for tag, wrong in enumerate([recording(0, b"sink.monitor"), recording(1, b"@DEFAULT_MONITOR@"), recording(2, number=3), recording(3, of=7),
+                                 recording(4, stream_capture_sink=b"true\0"), recording(5, target_object=b"77\0"), command(5, 6)]):
+        app.sendall(wrong)
+        assert refused(app, tag)
+    app.sendall(command(82, 8, 2, rest=properties(stream_capture_sink=b"true\0")))   # its streams inherit the program's
+    assert refused(app, 8)
+    assert passes(app, server, command(82, 9, 2, rest=properties(application_name=b"x\0")))
+
+
+@pytest.mark.parametrize("source, passed", [(b"microphone", True), (b"sink.monitor", False), (None, False)])
+def test_the_server_says_what_a_name_meant(ends, source, passed):
+    app, server, allowed = ends
+    allowed.append(True)
+    assert passes(app, server, recording(1, b"name"))
+    server.sendall(recorded(1, source))
+    assert app.recv(1 << 16) == (recorded(1, source) if passed else b"")
 
 
 @pytest.mark.parametrize("number", [7, 26, 28, 30, 45, 48, 51, 67, 87, 90, 101, 103, 104, 500])
