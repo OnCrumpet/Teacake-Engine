@@ -157,16 +157,18 @@ JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setSelection(JNIEnv *
 }
 
 /* the view's background is drawn by its WrapperWidget (the View natives work on the GtkDropDown, whose parent is
- * the wrapper); the GtkToggleButton inside the GtkDropDown would paint GTK's button background over it */
+ * the wrapper); the GtkToggleButton inside the GtkDropDown would paint GTK's button background over it. The arrow and
+ * the padding are the background's, too, and AbsSpinner.onMeasure() leaves no room for GTK's */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 static void clear_button_background(GtkWidget *dropdown)
 {
 	GtkWidget *button = gtk_widget_get_first_child(dropdown);
+	gtk_drop_down_set_show_arrow(GTK_DROP_DOWN(dropdown), FALSE);
 	if (g_object_get_data(G_OBJECT(button), "background_style_provider"))
 		return;
 	GtkCssProvider *css_provider = gtk_css_provider_new();
-	gtk_css_provider_load_from_string(css_provider, "* { background-image: none; background-color: #00000000; }");
+	gtk_css_provider_load_from_string(css_provider, "* { background-image: none; background-color: #00000000; padding: 0; min-width: 0; min-height: 0; border: none; }");
 	gtk_style_context_add_provider(gtk_widget_get_style_context(button), GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 	g_object_set_data_full(G_OBJECT(button), "background_style_provider", css_provider, g_object_unref);
 }

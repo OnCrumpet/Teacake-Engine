@@ -174,6 +174,14 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	/* called when the drop-down shows the selected item: the view for it */
 	private View bindSelectedView(SpinnerAdapter adapter, int position, View convertView) {
 		selectedView = adapter.getView(position, convertView, this);
+		/* in AOSP the item gets at most the spinner's width; GTK asks it for its size first, for which "as wide as
+		 * the parent" has no answer */
+		ViewGroup.LayoutParams params = selectedView.getLayoutParams();
+		if (params != null && params.width == ViewGroup.LayoutParams.MATCH_PARENT) {
+			params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+			selectedView.setLayoutParams(params);
+		}
+		post(this::requestLayout); // measured before, without the item
 		return selectedView;
 	}
 

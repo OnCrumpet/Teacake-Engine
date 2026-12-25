@@ -2666,6 +2666,12 @@ public class PackageManager {
 			case "android.permission.READ_PHONE_NUMBERS":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) && hasSystemFeature(FEATURE_TELEPHONY)
 				    ? PERMISSION_GRANTED : PERMISSION_DENIED;
+			/* the app's own calendar and contacts (ATLPersonalProvider), nothing of the user's */
+			case "android.permission.READ_CALENDAR":
+			case "android.permission.WRITE_CALENDAR":
+			case "android.permission.READ_CONTACTS":
+			case "android.permission.WRITE_CONTACTS":
+				return requestedPermissions(pkgName).contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			/* calls go to the desktop's dialer (tel: link), which asks the user itself */
 			case "android.permission.CALL_PHONE":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;

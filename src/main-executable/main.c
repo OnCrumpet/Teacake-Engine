@@ -914,12 +914,19 @@ static void init_native_bridge(JNIEnv *env)
 	/* The bridged code's C library takes the environment as it is now. It finds there what bionic_getenv() tells
 	 * native code of this processor; the host's libraries (ART looks for its files in ANDROID_ROOT) do not. */
 	char *home = g_strdup(g_getenv("HOME"));
-	g_unsetenv("HOME");
+	/* Android sets no HOME, and code looks up its user instead, which bionic only knows below 1080 and as an app's */
+	uid_t uid = getuid();
+	if (uid < 1080 || (uid >= 10000 && uid < 20000))
+		g_unsetenv("HOME");
+	else
+		g_setenv("HOME", "/", TRUE);
 	g_setenv("ANDROID_ROOT", "/system", TRUE);
 	bool ok = InitializeNativeBridge(env, instruction_set);
 	g_unsetenv("ANDROID_ROOT");
 	if (home)
 		g_setenv("HOME", home, TRUE);
+	else
+		g_unsetenv("HOME");
 	g_free(home);
 	if (ok)
 		bridge_environ_init();

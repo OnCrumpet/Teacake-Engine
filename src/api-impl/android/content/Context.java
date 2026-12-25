@@ -372,8 +372,15 @@ public abstract class Context {
 		return app.getApplication();
 	}
 
+	private ContentResolver contentResolver;
+
+	/* always the same one, as on Android: AsyncQueryHandler keeps no more than a weak reference to it */
 	public ContentResolver getContentResolver() {
-		return new ContentResolver(this);
+		synchronized (Context.class) {
+			if (contentResolver == null)
+				contentResolver = new ContentResolver(this);
+			return contentResolver;
+		}
 	}
 
 	public abstract Object getSystemService(String name);

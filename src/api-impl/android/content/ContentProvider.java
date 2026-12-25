@@ -54,6 +54,8 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 	@Export
 	static void createContentProviders() {
 		atl_providers.put("media", new ATLProvider(new ATLMediaContentProvider()));
+		atl_providers.put(android.provider.CalendarContract.AUTHORITY, new ATLProvider(new android.atl.ATLCalendarProvider()));
+		atl_providers.put(android.provider.ContactsContract.AUTHORITY, new ATLProvider(new android.atl.ATLContactsProvider()));
 		atl_providers.put(ATLRawDocumentsProvider.AUTHORITY, new ATLProvider(ATLRawDocumentsProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
 		atl_providers.put(ATLExternalStorageProvider.AUTHORITY, new ATLProvider(ATLExternalStorageProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
 		/* the SMS/MMS providers of AOSP's com.android.providers.telephony, created with the other built-in ones (ATLProvider
