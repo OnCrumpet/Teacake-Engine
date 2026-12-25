@@ -17,6 +17,7 @@ public final class FilesPermission {
 	private FilesPermission() {}
 
 	/** apps ask for one permission after the other; a no counts for all that were asked for at once */
+	private static final long WINDOW_MS = 5000;
 	private static final long ONE_QUESTION_MS = 1000;
 	private static final int ALLOWED = 0;
 	private static final int REFUSED = 3;
@@ -52,17 +53,26 @@ public final class FilesPermission {
 		return false;
 	}
 
+	/* on Wayland a window has its handle only once it is on the screen, and apps ask while they start */
+	private static String waylandHandle() {
+		Handler main = new Handler(Looper.getMainLooper());
+		for (long end = SystemClock.uptimeMillis() + WINDOW_MS; SystemClock.uptimeMillis() < end; SystemClock.sleep(50)) {
+			main.post(android.app.Activity::nativeExportWindow);
+			String handle = android.app.Activity.nativeWaitWindowHandle(500);
+			if (handle != null)
+				return "wayland:" + handle;
+		}
+		return null;
+	}
+
 	/** asks; `then` runs on the main thread after a no. After a yes the app ends and is started again */
 	public static void ask(final Runnable then) {
 		final long xid = android.app.Activity.nativeWindowXid(); // the question stays above the app's window
-		android.app.Activity.nativeExportWindow();
 		new Thread("files permission") {
 			@Override
 			public void run() {
 				int status = REFUSED;
-				String handle = xid != 0 ? "x11:" + Long.toHexString(xid) : android.app.Activity.nativeWaitWindowHandle(500);
-				if (handle != null && xid == 0)
-					handle = "wayland:" + handle;
+				String handle = xid != 0 ? "x11:" + Long.toHexString(xid) : waylandHandle();
 				String app = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
 				try {
 					status = new ProcessBuilder(System.getenv("ATL_ALLOW_FILES_COMMAND").trim().split("\\s+")[0],
