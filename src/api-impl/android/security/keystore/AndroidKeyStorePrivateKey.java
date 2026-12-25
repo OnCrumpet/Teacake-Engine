@@ -9,9 +9,11 @@ import java.security.PrivateKey;
  */
 public class AndroidKeyStorePrivateKey implements PrivateKey {
 
+	final String alias;
 	final PrivateKey key;
 
-	AndroidKeyStorePrivateKey(PrivateKey key) {
+	AndroidKeyStorePrivateKey(String alias, PrivateKey key) {
+		this.alias = alias;
 		this.key = key;
 	}
 

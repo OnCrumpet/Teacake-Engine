@@ -103,6 +103,8 @@ public final class Bitmap implements Parcelable {
 	private Config config = Config.ARGB_8888;
 	private boolean hasAlpha = true;
 	long bytes = 0; // used by native function AndroidBitmap_lockPixels()
+	int pixel_locks = 0; // how many of its locks are not unlocked yet
+	boolean pixels_stay = false; // "bytes" stays after the last unlock, the app keeps its address
 	private boolean recycled = false;
 	boolean mutable = true;
 	private int density = DisplayMetrics.DENSITY_DEVICE;
@@ -394,6 +396,8 @@ public final class Bitmap implements Parcelable {
 	@Export
 	public void recycle() {
 		synchronized (this) {
+			if (bytes != 0 && pixel_locks == 0)
+				freePixels();
 			native_recycle(texture, surface);
 			texture = 0;
 			surface = 0;
@@ -949,6 +953,8 @@ public final class Bitmap implements Parcelable {
 	protected void finalize() throws Throwable {
 		try {
 			recycle();
+			if (bytes != 0)
+				freePixels();
 		} finally {
 			super.finalize();
 		}
@@ -961,6 +967,12 @@ public final class Bitmap implements Parcelable {
 	private static native int native_get_height(long texture);
 	private static native void native_erase_color(long surface, int color);
 	private static native void native_recycle(long texture, long surface);
+	private static native void native_free_pixels(long bytes);
+
+	private void freePixels() {
+		native_free_pixels(bytes);
+		bytes = 0;
+	}
 	static native boolean native_is_opaque(long texture);
 	private static native void native_get_pixels(long surface, int[] pixels, int offset, int stride, int x, int y, int width, int height);
 	private static native void native_copy_to_buffer(long surface, Buffer buffer, int memory_format, int stride);

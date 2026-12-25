@@ -1737,6 +1737,7 @@ srcs = [
 	'android/security/keystore/AndroidKeyStoreAuthenticatedAESCipherSpi.java',
 	'android/security/keystore/AndroidKeyStoreECDSASignatureSpi.java',
 	'android/security/keystore/AndroidKeyStoreECPrivateKey.java',
+	'android/security/keystore/AndroidKeyStoreKeyInfo.java',
 	'android/security/keystore/AndroidKeyStoreKeyPairGeneratorSpi.java',
 	'android/security/keystore/AndroidKeyStorePrivateKey.java',
 	'android/security/keystore/AndroidKeyStoreRSACipherSpi.java',

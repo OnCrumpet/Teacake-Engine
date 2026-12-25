@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 // FIXME: put the header in a common place
 #include "../api-impl-jni/defines.h"
@@ -118,18 +119,94 @@ static void convert(const void *src, GdkMemoryFormat src_format, size_t src_stri
 	g_object_unref(texture);
 }
 
+/* Some apps keep the address that a lock gave them, as a bitmap's pixels never move on Android: dotLottie locks once,
+ * draws from its own thread and calls unlock and lock(NULL) after each frame. So the copy stays for a moment after the
+ * last unlock, and for the bitmap's life once such a lock came. These are the bitmaps whose copy goes in that moment. */
+#define UNLOCKED_MAX 4
+#define UNLOCKED_MS 500
+static GMutex unlocked_mutex;
+static jweak unlocked[UNLOCKED_MAX]; // the oldest first
+static int unlocked_count;
+static guint unlocked_timer;
+
+static void forget_pixels(JNIEnv *env, jweak weak)
+{
+	jobject bitmap = (*env)->NewLocalRef(env, weak);
+	(*env)->DeleteWeakGlobalRef(env, weak);
+	if (!bitmap)
+		return; // Bitmap.finalize() frees them
+	(*env)->MonitorEnter(env, bitmap);
+	GBytes *bytes = _PTR(_GET_LONG_FIELD(bitmap, "bytes"));
+	if (bytes && _GET_INT_FIELD(bitmap, "pixel_locks") == 0 && !_GET_BOOL_FIELD(bitmap, "pixels_stay")) {
+		_SET_LONG_FIELD(bitmap, "bytes", 0);
+		g_bytes_unref(bytes);
+	}
+	(*env)->MonitorExit(env, bitmap);
+	(*env)->DeleteLocalRef(env, bitmap);
+}
+
+static gboolean forget_all_pixels(gpointer)
+{
+	jweak old[UNLOCKED_MAX];
+	g_mutex_lock(&unlocked_mutex);
+	int count = unlocked_count;
+	memcpy(old, unlocked, sizeof(old));
+	unlocked_count = 0;
+	unlocked_timer = 0;
+	g_mutex_unlock(&unlocked_mutex);
+	JNIEnv *env = get_jni_env();
+	for (int i = 0; i < count; i++)
+		forget_pixels(env, old[i]);
+	return G_SOURCE_REMOVE;
+}
+
+/* without the bitmap's monitor, since it takes that of another one */
+static void forget_pixels_soon(JNIEnv *env, jobject bitmap)
+{
+	jweak weak = (*env)->NewWeakGlobalRef(env, bitmap), oldest = NULL;
+	g_mutex_lock(&unlocked_mutex);
+	if (unlocked_count == UNLOCKED_MAX) {
+		oldest = unlocked[0];
+		memmove(unlocked, unlocked + 1, sizeof(unlocked) - sizeof(unlocked[0]));
+		unlocked_count--;
+	}
+	unlocked[unlocked_count++] = weak;
+	if (!unlocked_timer)
+		unlocked_timer = g_timeout_add(UNLOCKED_MS, forget_all_pixels, NULL);
+	g_mutex_unlock(&unlocked_mutex);
+	if (oldest)
+		forget_pixels(env, oldest);
+}
+
 /* AOSP hands out the bitmap's own pixel memory. ATL's pixels are a cairo surface in cairo's layout (BGRA on little
  * endian), so the caller gets a copy in the Android layout, which unlockPixels() writes back into the surface. Both
  * copies are made under the bitmap's lock. */
 int AndroidBitmap_lockPixels(JNIEnv *env, jobject bitmap, void **pixels)
 {
 	(*env)->MonitorEnter(env, bitmap);
+	/* locked already: the same pixels, as on Android, where each lock gives the address of the only ones */
+	int locks = _GET_INT_FIELD(bitmap, "pixel_locks");
+	_SET_INT_FIELD(bitmap, "pixel_locks", locks + 1);
+	GBytes *locked = _PTR(_GET_LONG_FIELD(bitmap, "bytes"));
+	if (locked && !pixels)
+		_SET_BOOL_FIELD(bitmap, "pixels_stay", JNI_TRUE);
+	if (locked && (locks > 0 || !pixels)) {
+		(*env)->MonitorExit(env, bitmap);
+		if (pixels)
+			*pixels = (void *)g_bytes_get_data(locked, NULL);
+		return ANDROID_BITMAP_RESULT_SUCCESS;
+	}
 	cairo_surface_t *surface = _PTR(J__Bitmap__getSurface(env, bitmap));
 	int32_t width = cairo_image_surface_get_width(surface), height = cairo_image_surface_get_height(surface);
 	int stride = _GET_INT_FIELD(bitmap, "stride");
 	jobject config = _GET_OBJ_FIELD(bitmap, "config", "Landroid/graphics/Bitmap$Config;");
 	int format = _GET_INT_FIELD(config, "gdk_memory_format");
-	uint8_t *data = g_malloc0((size_t)stride * height);
+	size_t size = (size_t)stride * height;
+	if (locked && g_bytes_get_size(locked) != size) { // Bitmap.reconfigure()
+		g_bytes_unref(locked);
+		locked = NULL;
+	}
+	uint8_t *data = locked ? (uint8_t *)g_bytes_get_data(locked, NULL) : g_malloc0(size);
 	cairo_surface_flush(surface);
 	if (format == -1) {
 		uint8_t *rgba = g_malloc((size_t)width * height * 4);
@@ -139,23 +216,26 @@ int AndroidBitmap_lockPixels(JNIEnv *env, jobject bitmap, void **pixels)
 	} else {
 		convert(cairo_image_surface_get_data(surface), surface_memory_format(surface), cairo_image_surface_get_stride(surface), data, raw_format(env, bitmap, format), stride, width, height);
 	}
+	if (!locked)
+		_SET_LONG_FIELD(bitmap, "bytes", _INTPTR(g_bytes_new_take(data, size)));
 	(*env)->MonitorExit(env, bitmap);
-	_SET_LONG_FIELD(bitmap, "bytes", _INTPTR(g_bytes_new_take(data, (size_t)stride * height)));
-	*pixels = data;
+	if (pixels) // some apps lock only to see whether they can
+		*pixels = data;
 	return ANDROID_BITMAP_RESULT_SUCCESS;
 }
 
 int AndroidBitmap_unlockPixels(JNIEnv *env, jobject bitmap)
 {
-	GBytes *bytes = _PTR(_GET_LONG_FIELD(bitmap, "bytes"));
-	if (!bytes) {
-		printf("AndroidBitmap_unlockPixels: no bytes! Was AndroidBitmap_lockPixels called?\n");
-		exit(1);
+	(*env)->MonitorEnter(env, bitmap);
+	int locks = _GET_INT_FIELD(bitmap, "pixel_locks");
+	if (locks <= 0) { // like Android, which has nothing to do here
+		(*env)->MonitorExit(env, bitmap);
+		return ANDROID_BITMAP_RESULT_SUCCESS;
 	}
+	GBytes *bytes = _PTR(_GET_LONG_FIELD(bitmap, "bytes"));
 	int stride = _GET_INT_FIELD(bitmap, "stride");
 	jobject config = _GET_OBJ_FIELD(bitmap, "config", "Landroid/graphics/Bitmap$Config;");
 	int format = _GET_INT_FIELD(config, "gdk_memory_format");
-	(*env)->MonitorEnter(env, bitmap);
 	cairo_surface_t *surface = _PTR(J__Bitmap__getSurfaceForWrite(env, bitmap));
 	int32_t width = cairo_image_surface_get_width(surface), height = cairo_image_surface_get_height(surface);
 	cairo_surface_flush(surface);
@@ -167,9 +247,11 @@ int AndroidBitmap_unlockPixels(JNIEnv *env, jobject bitmap)
 		convert(g_bytes_get_data(bytes, NULL), raw_format(env, bitmap, format), stride, cairo_image_surface_get_data(surface), surface_memory_format(surface), cairo_image_surface_get_stride(surface), width, height);
 	}
 	cairo_surface_mark_dirty(surface);
+	_SET_INT_FIELD(bitmap, "pixel_locks", locks - 1);
+	bool soon = locks == 1 && !_GET_BOOL_FIELD(bitmap, "pixels_stay");
 	(*env)->MonitorExit(env, bitmap);
-	g_bytes_unref(bytes);
-	_SET_LONG_FIELD(bitmap, "bytes", 0);
+	if (soon)
+		forget_pixels_soon(env, bitmap);
 	return ANDROID_BITMAP_RESULT_SUCCESS;
 }
 

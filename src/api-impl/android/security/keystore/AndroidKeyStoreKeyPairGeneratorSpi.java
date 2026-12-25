@@ -214,9 +214,10 @@ public abstract class AndroidKeyStoreKeyPairGeneratorSpi extends KeyPairGenerato
 			generator.initialize(params, random != null ? random : new SecureRandom());
 			KeyPair pair = generator.generateKeyPair();
 			X509Certificate certificate = certificate(pair);
-			AndroidKeyStorePrivateKey privateKey = "EC".equals(algorithm) ? new AndroidKeyStoreECPrivateKey((ECPrivateKey)pair.getPrivate())
-			                                                              : new AndroidKeyStoreRSAPrivateKey((RSAPrivateKey)pair.getPrivate());
+			AndroidKeyStorePrivateKey privateKey = "EC".equals(algorithm) ? new AndroidKeyStoreECPrivateKey(spec.getKeystoreAlias(), (ECPrivateKey)pair.getPrivate())
+			                                                              : new AndroidKeyStoreRSAPrivateKey(spec.getKeystoreAlias(), (RSAPrivateKey)pair.getPrivate());
 			new AndroidKeyStore().engineSetKeyEntry(spec.getKeystoreAlias(), privateKey, null, new X509Certificate[] {certificate});
+			AndroidKeyStore.writeInfo(spec.getKeystoreAlias(), AndroidKeyStoreKeyInfo.describe(spec));
 			return new KeyPair(certificate.getPublicKey(), privateKey);
 		} catch (GeneralSecurityException e) {
 			throw new ProviderException("Failed to generate key pair.", e);

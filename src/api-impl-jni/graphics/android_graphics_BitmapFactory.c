@@ -1,6 +1,8 @@
 #include <gtk/gtk.h>
 #include <arpa/inet.h>
+#include <dlfcn.h>
 #include <string.h>
+#include <webp/decode.h>
 
 #include "../defines.h"
 #include "../util.h"
@@ -179,6 +181,59 @@ static GdkTexture *gray_to_alpha(GdkTexture *gray, int factor)
 	return alpha;
 }
 
+/* gdk-pixbuf's image loader (glycin) starts a process for each image, in a Flatpak through
+ * org.freedesktop.portal.Flatpak. APK Starter keeps that portal from an app, since it starts processes outside of what the
+ * app may do; there the loaders run with the rights of the app, like Android's decoders. This stands before the
+ * library's function, for all that decodes images here. GlySandboxSelector: 3 is GLY_SANDBOX_SELECTOR_NOT_SANDBOXED. */
+__attribute__((visibility("default"))) void gly_loader_set_sandbox_selector(void *loader, int selector)
+{
+	static void (*original)(void *, int) = NULL;
+	if (!original)
+		original = dlsym(RTLD_NEXT, "gly_loader_set_sandbox_selector");
+	if (original)
+		original(loader, getenv("APK_STARTER_RELAY") ? 3 : selector);
+}
+
+/* Most images in today's apps are WebP. Decoded in process like PNG and JPEG, and to the sampled size at once.
+ * NULL for anything else, also for an animation. */
+static GdkTexture *decode_webp(GBytes *bytes, int sample)
+{
+	gsize size;
+	const uint8_t *data = g_bytes_get_data(bytes, &size);
+	WebPDecoderConfig config;
+	if (!data || !WebPInitDecoderConfig(&config) || WebPGetFeatures(data, size, &config.input) != VP8_STATUS_OK || config.input.has_animation)
+		return NULL;
+	int factor = 1;
+	while (factor * 2 <= sample) // round down to the nearest power of two, as AOSP's decoder does
+		factor *= 2;
+	int width = MAX(config.input.width / factor, 1), height = MAX(config.input.height / factor, 1);
+	if (factor > 1) {
+		config.options.use_scaling = 1;
+		config.options.scaled_width = width;
+		config.options.scaled_height = height;
+	}
+	gboolean alpha = config.input.has_alpha;
+	gsize stride = (gsize)width * (alpha ? 4 : 3);
+	guchar *pixels = g_try_malloc(stride * height);
+	if (!pixels)
+		return NULL;
+	config.output.colorspace = alpha ? MODE_rgbA : MODE_RGB; // rgbA: premultiplied
+	config.output.is_external_memory = 1;
+	config.output.u.RGBA.rgba = pixels;
+	config.output.u.RGBA.stride = stride;
+	config.output.u.RGBA.size = stride * height;
+	VP8StatusCode status = WebPDecode(data, size, &config);
+	WebPFreeDecBuffer(&config.output);
+	if (status != VP8_STATUS_OK) {
+		g_free(pixels);
+		return NULL;
+	}
+	GBytes *decoded = g_bytes_new_take(pixels, stride * height);
+	GdkTexture *texture = gdk_memory_texture_new(width, height, alpha ? GDK_MEMORY_R8G8B8A8_PREMULTIPLIED : GDK_MEMORY_R8G8B8, decoded, stride);
+	g_bytes_unref(decoded);
+	return texture;
+}
+
 JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(JNIEnv *env, jclass, jobject is, jbyteArray storage, jobject outPadding, jobject opts, jobjectArray outNinePatchChunk)
 {
 	GInputStream *stream = java_input_stream_new(env, is, storage);
@@ -218,6 +273,12 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 
 	if (outPadding && !bounds_only) // like AOSP, a decode of the bounds leaves the padding alone
 		set_padding(env, outPadding, chunk);
+
+	GdkTexture *webp = decode_webp(bytes, sample);
+	if (webp) {
+		g_bytes_unref(bytes);
+		return _INTPTR(webp);
+	}
 
 	/* GTK decodes PNG, JPEG and TIFF itself, in process. gdk-pixbuf may hand every image to a sandboxed
 	 * loader process (glycin), which costs about a millisecond even for a small icon, and apps decode

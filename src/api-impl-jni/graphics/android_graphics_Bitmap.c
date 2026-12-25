@@ -202,6 +202,12 @@ JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1erase_1color(JNIEnv 
 	cairo_surface_mark_dirty(surface);
 }
 
+/* the copy of AndroidBitmap_lockPixels() */
+JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1free_1pixels(JNIEnv *env, jclass class, jlong bytes)
+{
+	g_bytes_unref(_PTR(bytes));
+}
+
 JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1recycle(JNIEnv *env, jclass class, jlong texture_ptr, jlong surface_ptr)
 {
 	if (texture_ptr)

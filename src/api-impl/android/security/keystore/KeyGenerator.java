@@ -85,10 +85,11 @@ public abstract class KeyGenerator extends KeyGeneratorSpi {
 		SecretKey key = keyGenerator.generateKey();
 		try {
 			new AndroidKeyStore().engineSetKeyEntry(((KeyGenParameterSpec)params).getKeystoreAlias(), key, null, null);
+			AndroidKeyStore.writeInfo(((KeyGenParameterSpec)params).getKeystoreAlias(), AndroidKeyStoreKeyInfo.describe((KeyGenParameterSpec)params));
 		} catch (KeyStoreException e) {
 			throw new ProviderException("Keystore key generation failed", e);
 		}
-		return new AndroidKeyStoreSecretKey(key.getEncoded(), key.getAlgorithm());
+		return new AndroidKeyStoreSecretKey(((KeyGenParameterSpec)params).getKeystoreAlias(), key.getEncoded(), key.getAlgorithm());
 	}
 
 	@Override

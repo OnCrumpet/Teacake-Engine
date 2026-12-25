@@ -7,8 +7,8 @@ import java.security.spec.ECParameterSpec;
 /** EC private key held by AndroidKeyStore, like android.security.keystore2.AndroidKeyStoreECPrivateKey */
 public class AndroidKeyStoreECPrivateKey extends AndroidKeyStorePrivateKey implements ECKey {
 
-	AndroidKeyStoreECPrivateKey(ECPrivateKey key) {
-		super(key);
+	AndroidKeyStoreECPrivateKey(String alias, ECPrivateKey key) {
+		super(alias, key);
 	}
 
 	@Override

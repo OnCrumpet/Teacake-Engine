@@ -7,8 +7,8 @@ import java.security.interfaces.RSAPrivateKey;
 /** RSA private key held by AndroidKeyStore, like android.security.keystore2.AndroidKeyStoreRSAPrivateKey */
 public class AndroidKeyStoreRSAPrivateKey extends AndroidKeyStorePrivateKey implements RSAKey {
 
-	AndroidKeyStoreRSAPrivateKey(RSAPrivateKey key) {
-		super(key);
+	AndroidKeyStoreRSAPrivateKey(String alias, RSAPrivateKey key) {
+		super(alias, key);
 	}
 
 	@Override

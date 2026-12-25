@@ -27,6 +27,7 @@ import java.security.cert.Certificate;
 import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
@@ -56,6 +57,29 @@ public class AndroidKeyStore extends KeyStoreSpi {
 	private static File certificateFile(String alias) {
 		File key = keyFile(alias);
 		return new File(key.getParentFile(), key.getName() + ".crt");
+	}
+
+	/* what KeyInfo tells about the key (AndroidKeyStoreKeyInfo) */
+	private static File infoFile(String alias) {
+		File key = keyFile(alias);
+		return new File(key.getParentFile(), key.getName() + ".inf");
+	}
+
+	static byte[] readInfo(String alias) {
+		File file = infoFile(alias);
+		try {
+			return file.exists() ? Files.readAllBytes(file.toPath()) : null;
+		} catch (IOException e) {
+			return null;
+		}
+	}
+
+	static void writeInfo(String alias, byte[] info) throws KeyStoreException {
+		try {
+			writeFile(infoFile(alias), info);
+		} catch (IOException e) {
+			throw new KeyStoreException("cannot store key " + alias, e);
+		}
 	}
 
 	private static byte[] readKey(String alias) {
@@ -108,15 +132,15 @@ public class AndroidKeyStore extends KeyStoreSpi {
 			try {
 				PrivateKey key = KeyFactory.getInstance(algorithm).generatePrivate(new PKCS8EncodedKeySpec(keyBytes));
 				if (key instanceof RSAPrivateKey)
-					return new AndroidKeyStoreRSAPrivateKey((RSAPrivateKey)key);
+					return new AndroidKeyStoreRSAPrivateKey(alias, (RSAPrivateKey)key);
 				if (key instanceof ECPrivateKey)
-					return new AndroidKeyStoreECPrivateKey((ECPrivateKey)key);
-				return new AndroidKeyStorePrivateKey(key);
+					return new AndroidKeyStoreECPrivateKey(alias, (ECPrivateKey)key);
+				return new AndroidKeyStorePrivateKey(alias, key);
 			} catch (InvalidKeySpecException e) {
 				throw (UnrecoverableKeyException)new UnrecoverableKeyException("cannot load key " + alias).initCause(e);
 			}
 		}
-		return new AndroidKeyStoreSecretKey(keyBytes, algorithm);
+		return new AndroidKeyStoreSecretKey(alias, keyBytes, algorithm);
 	}
 
 	@Override
@@ -141,8 +165,8 @@ public class AndroidKeyStore extends KeyStoreSpi {
 
 	@Override
 	public Date engineGetCreationDate(String alias) {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineGetCreationDate'");
+		File file = keyFile(alias);
+		return file.exists() ? new Date(file.lastModified()) : null;
 	}
 
 	@Override
@@ -172,6 +196,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 				writeFile(certificateFile(alias), certificate);
 			else
 				Files.deleteIfExists(certificateFile(alias).toPath());
+			Files.deleteIfExists(infoFile(alias).toPath()); // of the key it replaces
 		} catch (IOException e) {
 			throw new KeyStoreException("cannot store key " + alias, e);
 		}
@@ -195,6 +220,8 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		} else {
 			throw new KeyStoreException("Entry must be a PrivateKeyEntry, SecretKeyEntry or TrustedCertificateEntry; was " + entry);
 		}
+		if (param != null)
+			writeInfo(alias, AndroidKeyStoreKeyInfo.describe((KeyProtection)param));
 	}
 
 	@Override
@@ -215,6 +242,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		try {
 			Files.deleteIfExists(keyFile(alias).toPath());
 			Files.deleteIfExists(certificateFile(alias).toPath());
+			Files.deleteIfExists(infoFile(alias).toPath());
 		} catch (IOException e) {
 			throw new KeyStoreException("Failed to delete entry: " + alias, e);
 		}
@@ -226,7 +254,16 @@ public class AndroidKeyStore extends KeyStoreSpi {
 	@Override
 	public Enumeration<String> engineAliases() {
 		Slog.i(TAG, "engineAliases() called");
-		return Collections.emptyEnumeration();
+		// keys of earlier versions that still are in the desktop's keyring show up once the app has asked for them
+		ArrayList<String> aliases = new ArrayList<>();
+		String[] names = keyFile("").getParentFile().list();
+		if (names != null) {
+			for (String name : names) {
+				if (name.indexOf('.') < 0) // a certificate or a description otherwise
+					aliases.add(new String(Base64.getUrlDecoder().decode(name), StandardCharsets.UTF_8));
+			}
+		}
+		return Collections.enumeration(aliases);
 	}
 
 	@Override
@@ -237,8 +274,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 
 	@Override
 	public int engineSize() {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineSize'");
+		return Collections.list(engineAliases()).size();
 	}
 
 	@Override
@@ -253,8 +289,13 @@ public class AndroidKeyStore extends KeyStoreSpi {
 
 	@Override
 	public String engineGetCertificateAlias(Certificate cert) {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineGetCertificateAlias'");
+		if (cert == null)
+			return null;
+		for (String alias : Collections.list(engineAliases())) {
+			if (cert.equals(engineGetCertificate(alias)))
+				return alias;
+		}
+		return null;
 	}
 
 	@Override

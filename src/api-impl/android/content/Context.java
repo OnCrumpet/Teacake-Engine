@@ -260,6 +260,10 @@ public abstract class Context {
 			provider.put("KeyGenerator." + hmac, "android.security.keystore.KeyGenerator$" + hmac);
 		provider.put("KeyPairGenerator.RSA", "android.security.keystore.AndroidKeyStoreKeyPairGeneratorSpi$RSA");
 		provider.put("KeyPairGenerator.EC", "android.security.keystore.AndroidKeyStoreKeyPairGeneratorSpi$EC");
+		for (String name : new String[] {"AES", "HmacSHA1", "HmacSHA224", "HmacSHA256", "HmacSHA384", "HmacSHA512"})
+			provider.put("SecretKeyFactory." + name, "android.security.keystore.AndroidKeyStoreKeyInfo$SecretKeyFactory");
+		provider.put("KeyFactory.RSA", "android.security.keystore.AndroidKeyStoreKeyInfo$KeyFactory");
+		provider.put("KeyFactory.EC", "android.security.keystore.AndroidKeyStoreKeyInfo$KeyFactory");
 		Security.addProvider(provider);
 		// like AndroidKeyStoreProvider.install(): ciphers for AndroidKeyStore keys come from their own provider,
 		// which takes only those keys (SupportedKeyClasses). AOSP puts it after Bouncy Castle, which cannot use

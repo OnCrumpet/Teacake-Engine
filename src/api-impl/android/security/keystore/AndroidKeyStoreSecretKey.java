@@ -10,7 +10,10 @@ import javax.crypto.spec.SecretKeySpec;
  */
 public class AndroidKeyStoreSecretKey extends SecretKeySpec {
 
-	public AndroidKeyStoreSecretKey(byte[] key, String algorithm) {
+	final String alias;
+
+	public AndroidKeyStoreSecretKey(String alias, byte[] key, String algorithm) {
 		super(key, algorithm);
+		this.alias = alias;
 	}
 }
