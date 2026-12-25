@@ -2159,11 +2159,12 @@ endef
 #TODO: use a smaller -Xmx value for most libraries;
 #      only core.jar and framework.jar need a heap this big.
 # Avoid the memory arguments on Windows, dx fails to load for some reason with them.
+# dx fails about once in many builds with "excess write of 8" and works on the same input the next time.
 define transform-classes.jar-to-dex
 @echo "target Dex: $(PRIVATE_MODULE)"
 @mkdir -p $(dir $@)
 $(hide) rm -f $(dir $@)classes*.dex
-$(hide) $(DX) \
+$(hide) for try in 1 2 3; do $(DX) \
     $(if $(findstring windows,$(HOST_OS)),,-JXms16M -JXmx1024M) \
     --dex --output=$(dir $@) \
     --min-sdk-version=27 \
@@ -2174,7 +2175,8 @@ $(hide) $(DX) \
 	    --dump-to=$(@:.dex=.lst) \
 	    --dump-width=1000) \
     $(PRIVATE_DX_FLAGS) \
-    $<
+    $< && break; \
+    [ $$try -lt 3 ] || exit 1; done
 endef
 
 # Create a mostly-empty .jar file that we'll add to later.
