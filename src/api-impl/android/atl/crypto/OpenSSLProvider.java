@@ -8,7 +8,7 @@ import java.security.Provider;
  * names, aliases and key constraints. Without it these come from Bouncy Castle, which computes them in Java; that is
  * much slower whenever Java runs slowly (interpreter, method trace, debugger), and an app that hashes or decrypts on
  * one thread then takes much longer for it than on Android. Signatures, key agreement, key pairs and the rest of
- * what Conscrypt has stay with Bouncy Castle.
+ * what Conscrypt has stay with Bouncy Castle, also when an app removes that (see getService()).
  */
 public final class OpenSSLProvider extends Provider {
 	private static final String PREFIX = OpenSSLProvider.class.getPackage().getName() + ".";
@@ -98,6 +98,34 @@ public final class OpenSSLProvider extends Provider {
 		putMac("HmacSHA256", "1.2.840.113549.2.9", "2.16.840.1.101.3.4.2.1", "HMAC-SHA256", "HMAC/SHA256", "PBEWITHHMACSHA256");
 		putMac("HmacSHA384", "1.2.840.113549.2.10", "HMAC-SHA384", "HMAC/SHA384", "PBEWITHHMACSHA384");
 		putMac("HmacSHA512", "1.2.840.113549.2.11", "HMAC-SHA512", "HMAC/SHA512", "PBEWITHHMACSHA512");
+	}
+
+	/* what Conscrypt has and this provider leaves to the system's Bouncy Castle */
+	private static final java.util.List<String> LEFT_TO_BC = java.util.Arrays.asList(
+	    "AlgorithmParameters", "CertificateFactory", "Cipher", "KeyAgreement", "KeyFactory", "KeyPairGenerator", "Signature");
+
+	private static final String BC_CLASS = "com.android.org.bouncycastle.jce.provider.BouncyCastleProvider";
+	private Provider bouncyCastle;
+
+	/* Apps remove the system's provider "BC" to put their own copy of Bouncy Castle in its place (F-Droid Nearby). On
+	 * Android they still get RSA and EC keys from Conscrypt then. */
+	@Override
+	public Provider.Service getService(String type, String algorithm) {
+		Provider.Service service = super.getService(type, algorithm);
+		if (service != null || !LEFT_TO_BC.contains(type))
+			return service;
+		Provider bc = java.security.Security.getProvider("BC");
+		if (bc != null && bc.getClass().getName().equals(BC_CLASS))
+			return null; // it is asked next
+		synchronized (this) {
+			try {
+				if (bouncyCastle == null)
+					bouncyCastle = (Provider)Class.forName(BC_CLASS).newInstance();
+			} catch (ReflectiveOperationException e) {
+				return null;
+			}
+		}
+		return bouncyCastle.getService(type, algorithm);
 	}
 
 	private void putAliases(String type, String algorithm, String... aliases) {

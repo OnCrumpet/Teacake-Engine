@@ -1830,7 +1830,9 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			return;
 		}
 		gtk(() -> native_setFontPadding(widget, include_padding));
-		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+		/* a height that is given does not make the text narrower: GTK would look for the width that fills it */
+		boolean heightGiven = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.EXACTLY;
+		super.onMeasure(widthMeasureSpec, heightGiven ? MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) : heightMeasureSpec);
 		/* AOSP TextView.onMeasure(): unless the width is exact, it is limited by maxWidth/maxEms and minWidth/minEms
 		 * (setWidth(), android:width ...); the height then follows from the text in that width */
 		int widthMode = MeasureSpec.getMode(widthMeasureSpec);
@@ -1859,7 +1861,9 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		if (widthMode == MeasureSpec.AT_MOST) {
 			width = Math.min(MeasureSpec.getSize(widthMeasureSpec), width);
 		}
-		if (width != getMeasuredWidth())
+		if (heightGiven)
+			setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec));
+		else if (width != getMeasuredWidth())
 			super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec);
 		applyHeightLimits(heightMeasureSpec);
 	}

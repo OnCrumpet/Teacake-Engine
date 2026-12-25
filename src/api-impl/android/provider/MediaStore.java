@@ -684,8 +684,7 @@ public class MediaStore {
 	}
 
 	/* AOSP MediaStore.createRequest(): the ClipData of the Uris and the ContentValues go to the media provider's
-	 * call(); ATL has no media provider process, so ContentResolver.call() answers like on a device without it
-	 * (IllegalArgumentException "Unknown authority") unless a provider is registered for "media" */
+	 * call() (ATLMediaContentProvider) */
 	private static PendingIntent createRequest(ContentResolver resolver, String method, Collection<Uri> uris, ContentValues values) {
 		Objects.requireNonNull(resolver);
 		Objects.requireNonNull(uris);

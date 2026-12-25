@@ -1185,7 +1185,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 			putAudioTypeValues(values, "/" + relativePath + file.getName());
 			computeAudioKeyValues(values);
 		}
-		long id = getDatabase().insertOrThrow("files", null, values);
+		/* the index may have found the new file already */
+		long id = getDatabase().insertWithOnConflict("files", null, values, SQLiteDatabase.CONFLICT_REPLACE);
 		String volumeName = uri.getPathSegments().get(0);
 		switch (match) {
 			case FILES:
@@ -1290,8 +1291,69 @@ public class ATLMediaContentProvider extends ContentProvider {
 			case android.provider.MediaStore.SCAN_FILE_CALL:
 				result.putParcelable(android.content.Intent.EXTRA_STREAM, scanFile(new File(arg)));
 				return result;
+			case android.provider.MediaStore.CREATE_WRITE_REQUEST_CALL:
+			case android.provider.MediaStore.CREATE_DELETE_REQUEST_CALL:
+			case android.provider.MediaStore.CREATE_TRASH_REQUEST_CALL:
+			case android.provider.MediaStore.CREATE_FAVORITE_REQUEST_CALL:
+				result.putParcelable(android.provider.MediaStore.EXTRA_RESULT, createRequest(method, extras));
+				return result;
 			default:
 				return super.call(method, arg, extras);
 		}
+	}
+
+	/* AOSP MediaProvider.createRequest() and PermissionActivity: the user is asked before the app's change. An app can
+	 * change what it made itself; the user's other files are read-only for apps here, and the question says so */
+	private android.app.PendingIntent createRequest(String method, android.os.Bundle extras) {
+		final android.content.ClipData items = extras.getParcelable(android.provider.MediaStore.EXTRA_CLIP_DATA);
+		final ContentValues values = extras.getParcelable(android.provider.MediaStore.EXTRA_CONTENT_VALUES);
+		return android.app.PendingIntent.forPrompt((activity, result) -> {
+			List<Long> ids = new ArrayList<>();
+			StringBuilder names = new StringBuilder(), others = new StringBuilder();
+			List<File> files = new ArrayList<>();
+			for (int i = 0; i < items.getItemCount(); i++) {
+				try (Cursor c = queryItem(items.getItemAt(i).getUri(), new String[] {"_id", "_data", "owner_package_name", "_display_name"})) {
+					if (c == null) // gone already
+						continue;
+					ids.add(c.getLong(0));
+					files.add(new File(c.getString(1)));
+					(packageName().equals(c.getString(2)) ? names : others).append(c.getString(3)).append('\n');
+				}
+			}
+			android.app.AlertDialog.Builder dialog = new android.app.AlertDialog.Builder(activity)
+			                                             .setTitle(getContext().getApplicationInfo().loadLabel(getContext().getPackageManager()))
+			                                             .setOnCancelListener(d -> result.onResult(android.app.Activity.RESULT_CANCELED, null));
+			/* a mark in the index alone, the files stay as they are */
+			boolean favorite = method.equals(android.provider.MediaStore.CREATE_FAVORITE_REQUEST_CALL);
+			if (others.length() > 0 && !favorite) {
+				dialog.setMessage("This app can read these files of yours, but not change or delete them:\n\n" + others)
+				    .setPositiveButton(android.R.string.ok, (d, which) -> d.cancel())
+				    .show();
+				return;
+			}
+			if (favorite || method.equals(android.provider.MediaStore.CREATE_WRITE_REQUEST_CALL)) {
+				if (favorite)
+					for (long id : ids)
+						getDatabase().update("files", values, "_id=" + id, null);
+				result.onResult(android.app.Activity.RESULT_OK, null);
+				return;
+			}
+			boolean trash = method.equals(android.provider.MediaStore.CREATE_TRASH_REQUEST_CALL);
+			boolean restore = trash && values.getAsInteger("is_trashed") == 0;
+			dialog.setMessage((restore ? "Restore?" : trash ? "Move to the trash?" : "Delete?") + "\n\n" + names)
+			    .setNegativeButton(android.R.string.cancel, (d, which) -> d.cancel())
+			    .setPositiveButton(android.R.string.ok, (d, which) -> {
+				    for (int i = 0; i < ids.size(); i++) {
+					    if (trash) {
+						    getDatabase().update("files", values, "_id=" + ids.get(i), null);
+					    } else {
+						    files.get(i).delete();
+						    getDatabase().delete("files", "_id=" + ids.get(i), null);
+					    }
+				    }
+				    result.onResult(android.app.Activity.RESULT_OK, null);
+			    })
+			    .show();
+		});
 	}
 }
