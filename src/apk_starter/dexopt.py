@@ -250,14 +250,16 @@ def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, 
     if idle:                                        # next to a running app: half of the processor, less memory
         jobs = max(1, jobs // 2)
     try:
-        with_profile = []
+        more = []
+        if idle:                                    # as installd does: big apps' tables in a file the kernel can write out
+            more.append(f"--swap-file={tmp / 'swap'}")
         if profile is not None:
             (tmp / "profile").write_bytes(profile)
-            with_profile = [f"--profile-file={tmp / 'profile'}"]
+            more.append(f"--profile-file={tmp / 'profile'}")
         proc = _run(["dex2oat", f"--dex-file={location}", f"--oat-file={tmp / out.name}",
                      f"--instruction-set={isa}", f"--instruction-set-features={features}", "--host",
                      f"--boot-image={boot_image(paths)}", f"--class-loader-context={context}",
-                     f"--compiler-filter={flt}", f"-j{jobs}", *with_profile],
+                     f"--compiler-filter={flt}", f"-j{jobs}", *more],
                     env, idle, (lambda: urgent_active(paths, own=location)) if pausable else None)
         if proc.returncode != 0 or not (tmp / out.name).is_file():
             raise DexoptError(_failure(proc))

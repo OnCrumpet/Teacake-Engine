@@ -209,6 +209,7 @@ def test_background_compile_runs_idle(art, tmp_path):
     loc = str(make_apk(tmp_path / "demo.apk", manifest=axml_manifest()))
     dexopt.compile_app(art.paths, art.env, loc, "speed", idle=True)
     assert art.calls()[-1]["sched_idle"]
+    assert arg(art.calls()[-1], "--swap-file=")                     # big apps: memory the kernel can write out
 
 
 def test_native_libraries_are_extracted_where_atl_looks(art, tmp_path):
