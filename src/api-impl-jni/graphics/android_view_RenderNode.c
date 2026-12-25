@@ -148,7 +148,7 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeTransform(JNIEnv *env
 	/* hwui: translate, preRotate and preScale around the pivot; GSK applies the last operation first */
 	transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(translate_x + pivot_x, translate_y + pivot_y));
 	transform = gsk_transform_rotate(transform, atl_angle(rotate));
-	transform = gsk_transform_scale(transform, scale_x, scale_y);
+	transform = gsk_transform_scale(transform, atl_scale(scale_x), atl_scale(scale_y));
 	transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(-pivot_x, -pivot_y));
 	if (transform) {
 		transformed_node = gsk_transform_node_new(node, transform);

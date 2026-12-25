@@ -387,6 +387,13 @@ public class GskCanvas extends DisplayListCanvas {
 		}
 		/* under the bitmap's lock: another thread may change its pixels meanwhile (see Bitmap) */
 		synchronized (bitmap) {
+			if (WANTS_BITMAP_SCALE && !(this instanceof CairoCanvas) && bitmap.getWidth() * bitmap.getHeight() >= 128 * 128) {
+				Matrix matrix = new Matrix();
+				getMatrix(matrix);
+				float[] m = new float[9];
+				matrix.getValues(m);
+				native_set_bitmap_scale((float)Math.max(Math.hypot(m[0], m[3]), Math.hypot(m[1], m[4])));
+			}
 			if (src == null)
 				native_drawBitmap(snapshot, imageOf(bitmap), dst.left, dst.top, dst.width(), dst.height(), paint != null ? paint.paint : default_paint.paint);
 			else
@@ -742,6 +749,10 @@ public class GskCanvas extends DisplayListCanvas {
 		return true;
 	}
 
+	/* without a graphics card the size in which a bitmap appears is needed to draw it quickly */
+	private static final boolean WANTS_BITMAP_SCALE = native_wants_bitmap_scale();
+	private static native boolean native_wants_bitmap_scale();
+	private static native void native_set_bitmap_scale(float scale);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
 	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
 	protected native void native_strokeRect(long snapshot, float left, float top, float right, float bottom, long paint);

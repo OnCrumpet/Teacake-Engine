@@ -22,6 +22,16 @@ static void pop_paint_alpha(GdkSnapshot *snapshot, struct AndroidPaint *paint)
 		gtk_snapshot_pop(snapshot);
 }
 
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1wants_1bitmap_1scale(JNIEnv *env, jclass this_class)
+{
+	return atl_snapshot_wants_texture_scale();
+}
+
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1set_1bitmap_1scale(JNIEnv *env, jclass this_class, jfloat scale)
+{
+	atl_snapshot_texture_scale(scale);
+}
+
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIJ(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong texture_ptr, jint x, jint y, jint width, jint height, jlong paint_ptr)
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
@@ -31,7 +41,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIJ(JN
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
 	}
 	push_paint_alpha(snapshot, paint);
-	gtk_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(x, y, width, height));
+	atl_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(x, y, width, height));
 	pop_paint_alpha(snapshot, paint);
 	if (paint->use_color_filter)
 		gtk_snapshot_pop(snapshot);
@@ -51,7 +61,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIIIII
 	float scaled_width = gdk_texture_get_width(texture) * xscale;
 	float scaled_height = gdk_texture_get_height(texture) * yscale;
 	push_paint_alpha(snapshot, paint);
-	gtk_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(x - src_x * xscale, y - src_y * yscale, scaled_width, scaled_height));
+	atl_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(x - src_x * xscale, y - src_y * yscale, scaled_width, scaled_height));
 	pop_paint_alpha(snapshot, paint);
 	gtk_snapshot_pop(snapshot);
 	if (paint->use_color_filter)
@@ -204,7 +214,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1fillBitmapShader(JNIEn
 			gtk_snapshot_push_repeat(snapshot, &GRAPHENE_RECT_INIT(xs[i].start, ys[j].start, xs[i].end - xs[i].start, ys[j].end - ys[j].start),
 			                         &GRAPHENE_RECT_INIT(xs[i].child_start, ys[j].child_start, xs[i].child_len, ys[j].child_len));
 			if (tiled) {
-				gtk_snapshot_append_texture(snapshot, tiled->texture, &GRAPHENE_RECT_INIT(tiled->x0, tiled->y0, tiled->w, tiled->h));
+				atl_snapshot_append_texture(snapshot, tiled->texture, &GRAPHENE_RECT_INIT(tiled->x0, tiled->y0, tiled->w, tiled->h));
 				gtk_snapshot_pop(snapshot);
 				continue;
 			}
@@ -214,7 +224,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1fillBitmapShader(JNIEn
 					gtk_snapshot_save(snapshot);
 					gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(mx ? 2 * width : 0, my ? 2 * height : 0));
 					gtk_snapshot_scale(snapshot, mx ? -1 : 1, my ? -1 : 1);
-					gtk_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(0, 0, width, height));
+					atl_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(0, 0, width, height));
 					gtk_snapshot_restore(snapshot);
 				}
 			}
@@ -657,7 +667,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1scale(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat x, jfloat y)
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
-	gtk_snapshot_scale(snapshot, x, y);
+	gtk_snapshot_scale(snapshot, atl_scale(x), atl_scale(y));
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1concat(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong matrix_ptr)

@@ -66,6 +66,15 @@ void atl_safe_gtk_widget_queue_resize(GtkWidget *widget);
 void atl_unref_on_main_thread(gpointer object);
 void atl_paintable_invalidate(GdkPaintable *paintable, gboolean size);
 PangoContext *atl_pango_context(void);
+void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds);
+void atl_snapshot_texture_scale(float scale);
+gboolean atl_snapshot_wants_texture_scale(void);
+GdkTexture *atl_texture_for_renderer(GdkTexture *texture);
+/* the factor of a scaling: with NaN or infinity cairo stops drawing the whole window */
+static inline float atl_scale(float factor)
+{
+	return isfinite(factor) ? factor : 0;
+}
 
 /* What render and worker threads need of GTK's display (doc/threading.md): taken on the main thread once the window
  * exists (atl_display_info_init()), unchanged afterwards, so any thread may read it without a GTK call. */
@@ -77,6 +86,7 @@ struct atl_display_info {
 	struct wl_display *wl_display;
 	struct wl_compositor *wl_compositor;
 	void *x11_display;
+	int scale_factor; /* of the window */
 	double pango_resolution; /* of the window's PangoContext, for the PangoContexts of other threads */
 	cairo_font_options_t *pango_font_options;
 };

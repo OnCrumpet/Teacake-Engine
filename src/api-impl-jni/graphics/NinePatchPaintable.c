@@ -2,6 +2,8 @@
 #include <graphene.h>
 #include <gtk/gtk.h>
 
+#include "../defines.h"
+#include "../util.h"
 #include "NinePatchPaintable.h"
 
 enum {
@@ -61,7 +63,7 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 					                                                    rect.origin.y - ydiv_start * actual_stretch_factor_height,
 					                                                    gdk_texture_get_width(ninepatch->texture) * actual_stretch_factor_width,
 					                                                    gdk_texture_get_height(ninepatch->texture) * actual_stretch_factor_height);
-					gtk_snapshot_append_texture(snapshot, ninepatch->texture, &texture_bounds);
+					atl_snapshot_append_texture(snapshot, ninepatch->texture, &texture_bounds);
 					gtk_snapshot_pop(snapshot);
 				} else if (*color != TRANSPARENT_COLOR) {
 					rgba.alpha = (*color >> 24 & 0xFF) / 255.f;

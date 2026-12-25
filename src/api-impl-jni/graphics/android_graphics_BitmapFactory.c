@@ -289,7 +289,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 	GdkTexture *webp = decode_webp(bytes, sample);
 	if (webp) {
 		g_bytes_unref(bytes);
-		return _INTPTR(webp);
+		return _INTPTR(atl_texture_for_renderer(webp));
 	}
 
 	/* GTK decodes PNG, JPEG and TIFF itself, in process. gdk-pixbuf may hand every image to a sandboxed
@@ -308,7 +308,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 		}
 		if (texture && sample <= 1) {
 			g_bytes_unref(bytes);
-			return _INTPTR(texture);
+			return _INTPTR(atl_texture_for_renderer(texture));
 		}
 		g_clear_object(&texture);
 	}
@@ -342,7 +342,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 
 	GdkTexture *texture = gdk_texture_new_for_pixbuf(pixbuf);
 	g_object_unref(pixbuf);
-	return _INTPTR(texture);
+	return _INTPTR(atl_texture_for_renderer(texture));
 }
 
 JNIEXPORT jboolean JNICALL Java_android_graphics_BitmapFactory_nativeIsAlpha8(JNIEnv *env, jclass, jlong texture_ptr)
