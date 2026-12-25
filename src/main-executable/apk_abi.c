@@ -142,3 +142,30 @@ int apk_find_supported_abi(const char *apk_paths, const char *const *abis, int n
 	free(paths);
 	return best;
 }
+
+/* Whether the app's native code for abi lacks most of the libraries that it has for other: APKs hold such a rest when
+ * one of the app's dependencies ships more ABIs than the app itself was built for (Flutter apps with package:jni). */
+int apk_abi_is_rest(const char *apk_paths, const char *abi, const char *other)
+{
+	int missing = 0, total = 0;
+	char *paths = strdup(apk_paths), *save = NULL;
+	for (char *path = strtok_r(paths, ":", &save); path; path = strtok_r(NULL, ":", &save)) {
+		uint64_t cd_size, pos = 0;
+		uint8_t *cd = read_central_directory(path, &cd_size);
+		char prefix[64], file[512];
+		size_t prefix_len = snprintf(prefix, sizeof(prefix), "lib/%s/", other);
+		const char *name;
+		uint16_t name_len;
+		while (cd && (name = next_entry(cd, cd_size, &pos, &name_len))) {
+			if (name_len < prefix_len + 3 || memcmp(name, prefix, prefix_len) || memcmp(name + name_len - 3, ".so", 3))
+				continue;
+			if (snprintf(file, sizeof(file), "lib/%s/%.*s", abi, (int)(name_len - prefix_len), name + prefix_len) >= (int)sizeof(file))
+				continue;
+			total++;
+			missing += !apk_has_file(apk_paths, file);
+		}
+		free(cd);
+	}
+	free(paths);
+	return missing * 2 > total;
+}

@@ -122,8 +122,8 @@ static const char *abi_to_instruction_set(const char *abi)
 }
 
 /* the ABI of the app's native code, as PackageManager picks it from the device's ABI list (host ABI first, then the
- * bridged one): x86_64 code is used whenever the app has any, the bridge only for an app without; NULL: no native
- * code of a listed ABI */
+ * bridged one): x86_64 code is used whenever the app has any, the bridge only for an app without, or with no more
+ * than a rest that cannot work alone; NULL: no native code of a listed ABI */
 static const char *app_abi;
 /* where the app's native libraries are, in its data dir */
 static char *app_lib_target;
@@ -132,6 +132,8 @@ static void choose_app_abi(const char *apk_classpath)
 {
 	const char *abis[] = {NATIVE_ARCH, ATL_NATIVE_BRIDGE_ABI};
 	int index = apk_find_supported_abi(apk_classpath, abis, native_bridge() ? 2 : 1);
+	if (index == 0 && native_bridge() && apk_abi_is_rest(apk_classpath, abis[0], abis[1]))
+		index = 1;
 	app_abi = index >= 0 ? abis[index] : NULL;
 }
 

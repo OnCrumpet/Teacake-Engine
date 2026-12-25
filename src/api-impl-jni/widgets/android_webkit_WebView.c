@@ -391,6 +391,50 @@ static GBytes *intercept_absolute_style(GBytes *body, const char *url)
 	return changed == body ? intercept_absolute_urls(body, url, regex, "@import") : g_steal_pointer(&changed);
 }
 
+/* A Content-Security-Policy that also lets the page load the app's answers: WebKit checks what a page preloads or a
+ * style sheet names once more at the atl-intercept: URL, which "script-src 'self'" does not cover. That scheme only
+ * ever serves what the app itself answers. */
+static char *intercept_policy(const char *policy)
+{
+	g_auto(GStrv) directives = g_strsplit(policy, ";", -1);
+	for (char **directive = directives; *directive; directive++) {
+		const char *name = *directive + strspn(*directive, " \t\r\n");
+		size_t length = strcspn(name, " \t\r\n");
+		if (!g_strstr_len(name, length, "-src") || strstr(name + length, "'none'"))
+			continue;
+		char *extended = g_strdup_printf("%s " INTERCEPT_SCHEME ":", *directive);
+		g_free(*directive);
+		*directive = extended;
+	}
+	return g_strjoinv(";", directives);
+}
+
+static gboolean intercept_policy_meta(const GMatchInfo *match, GString *result, gpointer user_data)
+{
+	g_autofree char *before = g_match_info_fetch_named(match, "before");
+	g_autofree char *policy = g_match_info_fetch_named(match, "policy");
+	g_autofree char *quote = g_match_info_fetch_named(match, "quote");
+	g_autofree char *extended = intercept_policy(policy);
+	g_string_append_printf(result, "%s%s%s", before, extended, quote);
+	return FALSE;
+}
+
+// the same for the policies in an HTML document's <meta> elements
+static GBytes *intercept_document(GBytes *body)
+{
+	static GRegex *regex = NULL;
+	gsize size;
+	const char *data = g_bytes_get_data(body, &size);
+	if (g_once_init_enter_pointer(&regex)) {
+		g_once_init_leave_pointer(&regex, g_regex_new("(?<before><meta\\b(?=[^>]*\\bcontent-security-policy\\b)[^>]*?\\bcontent\\s*=\\s*(?<quote>[\"']))(?<policy>.*?)\\g{quote}",
+		                                                G_REGEX_RAW | G_REGEX_CASELESS | G_REGEX_DOTALL | G_REGEX_OPTIMIZE, 0, NULL));
+	}
+	if (!size || size > G_MAXINT || !g_regex_match_full(regex, data, size, 0, 0, NULL, NULL))
+		return g_bytes_ref(body);
+	char *document = g_regex_replace_eval(regex, data, size, 0, 0, intercept_policy_meta, NULL, NULL);
+	return document ? g_bytes_new_take(document, strlen(document)) : g_bytes_ref(body);
+}
+
 static bool is_javascript(const char *type, const char *url)
 {
 	g_autofree char *path = NULL;
@@ -424,6 +468,10 @@ static void intercept_respond(WebKitURISchemeRequest *request, GBytes *bytes)
 		GBytes *style = intercept_absolute_style(body, url);
 		g_bytes_unref(body);
 		body = style;
+	} else if (g_strv_length(line) >= 3 && strstr(line[2], "text/html")) {
+		GBytes *document = intercept_document(body);
+		g_bytes_unref(body);
+		body = document;
 	}
 	g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_bytes(body);
 	g_autoptr(WebKitURISchemeResponse) response = webkit_uri_scheme_response_new(stream, g_bytes_get_size(body));
@@ -438,7 +486,8 @@ static void intercept_respond(WebKitURISchemeRequest *request, GBytes *bytes)
 				*colon = '\0';
 				if (!g_ascii_strcasecmp(*header, "Content-Length")) // the stream has the length, and scripts are changed
 					continue;
-				soup_message_headers_append(headers, *header, g_strstrip(colon + 1));
+				g_autofree char *policy = g_ascii_strcasecmp(*header, "Content-Security-Policy") ? NULL : intercept_policy(colon + 1);
+				soup_message_headers_append(headers, *header, g_strstrip(policy ? policy : colon + 1));
 			}
 		}
 		/* on Android the response belongs to the URL the page asked for; here the scheme is another origin, which
@@ -727,6 +776,11 @@ static void main_frame_answered(GObject *source, GAsyncResult *result, gpointer 
 			charset = g_strstrip(g_strdup(charset_start + strlen("charset=")));
 	}
 	g_strfreev(line);
+	if (!mime_type || !strcmp(mime_type, "text/html")) {
+		GBytes *document = intercept_document(body);
+		g_bytes_unref(body);
+		body = document;
+	}
 	webkit_web_view_load_bytes(load->web_view, body, mime_type ? mime_type : "text/html", charset, webkit_uri_request_get_uri(load->request));
 }
 
@@ -806,8 +860,9 @@ static struct data_load *data_load_shown(WebKitWebView *web_view)
 static void data_load_start(WebKitWebView *web_view, struct data_load *load)
 {
 	g_object_set_data_full(G_OBJECT(web_view), "atl-data-pending", load, load ? (GDestroyNotify)data_load_free : NULL);
+	g_autoptr(GBytes) document = load && !g_strcmp0(load->mime_type, "text/html") ? intercept_document(load->data) : NULL;
 	if (load)
-		webkit_web_view_load_bytes(web_view, load->data, load->mime_type, "utf-8", load->base_url);
+		webkit_web_view_load_bytes(web_view, document ? document : load->data, load->mime_type, "utf-8", load->base_url);
 }
 
 static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_event, gpointer user_data)

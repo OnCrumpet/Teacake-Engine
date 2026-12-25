@@ -6,6 +6,7 @@
  * files (`apk_paths`, separated by ':') has a library for (lib/<abi>/<file>); -1 if none has one, -2 if an
  * APK cannot be read. */
 int apk_find_supported_abi(const char *apk_paths, const char *const *abis, int n_abis);
+int apk_abi_is_rest(const char *apk_paths, const char *abi, const char *other);
 
 /* whether any of the APK files has the entry `file` */
 int apk_has_file(const char *apk_paths, const char *file);
