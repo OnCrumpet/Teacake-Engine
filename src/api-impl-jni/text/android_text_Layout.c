@@ -418,6 +418,36 @@ JNIEXPORT jfloat JNICALL Java_android_text_Layout_native_1get_1secondary_1horizo
 	return (jfloat)cursor_rect.x / PANGO_SCALE;
 }
 
+JNIEXPORT jboolean JNICALL Java_android_text_Layout_native_1is_1rtl_1at(JNIEnv *env, jclass class, jlong layout, jint offset)
+{
+	PangoLayout *pango_layout = _PTR(layout);
+	return pango_layout_get_direction(pango_layout, utf16_to_byte_offset(pango_layout_get_text(pango_layout), offset)) == PANGO_DIRECTION_RTL;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_text_Layout_native_1is_1rtl_1line(JNIEnv *env, jclass class, jlong layout, jint line)
+{
+	PangoLayoutLine *pango_line = pango_layout_get_line_readonly(_PTR(layout), line);
+	return pango_line && pango_layout_line_get_resolved_direction(pango_line) == PANGO_DIRECTION_RTL;
+}
+
+/* left and right edges in layout coordinates */
+JNIEXPORT jfloatArray JNICALL Java_android_text_Layout_native_1get_1x_1ranges(JNIEnv *env, jclass class, jlong layout, jint line, jint start, jint end)
+{
+	PangoLayout *pango_layout = _PTR(layout);
+	const char *text = pango_layout_get_text(pango_layout);
+	PangoLayoutLine *pango_line = pango_layout_get_line_readonly(pango_layout, line);
+	int *ranges = NULL, n_ranges = 0;
+	if (pango_line && start < end)
+		pango_layout_line_get_x_ranges(pango_line, utf16_to_byte_offset(text, start), utf16_to_byte_offset(text, end), &ranges, &n_ranges);
+	jfloatArray array = (*env)->NewFloatArray(env, 2 * n_ranges);
+	for (int i = 0; i < 2 * n_ranges; i++) {
+		jfloat x = (jfloat)ranges[i] / PANGO_SCALE;
+		(*env)->SetFloatArrayRegion(env, array, i, 1, &x);
+	}
+	g_free(ranges);
+	return array;
+}
+
 JNIEXPORT jint JNICALL Java_android_text_Layout_native_1get_1offset_1for_1horizontal(JNIEnv *env, jclass class, jlong layout, jint line, jfloat x)
 {
 	PangoLayout *pango_layout = _PTR(layout);

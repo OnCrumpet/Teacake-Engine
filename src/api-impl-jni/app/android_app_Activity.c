@@ -2436,24 +2436,42 @@ static GListModel *file_list(GFile *file)
 	return G_LIST_MODEL(store);
 }
 
+/* a MIME type in words, as the dialog's list of filters shows it */
+static char *mime_type_name(const char *type)
+{
+	static const char *const kinds[][2] = {{"image/", "Pictures"}, {"video/", "Videos"}, {"audio/", "Sounds"}, {"text/", "Texts"}};
+	for (gsize i = 0; i < G_N_ELEMENTS(kinds); i++) {
+		if (g_str_has_prefix(type, kinds[i][0]) && g_str_has_suffix(type, "/*"))
+			return g_strdup(kinds[i][1]);
+	}
+	g_autofree char *content_type = g_content_type_from_mime_type(type);
+	return content_type ? g_content_type_get_description(content_type) : g_strdup(type);
+}
+
 /* one filter for the MIME types the app accepts (DocumentsUI's State.acceptMimes); none for all files */
 static void set_mime_filter(JNIEnv *env, GtkFileDialog *dialog, jobjectArray mime_types, const char *name)
 {
 	if (!mime_types)
 		return;
 	GtkFileFilter *filter = gtk_file_filter_new();
-	GString *names = g_string_new(NULL);
+	g_autoptr(GPtrArray) names = g_ptr_array_new_with_free_func(g_free);
 	jsize n = (*env)->GetArrayLength(env, mime_types);
 	for (jsize i = 0; i < n; i++) {
 		jstring type_jstring = (*env)->GetObjectArrayElement(env, mime_types, i);
 		const char *type = (*env)->GetStringUTFChars(env, type_jstring, NULL);
 		gtk_file_filter_add_mime_type(filter, type);
-		g_string_append_printf(names, "%s%s", i ? ", " : "", type);
+		g_autofree char *type_name = mime_type_name(type);
+		if (!g_ptr_array_find_with_equal_func(names, type_name, g_str_equal, NULL))
+			g_ptr_array_add(names, g_steal_pointer(&type_name));
 		(*env)->ReleaseStringUTFChars(env, type_jstring, type);
 		(*env)->DeleteLocalRef(env, type_jstring);
 	}
-	gtk_file_filter_set_name(filter, name ? name : names->str);
-	g_string_free(names, TRUE);
+	/* a long list of types would push the dialog's buttons apart */
+	if (names->len > 3)
+		name = name ? name : "Files this app opens";
+	g_ptr_array_add(names, NULL);
+	g_autofree char *all = g_strjoinv(", ", (char **)names->pdata);
+	gtk_file_filter_set_name(filter, name ? name : all);
 	GListStore *filters = g_list_store_new(GTK_TYPE_FILE_FILTER);
 	g_list_store_append(filters, filter);
 	gtk_file_dialog_set_filters(dialog, G_LIST_MODEL(filters));

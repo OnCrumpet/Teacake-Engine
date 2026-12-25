@@ -364,6 +364,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		/* as AOSP's setText(): the transformation decides what is shown (getText() stays the text that was set) */
 		mTransformed = mTransformation == null ? this.text : mTransformation.getTransformation(this.text, this);
 		updateNativeText();
+		if (isRtlText() != mRtlText)
+			applyAlignment();
 		if (!isLayoutRequested())
 			requestLayout();
 		if (notify) {
@@ -1373,25 +1375,40 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return getPaint().getTextSize();
 	}
 
-	/* GtkLabel mirrors the alignment in right-to-left layouts, so LEFT and RIGHT are
-	 * treated like START and END */
 	@Override
 	public void setGravity(int gravity) {
 		this.gravity = gravity;
 		applyAlignment();
 	}
 
+	/* the direction of the text's first paragraph when the alignment was applied last */
+	private boolean mRtlText;
+
+	private boolean isRtlText() {
+		CharSequence shown = mTransformed;
+		if (shown == null)
+			return false;
+		int end = TextUtils.indexOf(shown, '\n');
+		return getTextDirectionHeuristic().isRtl(shown, 0, end < 0 ? shown.length() : end);
+	}
+
 	/* the horizontal alignment is the one of the resolved text alignment (the gravity for the
-	 * default), the vertical one is the gravity's */
+	 * default), the vertical one is the gravity's. ALIGN_NORMAL is the side where the text starts */
 	private void applyAlignment() {
-		float xalign = 0.f;
+		mRtlText = isRtlText();
+		float start = 0.f; // 0: where the text starts, 1: the other side
 		switch (getLayoutAlignment()) {
 			case ALIGN_CENTER:
-				xalign = 0.5f;
+				start = 0.5f;
 				break;
 			case ALIGN_OPPOSITE:
+				start = 1.f;
+				break;
+			case ALIGN_LEFT:
+				start = mRtlText ? 1.f : 0.f;
+				break;
 			case ALIGN_RIGHT:
-				xalign = 1.f;
+				start = mRtlText ? 0.f : 1.f;
 				break;
 		}
 		float yalign = 0.f;
@@ -1400,11 +1417,12 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			yalign = 0.5f;
 		else if (vertical == Gravity.BOTTOM)
 			yalign = 1.f;
-		applyNativeAlignment(xalign, yalign);
+		applyNativeAlignment(start, yalign);
 	}
 
-	void applyNativeAlignment(float xalign, float yalign) {
-		gtk(() -> native_setAlignment(xalign, yalign));
+	void applyNativeAlignment(float start, float yalign) {
+		final float xalign = mRtlText ? 1 - start : start;
+		gtk(() -> native_setAlignment(xalign, yalign, start));
 	}
 
 	@Override
@@ -1412,7 +1430,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		super.onRtlPropertiesChanged(layoutDirection);
 		applyAlignment();
 	}
-	private native void native_setAlignment(float xalign, float yalign);
+	private native void native_setAlignment(float xalign, float yalign, float start);
 
 	/* like AOSP: the baseline of the first line, below the top padding and moved by the vertical
 	 * gravity (BaselineLayout, baseline-aligned LinearLayouts and others place the text by it) */
@@ -1907,8 +1925,34 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		setHyphenationFrequency(params.getHyphenationFrequency());
 	}
 
+	/* Copyright (C) 2006 The Android Open Source Project (without the digits of phone numbers) */
 	public TextDirectionHeuristic getTextDirectionHeuristic() {
-		return TextDirectionHeuristics.LTR;
+		if (mTransformation instanceof PasswordTransformationMethod) {
+			// passwords fields should be LTR
+			return TextDirectionHeuristics.LTR;
+		}
+
+		// Always need to resolve layout direction first
+		final boolean defaultIsRtl = (getLayoutDirection() == LAYOUT_DIRECTION_RTL);
+
+		// Now, we can select the heuristic
+		switch (getTextDirection()) {
+			default:
+			case TEXT_DIRECTION_FIRST_STRONG:
+				return (defaultIsRtl ? TextDirectionHeuristics.FIRSTSTRONG_RTL : TextDirectionHeuristics.FIRSTSTRONG_LTR);
+			case TEXT_DIRECTION_ANY_RTL:
+				return TextDirectionHeuristics.ANYRTL_LTR;
+			case TEXT_DIRECTION_LTR:
+				return TextDirectionHeuristics.LTR;
+			case TEXT_DIRECTION_RTL:
+				return TextDirectionHeuristics.RTL;
+			case TEXT_DIRECTION_LOCALE:
+				return TextDirectionHeuristics.LOCALE;
+			case TEXT_DIRECTION_FIRST_STRONG_LTR:
+				return TextDirectionHeuristics.FIRSTSTRONG_LTR;
+			case TEXT_DIRECTION_FIRST_STRONG_RTL:
+				return TextDirectionHeuristics.FIRSTSTRONG_RTL;
+		}
 	}
 
 	public Bundle getInputExtras(boolean key) {

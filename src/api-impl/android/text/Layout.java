@@ -623,18 +623,21 @@ public class Layout {
 	void setAlignment(Alignment align) {
 		this.align = align;
 		if (paras == null) {
-			native_set_alignment(layout, pangoAlignment(align));
+			native_set_alignment(layout, pangoAlignment(align, text, 0, text.length()));
 			return;
 		}
 		/* AOSP Layout.drawText(): the last AlignmentSpan of a paragraph aligns it */
 		for (Para p : paras) {
 			AlignmentSpan[] spans = getParagraphSpans(replacementText, p.start, p.end, AlignmentSpan.class);
 			p.align = spans.length > 0 ? spans[spans.length - 1].getAlignment() : align;
-			native_set_alignment(p.layout, pangoAlignment(p.align));
+			native_set_alignment(p.layout, pangoAlignment(p.align, replacementText, p.start, p.end));
 		}
 	}
 
-	private static int pangoAlignment(Alignment align) {
+	/* Pango's left is the side where the text of a paragraph starts, right the other */
+	private static int pangoAlignment(Alignment align, CharSequence text, int start, int end) {
+		if ((align == Alignment.ALIGN_LEFT || align == Alignment.ALIGN_RIGHT) && text != null && TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, start, end - start))
+			align = align == Alignment.ALIGN_LEFT ? Alignment.ALIGN_OPPOSITE : Alignment.ALIGN_NORMAL;
 		if (align == Alignment.ALIGN_CENTER)
 			return 1;
 		else if (align == Alignment.ALIGN_OPPOSITE || align == Alignment.ALIGN_RIGHT)
@@ -797,7 +800,15 @@ public class Layout {
 	public int getParagraphDirection(int line) {
 		if (line < 0 || line >= getLineCount())
 			throw new ArrayIndexOutOfBoundsException();
-		return DIR_LEFT_TO_RIGHT;
+		return isRtlLine(line) ? DIR_RIGHT_TO_LEFT : DIR_LEFT_TO_RIGHT;
+	}
+
+	private boolean isRtlLine(int line) {
+		if (paras != null) {
+			Para p = paraOfLine(line);
+			return native_is_rtl_line(p.layout, line - p.firstLine);
+		}
+		return native_is_rtl_line(layout, line);
 	}
 
 	public static final int DIR_LEFT_TO_RIGHT = 1;
@@ -852,7 +863,39 @@ public class Layout {
 
 	public int getBottomPadding() { return bottomPadding; }
 
-	public boolean isRtlCharAt(int offset) { return false; }
+	public boolean isRtlCharAt(int offset) {
+		if (paras != null) {
+			Para p = paraOfOffset(offset);
+			return native_is_rtl_at(p.layout, offset - p.start);
+		}
+		return native_is_rtl_at(layout, offset - textStart);
+	}
+
+	/* left and right edges of the pieces that the text from start to end makes on a line: several where the
+	 * direction of the text changes */
+	private float[] rangesInLine(int line, int start, int end) {
+		if (paras == null)
+			return native_get_x_ranges(layout, line, start - textStart, end - textStart);
+		Para p = paraOfLine(line);
+		float[] ranges = native_get_x_ranges(p.layout, line - p.firstLine, start - p.start, end - p.start);
+		for (int i = 0; i < ranges.length; i++)
+			ranges[i] += p.x;
+		return ranges;
+	}
+
+	private boolean hasRtl(int startLine, int endLine) {
+		CharSequence text = getText();
+		for (int line = startLine; line <= endLine; line++)
+			if (isRtlLine(line))
+				return true;
+		for (int i = getLineStart(startLine), end = Math.min(getLineEnd(endLine), text.length()); i < end; i++) {
+			byte directionality = Character.getDirectionality(text.charAt(i));
+			if (directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT || directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC)
+				return true;
+		}
+		return false;
+	}
+
 
 	public float getSecondaryHorizontal(int offset) {
 		if (getLineDirections(0) == null)
@@ -968,7 +1011,7 @@ public class Layout {
 		if (paras != null) {
 			/* AOSP: 0 for a left aligned line, otherwise where the alignment puts it after the margin */
 			Para p = paraOfLine(line);
-			if (p.align == null || p.align == Alignment.ALIGN_NORMAL || p.align == Alignment.ALIGN_LEFT)
+			if ((p.align == null || p.align == Alignment.ALIGN_NORMAL || p.align == Alignment.ALIGN_LEFT) && !isRtlLine(line))
 				return 0;
 			return p.x + native_get_line_left(p.layout, line - p.firstLine);
 		}
@@ -981,7 +1024,7 @@ public class Layout {
 		if (paras != null) {
 			/* AOSP: getLineMax() (margin and text) for a left aligned line */
 			Para p = paraOfLine(line);
-			if (p.align == null || p.align == Alignment.ALIGN_NORMAL || p.align == Alignment.ALIGN_LEFT)
+			if ((p.align == null || p.align == Alignment.ALIGN_NORMAL || p.align == Alignment.ALIGN_LEFT) && !isRtlLine(line))
 				return getLineMax(line);
 			return p.x + native_get_line_right(p.layout, line - p.firstLine);
 		}
@@ -1037,8 +1080,8 @@ public class Layout {
 		return spacing_add;
 	}
 
-	/* AOSP's getSelection() for left-to-right lines (isRtlCharAt() is false here): the range on its first and
-	 * last line, the first line filled to the right edge and the lines between over the whole width */
+	/* AOSP's getSelection(): the range on its first and last line, the first line filled to the edge where its text
+	 * ends and the lines between over the whole width */
 	public void getSelectionPath(int start, int end, Path path) {
 		path.reset();
 		if (start == end)
@@ -1052,6 +1095,23 @@ public class Layout {
 		int endLine = getLineForOffset(end);
 		int top = getLineTop(startLine);
 		int bottom = getLineBottom(endLine);
+		if (hasRtl(startLine, endLine)) {
+			for (int i = startLine; i <= endLine; i++) {
+				int lineTop = getLineTop(i), lineBottom = getLineBottom(i);
+				if (i > startLine && i < endLine) {
+					path.addRect(0, lineTop, getWidth(), lineBottom, Path.Direction.CW);
+					continue;
+				}
+				float[] ranges = rangesInLine(i, Math.max(start, getLineStart(i)), Math.min(end, getLineEnd(i)));
+				for (int j = 0; j < ranges.length; j += 2)
+					path.addRect(ranges[j], lineTop, ranges[j + 1], lineBottom, Path.Direction.CW);
+				if (i < endLine && isRtlLine(i))
+					path.addRect(0, lineTop, getLineLeft(i), lineBottom, Path.Direction.CW);
+				else if (i < endLine)
+					path.addRect(getLineRight(i), lineTop, getWidth(), lineBottom, Path.Direction.CW);
+			}
+			return;
+		}
 		if (startLine == endLine) {
 			path.addRect(getPrimaryHorizontal(start), top, getPrimaryHorizontal(end), bottom, Path.Direction.CW);
 			return;
@@ -1447,6 +1507,9 @@ public class Layout {
 	protected native int native_get_line_for_offset(long layout, int offset);
 	protected native float native_get_primary_horizontal(long layout, int offset);
 	protected native float native_get_secondary_horizontal(long layout, int offset);
+	private static native boolean native_is_rtl_at(long layout, int offset);
+	private static native boolean native_is_rtl_line(long layout, int line);
+	private static native float[] native_get_x_ranges(long layout, int line, int start, int end);
 	protected native int native_get_offset_for_horizontal(long layout, int line, float x);
 	protected static native float native_get_desired_width(long layout);
 	protected static native void native_free(long layout);

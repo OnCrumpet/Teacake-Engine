@@ -1522,6 +1522,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (a.hasValue(com.android.internal.R.styleable.View_tooltipText))
 			setTooltipText(a.getText(com.android.internal.R.styleable.View_tooltipText));
 
+		mTextDirection = a.getInt(com.android.internal.R.styleable.View_textDirection, TEXT_DIRECTION_INHERIT);
 		if (a.hasValue(com.android.internal.R.styleable.View_textAlignment)) {
 			int textAlignment = a.getInt(com.android.internal.R.styleable.View_textAlignment, 0);
 			setTextAlignment(textAlignment);
@@ -7829,10 +7830,13 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		mTransitionName = transitionName;
 	}
 
-	private int mTextDirection = 0; // TEXT_DIRECTION_INHERIT
+	private int mTextDirection; // TEXT_DIRECTION_INHERIT; the constructor sets it
 
 	public void setTextDirection(int textDirection) {
+		if (mTextDirection == textDirection)
+			return;
 		mTextDirection = textDirection;
+		onRtlPropertiesChanged(getLayoutDirection());
 	}
 
 	/* AOSP View.getTextDirection(): the resolved direction (TEXT_DIRECTION_INHERIT is resolved through the parents and

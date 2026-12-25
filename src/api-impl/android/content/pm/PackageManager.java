@@ -3192,17 +3192,8 @@ public class PackageManager {
 			}
 		}
 
-		/* the page of Android's settings that apps open for "all files access" (PackageInstaller.handlePackageIntent()) */
-		if (activity_info == null && intent.getComponent() == null
-		    && (android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction())
-		        || android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction()))) {
-			activity_info = new ActivityInfo();
-			activity_info.packageName = "com.android.settings";
-			activity_info.name = "com.android.settings.Settings$ManageExternalStorageActivity";
-			activity_info.exported = true;
-			activity_info.applicationInfo = new ApplicationInfo();
-			activity_info.applicationInfo.packageName = activity_info.packageName;
-		}
+		if (activity_info == null && intent.getComponent() == null)
+			activity_info = systemActivity(intent);
 
 		if (activity_info == null) {
 			return null;
@@ -3213,6 +3204,40 @@ public class PackageManager {
 		info.activityInfo = activity_info;
 
 		return info;
+	}
+
+	/* the activities of Android's own apps whose job ATL does itself: the page of the settings for "all files access"
+	 * (PackageInstaller.handlePackageIntent()), the pickers for files and pictures, the browser */
+	private static ActivityInfo systemActivity(Intent intent) {
+		String component = android.app.PhotoPicker.answeredBy(intent);
+		if (android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction())
+		    || android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction()))
+			component = "com.android.settings/com.android.settings.Settings$ManageExternalStorageActivity";
+		else if (isWebLink(intent) && (intent.getPackage() == null || intent.getPackage().equals("atl")))
+			component = "atl/atl.browser";
+		if (component == null)
+			return null;
+		ActivityInfo info = new ActivityInfo();
+		info.packageName = component.substring(0, component.indexOf('/'));
+		info.name = component.substring(component.indexOf('/') + 1);
+		info.exported = true;
+		info.applicationInfo = new ApplicationInfo();
+		info.applicationInfo.packageName = info.packageName;
+		return info;
+	}
+
+	private static boolean isWebLink(Intent intent) {
+		return Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null
+		    && ("http".equals(intent.getData().getScheme()) || "https".equals(intent.getData().getScheme()));
+	}
+
+	/** @hide ATL: whether an activity of the app itself takes the intent's action */
+	public boolean isOwnActivity(Intent intent) {
+		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities)
+			for (PackageParser.IntentInfo info : activity.intents)
+				if (info.matchAction(intent.getAction()))
+					return true;
+		return false;
 	}
 
 	/**

@@ -182,7 +182,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLines(JNIEnv *env
 	gtk_label_set_ellipsize(label, ellipsize_mode);
 }
 
-JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setAlignment(JNIEnv *env, jobject this, jfloat xalign, jfloat yalign)
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setAlignment(JNIEnv *env, jobject this, jfloat xalign, jfloat yalign, jfloat start)
 {
 	GtkWidget *widget = _PTR(_GET_LONG_FIELD(this, "widget"));
 	/* a Button has the box of its label in a GtkButton */
@@ -191,7 +191,8 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setAlignment(JNIEnv 
 		return;
 	gtk_label_set_xalign(label, xalign);
 	gtk_label_set_yalign(label, yalign);
-	gtk_label_set_justify(label, xalign == 0.5f ? GTK_JUSTIFY_CENTER : xalign == 1.f ? GTK_JUSTIFY_RIGHT : GTK_JUSTIFY_LEFT);
+	/* Pango's left is the side where the text of a paragraph starts */
+	gtk_label_set_justify(label, start == 0.5f ? GTK_JUSTIFY_CENTER : start == 1.f ? GTK_JUSTIFY_RIGHT : GTK_JUSTIFY_LEFT);
 }
 
 /* AOSP's TextView includes the font padding by default (includeFontPadding): its first line starts

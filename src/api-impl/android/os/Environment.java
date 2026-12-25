@@ -343,23 +343,34 @@ public class Environment {
 	 * @see #isExternalStorageRemovable()
 	 */
 	public static File getExternalStorageDirectory() {
-		if (external_storage_dir_file == null) {
-			/* Android's own path if the launcher made it (a link to the app's data directory): apps compare paths
-			 * with it, and take a folder for hidden if there is a name with a dot at its start above it */
-			File emulated = new File("/storage/emulated/0");
-			File dir = getAppDataDirectory();
-			try {
-				if (emulated.getCanonicalPath().equals(dir.getCanonicalPath()))
-					dir = emulated;
-			} catch (java.io.IOException e) {
-			}
-			external_storage_dir_file = dir;
-		}
+		/* Android's own path if the launcher made it (a link to the app's data directory): apps compare paths
+		 * with it, and take a folder for hidden if there is a name with a dot at its start above it */
+		if (external_storage_dir_file == null)
+			external_storage_dir_file = nameOfAppDataDirectory("/storage/emulated/0");
 
 		return external_storage_dir_file;
 	}
 
 	private static File external_storage_dir_file;
+
+	/** ATL: the app's data directory under Android's own path: old Flutter apps (2019) end if there is no dot in it,
+	 * which the package name brings, and apps tell by the path what is on the external storage.
+	 * @hide */
+	public static File getAppInternalDirectory(String packageName) {
+		File dir = nameOfAppDataDirectory("/data/user/0/" + packageName);
+		return dir != getAppDataDirectory() ? dir : getExternalStorageDirectory();
+	}
+
+	/* the path if it leads to the app's data directory, else that directory */
+	private static File nameOfAppDataDirectory(String path) {
+		File name = new File(path);
+		File dir = getAppDataDirectory();
+		try {
+			return name.getCanonicalPath().equals(dir.getCanonicalPath()) ? name : dir;
+		} catch (java.io.IOException e) {
+			return dir;
+		}
+	}
 
 	/** ATL: the app's data directory, which its external storage is in as well.
 	 * @hide */

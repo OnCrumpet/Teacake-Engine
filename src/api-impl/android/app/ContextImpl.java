@@ -492,6 +492,7 @@ public final class ContextImpl extends Context {
 	@Override
 	public void startActivity(Intent intent) {
 		Slog.i(TAG, "startActivity(" + intent + ") called");
+		intent = PhotoPicker.withoutSystemComponent(intent);
 		/* AOSP: the system's PackageInstallerActivity confirms a PackageInstaller session */
 		if (android.content.pm.PackageInstaller.handleConfirmIntent(intent))
 			return;
@@ -526,6 +527,11 @@ public final class ContextImpl extends Context {
 				Slog.i(TAG, "startActivity: " + className + " takes the file from the desktop: " + intent);
 			} else if (intent.getData() != null && (className = ownActivityForData(intent)) != null) {
 				Slog.i(TAG, "startActivity: " + className + " of the app takes " + intent.getData());
+			} else if (intent.getData() != null && !Looper.getMainLooper().isCurrentThread()) {
+				/* apps may call this from any thread, GTK opens files and links from its own */
+				final Intent extern = intent;
+				new Handler(Looper.getMainLooper()).post(() -> startActivity(extern));
+				return;
 			} else if (intent.getData() != null) {
 				Slog.i(TAG, "starting extern activity with intent: " + intent);
 				if (intent.getData().getScheme().equals("content")) {

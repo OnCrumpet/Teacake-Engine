@@ -96,6 +96,15 @@ public class ATLRawDocumentsProvider extends FileSystemProvider {
 		return RAW_PREFIX + file.getAbsolutePath();
 	}
 
+	/* the pictures and sounds of ACTION_PICK are MediaStore's on Android, and apps ask those for the path; only a
+	 * query that names the column gets it (RowBuilder.add() leaves out columns that the cursor does not have) */
+	@Override
+	protected MatrixCursor.RowBuilder includeFile(MatrixCursor result, String docId, File file) throws FileNotFoundException {
+		MatrixCursor.RowBuilder row = super.includeFile(result, docId, file);
+		row.add("_data", (file != null ? file : getFileForDocId(docId, true)).getAbsolutePath());
+		return row;
+	}
+
 	@Override
 	protected Uri buildNotificationUri(String docId) {
 		return DocumentsContract.buildChildDocumentsUri(AUTHORITY, docId);

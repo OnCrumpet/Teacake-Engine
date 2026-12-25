@@ -234,12 +234,11 @@ static void update_hint(AtlEdit *edit)
 {
 	if (edit->text) {
 		gtk_text_set_placeholder_text(GTK_TEXT(edit->text), edit->hint);
-		if (!edit->has_hint_color)
-			return;
 	} else {
 		gboolean visible = edit->hint && *edit->hint && !edit->composing && gtk_text_buffer_get_char_count(edit->buffer) == 0;
 		gtk_label_set_text(GTK_LABEL(edit->hint_label), edit->hint ? edit->hint : "");
-		gtk_label_set_xalign(GTK_LABEL(edit->hint_label), edit->xalign);
+		gboolean rtl = edit->hint && pango_find_base_dir(edit->hint, -1) == PANGO_DIRECTION_RTL;
+		gtk_label_set_xalign(GTK_LABEL(edit->hint_label), rtl ? 1 - edit->xalign : edit->xalign);
 		if (visible != gtk_widget_get_child_visible(edit->hint_label)) {
 			gtk_widget_set_child_visible(edit->hint_label, visible);
 			gtk_widget_queue_resize(GTK_WIDGET(edit));
@@ -250,6 +249,8 @@ static void update_hint(AtlEdit *edit)
 	for (GtkWidget *child = edit->text ? gtk_widget_get_first_child(edit->text) : edit->hint_label; child; child = edit->text ? gtk_widget_get_next_sibling(child) : NULL) {
 		if (!GTK_IS_LABEL(child))
 			continue;
+		if (edit->text && edit->hint && pango_find_base_dir(edit->hint, -1) == PANGO_DIRECTION_RTL)
+			gtk_label_set_xalign(GTK_LABEL(child), 1 - edit->xalign);
 		PangoAttrList *text_attributes = edit->text ? gtk_text_get_attributes(GTK_TEXT(edit->text)) : NULL;
 		PangoAttrList *attributes = text_attributes ? pango_attr_list_copy(text_attributes) : pango_attr_list_new();
 		if (edit->has_hint_color) {
@@ -433,6 +434,7 @@ static void apply_alignment(AtlEdit *edit)
 {
 	if (edit->text) {
 		gtk_editable_set_alignment(GTK_EDITABLE(edit->text), edit->xalign);
+		update_hint(edit);
 		return;
 	}
 	gtk_text_view_set_justification(GTK_TEXT_VIEW(edit->view), edit->xalign == 0.5f ? GTK_JUSTIFY_CENTER : edit->xalign == 1.f ? GTK_JUSTIFY_RIGHT : GTK_JUSTIFY_LEFT);

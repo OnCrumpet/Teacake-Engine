@@ -244,7 +244,7 @@ public abstract class Context {
 		ATLLoadedApp primary_application = ATLLoadedApp.getPrimaryApplication();
 
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
-		application_info.dataDir = Environment.getAppDataDirectory().getAbsolutePath();
+		application_info.dataDir = Environment.getAppInternalDirectory(primary_application.pkg.packageName).getPath();
 		application_info.deviceProtectedDataDir = application_info.dataDir + "/user_de";
 		application_info.nativeLibraryDir = android.atl.ATLPaths.app_lib_dir.getPath();
 		// like ActivityThread.handleBindApplication

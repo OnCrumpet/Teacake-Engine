@@ -712,13 +712,23 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		nativePickImages(mimeTypes, maxItems, requestCode);
 	}
 
-	public void startActivityForResult(Intent intent, int requestCode, Bundle options) {
+	public void startActivityForResult(Intent asked, int requestCode, Bundle options) {
+		/* apps may call this from any thread (Godot's GL thread); the dialogs that answer it are GTK's */
+		if (!Looper.getMainLooper().isCurrentThread()) {
+			new Handler(Looper.getMainLooper()).post(() -> startActivityForResult(asked, requestCode, options));
+			return;
+		}
+		final Intent intent = PhotoPicker.withoutSystemComponent(asked);
 		Slog.i(TAG, "startActivityForResult(" + intent + ", " + requestCode + "," + options + ") called");
 		/* AOSP: ACTION_CHOOSER starts the ChooserActivity, which starts the chosen target with
 		 * FLAG_ACTIVITY_FORWARD_RESULT, so its result reaches this activity. ATL has no chooser list: the target is
 		 * the wrapped EXTRA_INTENT (EXTRA_INITIAL_INTENTS, further targets such as a camera, are not offered) */
 		if (Intent.ACTION_CHOOSER.equals(intent.getAction()) && intent.getParcelableExtra(Intent.EXTRA_INTENT) instanceof Intent) {
 			startActivityForResult((Intent)intent.getParcelableExtra(Intent.EXTRA_INTENT), requestCode, options);
+			return;
+		}
+		if (PhotoPicker.contentRequestForPick(intent) != null && !getPackageManager().isOwnActivity(intent)) {
+			startActivityForResult(PhotoPicker.contentRequestForPick(intent), requestCode, options);
 			return;
 		}
 		/* AOSP: the system's PackageInstallerActivity confirms a PackageInstaller session */

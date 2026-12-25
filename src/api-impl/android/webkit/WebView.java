@@ -1849,6 +1849,12 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 
 	public void loadUrl(String url) {
+		load(url);
+	}
+
+	/* the public methods do not call each other: apps override one of them and call another from it (Jelly's
+	 * WebViewExt.loadUrl(String) adds its headers so) */
+	private void load(String url) {
 		if (isDestroyed())
 			return;
 		if (url.startsWith("javascript:")) {
@@ -1867,7 +1873,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	 * submits in place of the page that holds it (native_postUrl()) */
 	public void postUrl(String url, byte[] postData) {
 		if (!android.webkit.URLUtil.isNetworkUrl(url)) {
-			loadUrl(url);
+			load(url);
 			return;
 		}
 		if (isDestroyed())
@@ -1910,7 +1916,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	/* AOSP WebView.loadUrl(String, Map): as loadUrl(String), the headers go with the request */
 	public void loadUrl(String url, Map<String, String> additionalHttpHeaders) {
 		if (additionalHttpHeaders == null || additionalHttpHeaders.isEmpty() || url.startsWith("javascript:")) {
-			loadUrl(url);
+			load(url);
 			return;
 		}
 		if (isDestroyed())
@@ -1975,7 +1981,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 
 	public void goBack() {
-		goBackOrForward(-1);
+		step(-1);
 	}
 
 	public boolean canGoForward() {
@@ -1983,7 +1989,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 
 	public void goForward() {
-		goBackOrForward(1);
+		step(1);
 	}
 
 	/* AOSP WebView.canGoBackOrForward(): whether the history has an entry steps away from the current one */
@@ -1995,6 +2001,10 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	/* AOSP WebView.goBackOrForward(): nothing if the entry is not there */
 	public void goBackOrForward(int steps) {
+		step(steps);
+	}
+
+	private void step(int steps) {
 		if (isDestroyed())
 			return;
 		native_goBackOrForward(webkitWidget(), steps);

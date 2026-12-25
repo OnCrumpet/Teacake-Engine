@@ -93,8 +93,9 @@ public class EditText extends TextView {
 	private native void native_setMultiline(long widget, boolean multiline);
 
 	@Override
-	void applyNativeAlignment(float xalign, float yalign) {
-		gtk(() -> native_setEditAlignment(widget, xalign, yalign));
+	void applyNativeAlignment(float start, float yalign) {
+		/* GTK's widgets for editing take the side where the text starts, as it is typed */
+		gtk(() -> native_setEditAlignment(widget, start, yalign));
 	}
 	private native void native_setEditAlignment(long widget, float xalign, float yalign);
 
