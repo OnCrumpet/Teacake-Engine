@@ -9,7 +9,9 @@
 #include <limits.h>
 #include <math.h>
 #include <netdb.h> // h_errno
+#include <pthread.h>
 #include <resolv.h> // res_init
+#include <semaphore.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -307,6 +309,65 @@ int bionic_clone(int (*fn)(void *), void *stack, int flags, void *arg, ...)
 	return ret;
 }
 
+/* A timer's signal goes to any thread of the process that does not block it. On Android that is harmless, but here it
+ * is often one that is just inside glibc's malloc(). The ARM translator allocates in its signal handler, and then waits
+ * forever for the lock that the interrupted code holds (the timer of Haskell's runtime in SimpleX, at the start of one
+ * in ten). So the handlers of these signals run on a thread that does nothing else. */
+static struct sigaction timer_actions[2];
+static _Atomic pid_t timer_thread;
+static pid_t timer_thread_process;
+
+static struct sigaction *timer_action_of(int sig)
+{
+	return sig == SIGALRM ? &timer_actions[0] : sig == SIGVTALRM ? &timer_actions[1] : NULL;
+}
+
+static void app_timer_signal(int sig, siginfo_t *info, void *context)
+{
+	const pid_t receiver = timer_thread;
+	if ((info->si_code == SI_TIMER || info->si_code == SI_KERNEL) && receiver && gettid() != receiver) {
+		const int err = errno;
+		siginfo_t forwarded = *info;
+		forwarded.si_code = SI_TIMER; // the kernel lets a process send this one
+		/* a child of fork() has no such thread */
+		const bool sent = getpid() == timer_thread_process && !syscall(SYS_rt_tgsigqueueinfo, timer_thread_process, receiver, sig, &forwarded);
+		errno = err;
+		if (sent)
+			return;
+	}
+	timer_action_of(sig)->sa_sigaction(sig, info, context);
+}
+
+static void *run_timer_handlers(void *ready)
+{
+	pthread_setname_np(pthread_self(), "app timers");
+	timer_thread_process = getpid();
+	timer_thread = gettid();
+	sem_post(ready);
+	for (;;)
+		pause();
+	return NULL;
+}
+
+static void start_timer_thread(void)
+{
+	sigset_t others, before;
+	sigfillset(&others);
+	sigdelset(&others, SIGALRM);
+	sigdelset(&others, SIGVTALRM);
+	pthread_sigmask(SIG_SETMASK, &others, &before);
+	pthread_t thread;
+	sem_t ready;
+	sem_init(&ready, 0, 0);
+	if (!pthread_create(&thread, NULL, run_timer_handlers, &ready)) {
+		while (sem_wait(&ready) && errno == EINTR)
+			;
+		pthread_detach(thread);
+	}
+	sem_destroy(&ready);
+	pthread_sigmask(SIG_SETMASK, &before, NULL);
+}
+
 int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struct bionic_sigaction *restrict oact)
 {
 	verbose("%d, %p, %p", sig, (void *)act, (void *)oact);
@@ -339,8 +400,23 @@ int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struc
 			chained_sigaction = sigaction;
 	}
 	const bool in_child = memory_sharing_children && getpid() != memory_owner;
+	struct sigaction *timer_action = in_child ? NULL : timer_action_of(sig), before = {0};
+	if (timer_action) {
+		before = *timer_action;
+		if (act && gact.sa_handler != SIG_DFL && gact.sa_handler != SIG_IGN) {
+			static pthread_once_t once = PTHREAD_ONCE_INIT;
+			pthread_once(&once, start_timer_thread);
+			*timer_action = gact;
+			gact.sa_sigaction = app_timer_signal;
+			gact.sa_flags |= SA_SIGINFO;
+		}
+	}
 	const int ret = (in_child ? sigaction : chained_sigaction)(sig, (act ? &gact : NULL), (oact ? &goact : NULL));
 
+	if (timer_action && oact && goact.sa_sigaction == app_timer_signal) {
+		goact.sa_sigaction = before.sa_sigaction;
+		goact.sa_flags = before.sa_flags;
+	}
 	if (oact) {
 		*oact = (struct bionic_sigaction){0};
 		oact->bsa_handler = goact.sa_handler;

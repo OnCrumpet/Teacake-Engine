@@ -42,11 +42,13 @@ static int find_base(struct dl_phdr_info *info, size_t size, void *data)
 static int run_arm64(const char *file, int argc, char **argv)
 {
 	char path[PATH_MAX], linker[PATH_MAX], vdso[PATH_MAX], *root = getenv("BERBERIS_SYSTEM_ROOT");
-	if (!root) { /* the app started it with an environment of its own; this is <prefix>/bin/bionic_exec */
-		ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
-		path[n > 0 ? n : 0] = 0;
-		snprintf(linker, sizeof(linker), "%s/lib/digitalis", dirname(dirname(path)));
-		root = strdup(linker);
+	/* this is <prefix>/bin/bionic_exec */
+	ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
+	path[n > 0 ? n : 0] = 0;
+	const char *prefix = strdup(dirname(dirname(path)));
+	if (!root) { /* the app started it with an environment of its own */
+		root = malloc(strlen(prefix) + sizeof("/lib/digitalis"));
+		sprintf(root, "%s/lib/digitalis", prefix);
 		setenv("BERBERIS_SYSTEM_ROOT", root, 1);
 	}
 	/* see native_bridge_environment() in ATL's main.c */
@@ -56,10 +58,18 @@ static int run_arm64(const char *file, int argc, char **argv)
 	 * configuration names; so they come from LD_LIBRARY_PATH, behind the program's own and those next to it. Berberis hides the linker's
 	 * variables from the guest, and takes BERBERIS_GUEST_... in their place. */
 	const char *library_path = getenv("LD_LIBRARY_PATH");
-	char *program = realpath(file, NULL), *paths = NULL;
-	if (asprintf(&paths, "%s%s%s:%s/system/lib64/arm64", library_path ? library_path : "", library_path ? ":" : "",
-	             program ? dirname(program) : ".", root) > 0)
-		setenv("BERBERIS_GUEST_LD_LIBRARY_PATH", paths, 1);
+	char *program = realpath(file, NULL);
+	const char *folder = program ? dirname(program) : ".";
+	char *paths = malloc((library_path ? strlen(library_path) : 0) + strlen(folder) + strlen(root) + 32), *end = paths;
+	for (const char *next = library_path; next && *next; next += strspn(next, ":")) {
+		int length = strcspn(next, ":");
+		/* what the app inherited from the desktop: libraries for x86_64, on which the guest linker gives up */
+		if (strncmp(next, prefix, strlen(prefix)) || next[strlen(prefix)] != '/')
+			end += sprintf(end, "%.*s:", length, next);
+		next += length;
+	}
+	sprintf(end, "%s:%s/system/lib64/arm64", folder, root);
+	setenv("BERBERIS_GUEST_LD_LIBRARY_PATH", paths, 1);
 	const char *preload = getenv("LD_PRELOAD");
 	if (preload)
 		setenv("BERBERIS_GUEST_LD_PRELOAD", preload, 1);
