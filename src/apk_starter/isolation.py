@@ -201,18 +201,24 @@ class Sandbox:
     def __exit__(self, *_exc) -> None:
         self.close()
 
-    def _start_proxy(self) -> None:
-        bus = self.env.get("DBUS_SESSION_BUS_ADDRESS")
-        if not bus or shutil.which(PROXY) is None:
-            return
+    def bus_rules(self) -> list[str]:
         flatpak_id = self.env.get("FLATPAK_ID", "")
         rules = ["--filter", f"--own={self.app_id}", f"--own=org.mpris.MediaPlayer2.{self.app_id}",
                  "--talk=org.freedesktop.portal.Desktop", "--talk=org.freedesktop.secrets"]
         if flatpak_id:
             rules.append(f"--own={flatpak_id}")      # ATL's notifications (Flatpak name, queued)
+        return rules
+
+    def _start_proxy(self) -> None:
+        bus = self.env.get("DBUS_SESSION_BUS_ADDRESS")
+        ours = self.paths.prefix / "libexec/apk-starter" / PROXY     # why: see the Flatpak's manifest
+        proxy = str(ours) if ours.exists() else shutil.which(PROXY)
+        if not bus or proxy is None:
+            return
+        rules = self.bus_rules()
         r, w = os.pipe()
         try:
-            self._proxy = subprocess.Popen([PROXY, f"--fd={w}", bus, str(self.bus), *rules], pass_fds=(w,),
+            self._proxy = subprocess.Popen([proxy, f"--fd={w}", bus, str(self.bus), *rules], pass_fds=(w,),
                                            stdin=subprocess.DEVNULL)
         finally:
             os.close(w)
@@ -241,13 +247,16 @@ class Sandbox:
         try:
             with conn:
                 request, fds = _receive(conn)
-                rc = self.run_request(request, fds)
+                rc = self.spawn(request, fds, conn) if "spawn" in request else self.run_request(request, fds)
                 conn.sendall(rc.to_bytes(4, "little", signed=True))
         except (OSError, ValueError) as e:
             print(f"apk-starter: request of {self.pkg} refused: {e}", file=sys.stderr, flush=True)
         finally:
             for fd in fds:
                 os.close(fd)
+
+    def spawn(self, request: dict, fds: list[int], caller: socket.socket) -> int:
+        raise ValueError("no processes for WebKit here")            # see confine.py
 
     def run_request(self, request: dict, fds: list[int]) -> int:
         """One request of the app (its stdout and stderr are fds[0:2], install files fds[2:]): exit status."""

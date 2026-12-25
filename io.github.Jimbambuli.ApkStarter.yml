@@ -344,10 +344,31 @@ modules:
         commit: 2427ad4a3c83c96afd5a6ce98540f947cee5093d
         dest: atl-src
 
+  # The filter of an app's session bus (confine.py). It gives its own messages the last 65536 serial numbers, and closes
+  # the connection of a client that uses them. Flatpak's proxy stands in front of it and does the same, so this copy
+  # takes the 65536 before them.
+  - name: xdg-dbus-proxy
+    buildsystem: meson
+    config-opts:
+      - -Dtests=false
+      - -Dman=disabled
+    post-install:
+      - install -d /app/libexec/apk-starter
+      - mv /app/bin/xdg-dbus-proxy /app/libexec/apk-starter/xdg-dbus-proxy
+    sources:
+      - type: archive
+        url: https://github.com/flatpak/xdg-dbus-proxy/releases/download/0.1.9/xdg-dbus-proxy-0.1.9.tar.xz
+        sha256: 5450dda586ec3bb3ca709d311e845487883faa3b09cf562608d7e84f4311dced
+      - type: shell
+        commands:
+          - sed -i 's/G_MAXUINT32 - 65536/G_MAXUINT32 - 131072/' flatpak-proxy.c
+          - grep -q 'G_MAXUINT32 - 131072' flatpak-proxy.c
+
   - name: apk-starter
     buildsystem: simple
     build-commands:
       - install -Dm755 apk-starter /app/bin/apk-starter
+      - install -Dm755 data/flatpak-spawn /app/libexec/apk-starter/flatpak-spawn
       - mkdir -p /app/share/apk-starter
       - cp -r src/apk_starter /app/share/apk-starter/apk_starter
       - install -Dm644 data/build-info /app/share/apk-starter/build-info

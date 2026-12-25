@@ -1,11 +1,13 @@
 """confine.py: what an app can and cannot reach. The kernel decides here, so the tests run real processes."""
+import os
+import socket
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from apk_starter import confine
+from apk_starter import confine, webproc
 from apk_starter.apkinfo import ApkInfo
 from apk_starter.paths import Paths
 
@@ -115,3 +117,52 @@ def test_glib_may_read_what_the_flatpak_can_do(home):
     confined.sockets.mkdir(parents=True)
     confined._prepare_home(confined._desktop_config())
     assert (Path("/.flatpak-info"), confine.READ) in confined._rules()
+
+
+def test_webkit_gets_a_sandbox_and_nothing_else():
+    wanted = webproc.Request(["--watch-bus", "--sandbox", "--forward-fd=41", "--env=A=b=c", "--sandbox-flag=share-gpu",
+                              "--sandbox-flag=allow-dbus", "--sandbox-expose-path-ro=/x", "--directory=/", "WebProcess",
+                              "--sandbox-flag=share-sound"], internet=False)
+    assert wanted.command == ["WebProcess", "--sandbox-flag=share-sound"]
+    assert wanted.flags == webproc.SANDBOX | webproc.WATCH_BUS | webproc.NO_NETWORK
+    assert (wanted.share, wanted.forward, wanted.env) == (4, [0, 1, 2, 41], {"A": "b=c"})
+    assert wanted.expose == [("/x", False)]
+    for argv in (["cat"], ["--host", "cat"], ["--sandbox"], ["--sandbox", "--app-path=/x", "cat"],
+                 ["--", "--sandbox", "cat"]):
+        with pytest.raises(ValueError):
+            webproc.Request(argv, internet=True)
+
+
+def test_webkit_sees_only_what_the_app_may_use(tmp_path):
+    own, other = tmp_path / "own", tmp_path / "other"
+    own.mkdir()
+    other.mkdir()
+    (own / "link").symlink_to(other)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    rw, ro = webproc.open_exposed([(str(own), True), (str(own / "link"), True), (str(other), False), (str(shared), True),
+                                   (str(shared), False), ("/this_path_doesnt_exist", False)], [own], [shared])
+    assert [os.readlink(f"/proc/self/fd/{fd}") for fd in rw + ro] == [str(own), str(shared)]
+    for fd in rw + ro:
+        os.close(fd)
+
+
+@pytest.mark.skipif(confine.landlock_version() < confine.SOCKETS, reason="needs Linux 7.1")
+def test_only_the_filtered_bus(home, monkeypatch):
+    """The Flatpak's own session bus, where org.freedesktop.portal.Flatpak would start anything, is out of reach."""
+    with socket.socket(socket.AF_UNIX) as bus:
+        bus.bind(str(home / "bus"))
+        bus.listen()
+        monkeypatch.setattr(confine.isolation.Sandbox, "_start_proxy",
+                            lambda self: (setattr(self, "_proxy", subprocess.Popen(["true"])),
+                                          setattr(self, "filtered", socket.socket(socket.AF_UNIX)),
+                                          self.filtered.bind(str(self.bus)), self.filtered.listen()))
+        script = f"import os, socket; socket.socket(socket.AF_UNIX).connect(" \
+                 f"os.environ['DBUS_SESSION_BUS_ADDRESS'][10:]); print('filtered'); " \
+                 f"socket.socket(socket.AF_UNIX).connect({str(home / 'bus')!r})"
+        paths = Paths(home / "data", home / "cache", Path("/app"))
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "DBUS_SESSION_BUS_ADDRESS": f"unix:path={home / 'bus'}"}
+        with confine.Confined(paths, info(), "id", env, ()) as confined:
+            done = subprocess.run([sys.executable, "-c", script], env=confined.child_env(env), cwd="/",
+                                  preexec_fn=confined.apply, capture_output=True, text=True)
+    assert done.stdout == "filtered\n" and "PermissionError" in done.stderr

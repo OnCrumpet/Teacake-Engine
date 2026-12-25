@@ -15,9 +15,12 @@ An app can use:
 
 Install, uninstall and starting another app go over a socket to the Starter, which stays outside (isolation.py).
 
-What it does not close: the app has the desktop's session bus as the Flatpak has it, so a program made to break out can
-have the portal start a process beside it (org.freedesktop.portal.Flatpak, which WebKit needs); and what a display
-server or sound server lets every program do."""
+From Linux 7.1 on Landlock also guards sockets. There the app reaches the session bus through a filter (as in isolation.py)
+that leaves out org.freedesktop.portal.Flatpak, which would start a process outside of all this; WebKit's processes are
+started by the Starter (webproc.py). On an older kernel a program made to break out can use it.
+
+What it does not close: what a display server or sound server lets every program do."""
+import configparser
 import ctypes
 import errno
 import os
@@ -31,10 +34,11 @@ import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
-from . import androidroot, isolation, shaders
+from . import androidroot, isolation, shaders, webproc
 from .apkinfo import ApkInfo
 from .paths import Paths
 
+WEBKIT = "libexec/apk-starter"          # the folder of data/flatpak-spawn
 OFF_ENV = "APK_STARTER_CONFINE"         # "0": as before, every app can read what the Flatpak can
 P = "android.permission."
 ALL_FILES = ("MANAGE_EXTERNAL_STORAGE", "READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE")
@@ -50,10 +54,12 @@ CAMERAS = ("video", "media", "v4l")
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446
 VERSION = 1                             # LANDLOCK_CREATE_RULESET_VERSION
 PATH_BENEATH = 1
+SOCKETS = 9                             # the version that guards sockets
 EXECUTE, WRITE_FILE, READ_FILE, READ_DIR, TRUNCATE = 1 << 0, 1 << 1, 1 << 2, 1 << 3, 1 << 14
 ALL = (1 << 15) - 1                     # up to TRUNCATE (version 3)
 READ = EXECUTE | READ_FILE | READ_DIR
-FILE = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE       # what a rule for a single file may hold
+CONNECT = 1 << 16                       # LANDLOCK_ACCESS_FS_RESOLVE_UNIX (version 9)
+FILE = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | CONNECT        # what a rule for a single file may hold
 PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP = 38, 22
 
 # asm/unistd: socket, io_uring_setup (could open sockets past the filter; Android keeps it from apps as well)
@@ -80,8 +86,9 @@ def has(info: ApkInfo, denied: Iterable[str], names: Iterable[str]) -> bool:
     return any(P + n in info.permissions and P + n not in off for n in names)
 
 
-def _ruleset(rules: list[tuple[Path, int]]) -> int:
-    handled = ALL if landlock_version() >= 3 else ALL & ~TRUNCATE
+def _ruleset(rules: list[tuple[Path, int]], sockets: bool = False) -> int:
+    version = landlock_version()
+    handled = (ALL if version >= 3 else ALL & ~TRUNCATE) | (CONNECT if sockets else 0)
     attr = struct.pack("Q", handled)
     ruleset = _libc.syscall(CREATE_RULESET, attr, ctypes.c_size_t(len(attr)), 0)
     if ruleset < 0:
@@ -120,6 +127,20 @@ def _filter(internet: bool) -> bytes:
     return b"".join(struct.pack("HBBI", *line) for line in program)
 
 
+def _sockets(folders: Iterable[Path], without: Iterable[Path]) -> list[Path]:
+    """The sockets of the desktop that the Flatpak has: display, sound, system bus, ..."""
+    out, left_out = [], {p.resolve() for p in without}
+    for folder in folders:
+        for where, dirs, files in os.walk(folder):
+            # the host's files and the document portal hold thousands of files and no sockets
+            dirs[:] = [d for d in dirs if d not in ("host", "doc")]
+            for name in files:
+                path = Path(where, name)
+                if path.is_socket() and path.resolve() not in left_out:
+                    out.append(path)
+    return out
+
+
 def app_folder(info: ApkInfo) -> str:
     """The name of the app's folder in Downloads."""
     return (re.sub(r"[/\x00-\x1f\"$`\\]", "", info.label).strip(" .") or info.package)[:80]
@@ -134,7 +155,8 @@ class Confined(isolation.Sandbox):
         self.graphics = graphics or env         # the app's environment, which chooses GTK's renderer
         self.info, self.denied, self.files = info, tuple(denied), tuple(files)
         # the process IDs of two Flatpak instances are often the same
-        self.relay = self.sockets / f"{secrets.token_hex(8)}.relay"
+        name = secrets.token_hex(8)
+        self.relay, self.bus = self.sockets / f"{name}.relay", self.sockets / f"{name}.bus"
         self.saved: Path | None = None          # the app's folder in Downloads
         self.apply: Callable[[], None] | None = None
 
@@ -152,8 +174,39 @@ class Confined(isolation.Sandbox):
             shutil.rmtree(cache, ignore_errors=True)
         isolation._link(cache, shared)
         shaders.copy_to(self.paths, self.graphics, self.home / "cache")
-        self.apply = self._prepare(self._rules())
+        if landlock_version() >= SOCKETS:
+            self._start_proxy()
         self._start_relay()
+        self.apply = self._prepare(self._rules())
+
+    def bus_rules(self) -> list[str]:
+        """What the Flatpak may do on the session bus (its manifest and what Flatpak always allows), without
+        org.freedesktop.portal.Flatpak."""
+        info = configparser.ConfigParser(delimiters=("=",), interpolation=None)
+        info.optionxform = str
+        info.read("/.flatpak-info", encoding="utf-8")
+        rules = ["--filter"]
+        if name := self.env.get("FLATPAK_ID"):
+            rules += [f"--own={name}", f"--own={name}.*"]
+        if info.has_section("Session Bus Policy"):
+            rules += [f"--{policy}={name}" for name, policy in info["Session Bus Policy"].items()
+                      if policy in ("see", "talk", "own")]
+        return [*rules, *(f"--talk=org.freedesktop.portal.{name}" for name in ("Desktop", "Documents", "IBus", "Fcitx"))]
+
+    def spawn(self, request: dict, fds: list[int], caller: socket.socket) -> int:
+        argv = request["spawn"]
+        if self._proxy is None or not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
+            raise ValueError("malformed request")
+        wanted = webproc.Request(argv, has(self.info, (), ("INTERNET",)))
+        if len(fds) != len(wanted.forward):
+            raise ValueError("malformed request")
+        rw, ro, _rw_try, _ro_try = self.exposed()
+        exposed = webproc.open_exposed(wanted.expose, rw, ro)
+        try:
+            return webproc.run(wanted, fds, exposed, caller, self.env["DBUS_SESSION_BUS_ADDRESS"])
+        finally:
+            for fd in (*exposed[0], *exposed[1]):
+                os.close(fd)
 
     def _user_dirs(self) -> dict[str, Path]:
         home = Path(self.env.get("HOME", "/"))
@@ -178,6 +231,10 @@ class Confined(isolation.Sandbox):
         # GLib and GTK read what the Flatpak may do; without it GLib says that there is no network
         ro.append(Path("/.flatpak-info"))
         rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
+        if self._proxy is not None:
+            real = Path(self.env["DBUS_SESSION_BUS_ADDRESS"].partition("path=")[2].partition(",")[0])
+            rules += [(p, CONNECT) for p in (self.bus, self.relay, Path("/tmp/.X11-unix"),
+                                             *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), (real,)))]
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():
                 continue
@@ -195,7 +252,7 @@ class Confined(isolation.Sandbox):
 
     def _prepare(self, rules: list[tuple[Path, int]]) -> Callable[[], None]:
         """Everything is made here: between fork() and exec() only the three calls remain."""
-        ruleset = _ruleset(rules)
+        ruleset = _ruleset(rules, self._proxy is not None)
         self._ruleset_fd = ruleset
         code = _filter(has(self.info, (), ("INTERNET",)))
         buffer = ctypes.create_string_buffer(code, len(code))
@@ -215,6 +272,9 @@ class Confined(isolation.Sandbox):
         kept = {k: env[k] for k in isolation.NOT_INHERITED if k in env and k != isolation.RELAY_ENV}
         if self.saved is not None:
             kept["ATL_SAVE_DIR"] = str(self.saved)
+        if self._proxy is not None:
+            kept["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={self.bus}"
+            kept["PATH"] = f"{self.paths.prefix / WEBKIT}:{env.get('PATH', '/usr/bin')}"
         return {**super().child_env(env), **kept}
 
     def close(self) -> None:
