@@ -782,7 +782,21 @@ public class File
         if (isInvalid()) {
             return false;
         }
+        if (isSystemPath(getAbsolutePath())) {
+            return false;
+        }
         return fs.checkAccess(this, FileSystem.ACCESS_WRITE);
+    }
+
+    /* ATL: / and /etc belong to the user in a Flatpak. An app cannot write there (Landlock, which access() does not
+     * know of), and takes a writable system for a rooted device. */
+    private static boolean isSystemPath(String path) {
+        for (String system : new String[] {"/system", "/etc", "/vendor", "/sys", "/apex"}) {
+            if (path.startsWith(system) && (path.length() == system.length() || path.charAt(system.length()) == '/')) {
+                return true;
+            }
+        }
+        return path.equals("/");
     }
 
     /* ATL hack: File.exists() always returns true for these files */

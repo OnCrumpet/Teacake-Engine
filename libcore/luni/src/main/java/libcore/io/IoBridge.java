@@ -367,6 +367,16 @@ public final class IoBridge {
         }
     }
 
+    /** On a kernel without IPv6 the sockets are IPv4 ones and only have the IPv4 option set before. */
+    private static void setIPv6Option(FileDescriptor fd, int option, int value) throws ErrnoException {
+        try {
+            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, option, value);
+        } catch (ErrnoException e) {
+            if (e.errno != ENOPROTOOPT)
+                throw e;
+        }
+    }
+
     private static void setSocketOptionErrno(FileDescriptor fd, int option, Object value) throws ErrnoException, SocketException {
         switch (option) {
         case SocketOptions.IP_MULTICAST_IF:
@@ -377,12 +387,12 @@ public final class IoBridge {
             }
             // Although IPv6 was cleaned up to use int, IPv4 uses an ip_mreqn containing an int.
             Libcore.os.setsockoptIpMreqn(fd, IPPROTO_IP, IP_MULTICAST_IF, nif.getIndex());
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, nif.getIndex());
+            setIPv6Option(fd, IPV6_MULTICAST_IF, nif.getIndex());
             return;
         case SocketOptions.IP_MULTICAST_IF2:
             // Although IPv6 was cleaned up to use int, IPv4 uses an ip_mreqn containing an int.
             Libcore.os.setsockoptIpMreqn(fd, IPPROTO_IP, IP_MULTICAST_IF, (Integer) value);
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF, (Integer) value);
+            setIPv6Option(fd, IPV6_MULTICAST_IF, (Integer) value);
             return;
         case SocketOptions.IP_MULTICAST_LOOP:
             // Although IPv6 was cleaned up to use int, IPv4 multicast loopback uses a byte.
@@ -390,21 +400,21 @@ public final class IoBridge {
             // uses a value that means "isDisabled" so we NEGATE the system call value here.
             int enable = booleanToInt(!((Boolean) value));
             Libcore.os.setsockoptByte(fd, IPPROTO_IP, IP_MULTICAST_LOOP, enable);
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP, enable);
+            setIPv6Option(fd, IPV6_MULTICAST_LOOP, enable);
             return;
         case IoBridge.JAVA_IP_MULTICAST_TTL:
             // Although IPv6 was cleaned up to use int, and IPv4 non-multicast TTL uses int,
             // IPv4 multicast TTL uses a byte.
             Libcore.os.setsockoptByte(fd, IPPROTO_IP, IP_MULTICAST_TTL, (Integer) value);
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS, (Integer) value);
+            setIPv6Option(fd, IPV6_MULTICAST_HOPS, (Integer) value);
             return;
         case IoBridge.JAVA_IP_TTL:
             Libcore.os.setsockoptInt(fd, IPPROTO_IP, IP_TTL, (Integer) value);
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_UNICAST_HOPS, (Integer) value);
+            setIPv6Option(fd, IPV6_UNICAST_HOPS, (Integer) value);
             return;
         case SocketOptions.IP_TOS:
             Libcore.os.setsockoptInt(fd, IPPROTO_IP, IP_TOS, (Integer) value);
-            Libcore.os.setsockoptInt(fd, IPPROTO_IPV6, IPV6_TCLASS, (Integer) value);
+            setIPv6Option(fd, IPV6_TCLASS, (Integer) value);
             return;
         case SocketOptions.SO_BROADCAST:
             Libcore.os.setsockoptInt(fd, SOL_SOCKET, SO_BROADCAST, booleanToInt((Boolean) value));
