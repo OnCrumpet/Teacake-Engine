@@ -40,6 +40,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.CaptioningManager;
 import android.view.inputmethod.InputMethodManager;
 import com.android.internal.policy.PhoneLayoutInflater;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -517,6 +518,16 @@ public final class ContextImpl extends Context {
 		} else {
 			if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
 				share(intent, chooser_title);
+				return;
+			} else if ((DesktopImport.isEvent(intent) || DesktopImport.isContact(intent)) && !getPackageManager().isOwnActivity(intent)) {
+				File file = DesktopImport.file(this, intent);
+				if (file != null) {
+					try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)) {
+						nativeOpenFile(fd.getFd());
+					} catch (IOException e) {
+						Slog.w(TAG, "startActivity: cannot open " + file + ": " + e);
+					}
+				}
 				return;
 			} else if (intent.getData() != null && ("file".equals(intent.getData().getScheme()) || "data".equals(intent.getData().getScheme()))
 			           && this.atl_loaded_app.pkg.packageName.equals(intent.getPackage())

@@ -170,12 +170,18 @@ public class PhotoPicker {
 		return request;
 	}
 
-	/** @hide ATL: the component, if Activity.startActivityForResult() answers the intent with a file dialog; PackageManager then
+	/** @hide ATL: the component, if Activity.startActivityForResult() answers the intent with a dialog; PackageManager then
 	 * names the system's own activity for it, since apps ask before they start one (Flutter's file_picker) */
 	public static String answeredBy(Intent intent) {
 		if (contentRequestForPick(intent) != null || MediaStore.ACTION_PICK_IMAGES.equals(intent.getAction())
 		    || (Intent.ACTION_GET_CONTENT.equals(intent.getAction()) && handlesGetContent(intent)))
 			return "com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity";
+		if (CameraCapture.handles(intent) && android.hardware.Camera.getNumberOfCameras() > 0)
+			return "com.android.camera2/com.android.camera.CaptureActivity";
+		if (DesktopImport.isEvent(intent))
+			return "com.android.calendar/com.android.calendar.event.EditEventActivity";
+		if (DesktopImport.isContact(intent))
+			return "com.android.contacts/com.android.contacts.activities.ContactEditorActivity";
 		if (DocumentsPicker.ACTIONS.contains(intent.getAction()))
 			return "com.android.documentsui/com.android.documentsui.picker.PickActivity";
 		return null;
@@ -190,5 +196,6 @@ public class PhotoPicker {
 	}
 
 	private static final java.util.List<String> SYSTEM_PACKAGES = java.util.Arrays.asList(
-	    "com.android.providers.media.module", "com.android.documentsui", "com.android.settings", "atl");
+	    "com.android.providers.media.module", "com.android.documentsui", "com.android.settings", "com.android.camera2",
+	    "com.android.calendar", "com.android.contacts", "atl");
 }

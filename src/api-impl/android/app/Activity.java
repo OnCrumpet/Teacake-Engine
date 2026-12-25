@@ -801,6 +801,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 					deliverActivityResult(requestCode, resultCode, data);
 				}
 			}).show();
+		} else if (CameraCapture.handles(intent) && android.hardware.Camera.getNumberOfCameras() > 0) {
+			new CameraCapture(this, intent, new CameraCapture.Listener() {
+				@Override
+				public void onCaptured(int resultCode, Intent data) {
+					deliverActivityResult(requestCode, resultCode, data);
+				}
+			}).show();
 		} else if (DocumentsPicker.ownFolder(intent) != null) {
 			Intent data = DocumentsPicker.ownFolder(intent);
 			new android.os.Handler().post(() -> dispatchActivityResult(null, requestCode, RESULT_OK, data, "fileChooserResult"));
@@ -837,6 +844,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				e.printStackTrace();
 				deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
 			}
+		} else if (DesktopImport.isEvent(intent) || DesktopImport.isContact(intent)) {
+			/* like Android's calendar, which gives no result */
+			getApplicationContext().startActivity(intent);
+			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
 		} else {
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());

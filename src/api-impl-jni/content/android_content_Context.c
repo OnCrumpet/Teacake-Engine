@@ -283,7 +283,7 @@ JNIEXPORT void JNICALL Java_android_content_Context_nativeOpenFile(JNIEnv *env, 
 	OpenURI *openuri = open_uri_proxy_new_sync(connection, 0, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", NULL, NULL);
 	GVariantBuilder opt_builder;
 	g_variant_builder_init(&opt_builder, G_VARIANT_TYPE_VARDICT);
-	GUnixFDList *fd_list = g_unix_fd_list_new_from_array(&fd, 1);
+	GUnixFDList *fd_list = g_unix_fd_list_new_from_array((int[]){dup(fd)}, 1); // it closes its own
 	open_uri_call_open_file_sync(openuri, "", g_variant_new("h", 0), g_variant_builder_end(&opt_builder), fd_list, NULL, NULL, NULL, NULL);
 	g_object_unref(fd_list);
 	g_object_unref(openuri);
