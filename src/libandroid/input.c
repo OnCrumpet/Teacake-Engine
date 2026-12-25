@@ -1,12 +1,12 @@
 #include <assert.h>
-#include <fcntl.h>
-#include <poll.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <unistd.h>
 
 #include <gtk/gtk.h>
@@ -127,6 +127,7 @@ struct AInputEvent {
 	struct pointer_coords *coords;	/* (history_size + 1) * pointer_count entries */
 	int64_t inline_time;
 	struct pointer_coords inline_coords;
+	jobject java_event; /* global reference of a key event from an input queue, else NULL */
 };
 
 typedef void AInputQueue;
@@ -440,158 +441,73 @@ jobject AInputEvent_toJava(JNIEnv *env, const struct AInputEvent *e)
 	return obj;
 }
 
-void AInputQueue_detachLooper(AInputQueue *queue)
-{
-	return;
-}
-
-struct android_poll_source {
-	// The identifier of this source.  May be LOOPER_ID_MAIN or
-	// LOOPER_ID_INPUT.
-	int32_t id;
-
-	// The android_app this ident is associated with.
-	struct android_app *app;
-
-	// Function to call to perform the standard processing of data from
-	// this source.
-	void (*process)(struct android_app *app, struct android_poll_source *source);
-};
-
-// TODO: malloc on getEvent and free on finishEvent? malloc isn't very fast though, and events can in principle be pretty frequent
-struct AInputEvent fixme_ugly_current_event;
-
-static int64_t touch_down_time; /* of the last ACTION_DOWN, for AMotionEvent_getDownTime() */
-
-/* the modifier keys of a GDK event as AMETA_* (as getMetaState() of ATL's MotionEvent in views/android_view_View.c) */
-static int32_t meta_state(GdkModifierType state)
-{
-	return (state & GDK_SHIFT_MASK ? AMETA_SHIFT_ON : 0) | (state & GDK_ALT_MASK ? AMETA_ALT_ON : 0) | (state & GDK_CONTROL_MASK ? AMETA_CTRL_ON : 0) |
-	       (state & GDK_SUPER_MASK ? AMETA_META_ON : 0) | (state & GDK_LOCK_MASK ? AMETA_CAPS_LOCK_ON : 0);
-}
-
-static inline void make_touch_event(GdkEvent *event, GtkEventControllerLegacy *event_controller, struct AInputEvent *ainput_event)
-{
-	GtkWidget *window = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(event_controller));
-	GtkWidget *child;
-	double x, y, pressure;
-
-	memset(ainput_event, 0, sizeof(*ainput_event));
-	ainput_event->type = AINPUT_EVENT_TYPE_MOTION;
-	ainput_event->device_id = 1; /* as the MotionEvents of ATL for the pointer events of GTK */
-	ainput_event->source = AINPUT_SOURCE_TOUCHSCREEN;
-	ainput_event->meta_state = meta_state(gdk_event_get_modifier_state(event));
-	ainput_event->x_precision = 1;
-	ainput_event->y_precision = 1;
-	ainput_event->pointer_count = 1;
-	ainput_event->tool_type[0] = AMOTION_EVENT_TOOL_TYPE_FINGER;
-	ainput_event->inline_time = (int64_t)gdk_event_get_time(event) * 1000000; /* ms, as ATL's MotionEvent */
-	/* AOSP's InputReader for devices without a pressure axis: a pointer that touches has pressure 1 */
-	ainput_event->inline_coords.axis[AMOTION_EVENT_AXIS_PRESSURE] = gdk_event_get_axis(event, GDK_AXIS_PRESSURE, &pressure) ? pressure : 1;
-
-	gdk_event_get_position(event, &x, &y);
-	ainput_event->inline_coords.axis[AMOTION_EVENT_AXIS_X] = x;
-	ainput_event->inline_coords.axis[AMOTION_EVENT_AXIS_Y] = y;
-
-	// the window's coordinate system starts at the top left of the header bar, which is not ideal
-	// apps expect it to start at the top left of the area where child widgets get placed, so that
-	// the top left of the window is the same as the top left of a single widget filling the entire window
-	// while it's quite hacky, the following should realistically work for most if not all cases
-	// (the raw coordinates stay those of the window, the difference is the offset of the event)
-	if ((child = gtk_window_get_child(GTK_WINDOW(window)))) {
-		int ret;
-		graphene_point_t p;
-		ret = gtk_widget_compute_point(window, child, &GRAPHENE_POINT_INIT(x, y), &p);
-		assert(ret);
-
-		ainput_event->x_offset = p.x - x;
-		ainput_event->y_offset = p.y - y;
-	}
-
-	switch (gdk_event_get_event_type(event)) {
-		case GDK_BUTTON_PRESS:
-		case GDK_TOUCH_BEGIN:
-			ainput_event->action = AMOTION_EVENT_ACTION_DOWN;
-			touch_down_time = ainput_event->inline_time;
-			break;
-		case GDK_BUTTON_RELEASE:
-		case GDK_TOUCH_END:
-			ainput_event->action = AMOTION_EVENT_ACTION_UP;
-			break;
-		case GDK_MOTION_NOTIFY:
-		case GDK_TOUCH_UPDATE:
-			ainput_event->action = AMOTION_EVENT_ACTION_MOVE;
-			break;
-		default:
-			fprintf(stderr, "%s: %s: passed in GdkEvent is not a touch event or equivalent\n", __FILE__, __func__);
-			break;
-	}
-	ainput_event->down_time = touch_down_time;
-}
-
-static gboolean on_event(GtkEventControllerLegacy *self, GdkEvent *event, int input_queue_pipe_fd)
-{
-	struct AInputEvent ainput_event;
-
-	// TODO: this doesn't work for multitouch
-	switch (gdk_event_get_event_type(event)) {
-		// mouse click/move (currently we convert these to touch events)
-		case GDK_BUTTON_PRESS:
-		case GDK_BUTTON_RELEASE:
-		case GDK_MOTION_NOTIFY:
-			/* ATL_MOUSE_AS_TOUCH (as android_view_View.c): only the primary button is the finger, and a finger
-			 * that does not touch sends nothing (no ACTION_MOVE without ACTION_DOWN) */
-			if (getenv("ATL_MOUSE_AS_TOUCH") &&
-			    !(gdk_event_get_event_type(event) == GDK_MOTION_NOTIFY ? gdk_event_get_modifier_state(event) & GDK_BUTTON1_MASK : gdk_button_event_get_button(event) == GDK_BUTTON_PRIMARY))
-				return false;
-		// touchscreen
-		case GDK_TOUCH_BEGIN:
-		case GDK_TOUCH_END:
-		case GDK_TOUCH_UPDATE:
-			make_touch_event(event, self, &ainput_event);
-			write(input_queue_pipe_fd, &ainput_event, sizeof(struct AInputEvent));
-			break;
-		default:
-			return false;
-			break;
-	}
-
-	return true;
-}
-
-// FIXME put this in a header file
+/* AOSP android_view_InputQueue.cpp: the window's events for a native activity. The Java side (android.view.InputQueue)
+ * adds them on the main thread, the app takes them on the thread whose looper it attached; the eventfd is readable
+ * while there are any. A key that the app finishes as not handled goes back to Java, for BACK and the like. */
 struct input_queue {
+	GMutex mutex;
+	GQueue events; /* struct AInputEvent* */
 	int fd;
-	GtkEventController *controller;
+	struct ALooper *looper;
+	jobject java_queue;
+	jmethodID on_key_unhandled;
 };
+
+int ALooper_removeFd(struct ALooper *looper, int fd);
+
+struct input_queue *atl_input_queue_new(JNIEnv *env, jobject java_queue)
+{
+	struct input_queue *queue = calloc(1, sizeof(*queue));
+	g_mutex_init(&queue->mutex);
+	g_queue_init(&queue->events);
+	queue->fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+	queue->java_queue = (*env)->NewGlobalRef(env, java_queue);
+	queue->on_key_unhandled = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, java_queue), "onKeyUnhandled", "(Landroid/view/KeyEvent;)V");
+	return queue;
+}
+
+void atl_input_queue_send(JNIEnv *env, struct input_queue *queue, jobject java_event, bool is_key)
+{
+	struct AInputEvent *event = (struct AInputEvent *)(is_key ? AKeyEvent_fromJava(env, java_event) : AMotionEvent_fromJava(env, java_event));
+	if (!event)
+		return;
+	if (is_key)
+		event->java_event = (*env)->NewGlobalRef(env, java_event);
+	g_mutex_lock(&queue->mutex);
+	g_queue_push_tail(&queue->events, event);
+	eventfd_write(queue->fd, 1);
+	g_mutex_unlock(&queue->mutex);
+}
+
+void AInputQueue_detachLooper(struct input_queue *queue)
+{
+	g_mutex_lock(&queue->mutex);
+	struct ALooper *looper = queue->looper;
+	queue->looper = NULL;
+	g_mutex_unlock(&queue->mutex);
+	if (looper)
+		ALooper_removeFd(looper, queue->fd);
+}
 
 void AInputQueue_attachLooper(struct input_queue *queue, struct ALooper *looper, int ident, Looper_callbackFunc callback, void *data)
 {
-	struct android_poll_source *poll_source = (struct android_poll_source *)data;
-	//printf("AInputQueue_attachLooper called: queue: %p, looper: %p, ident: %d, callback %p, data: %p, process_func: %p\n", queue, looper, ident, callback, poll_source, poll_source ? poll_source->process : 0);
-	if (poll_source == NULL)
-		return;
-	int input_queue_pipe[2];
-	if (pipe(input_queue_pipe)) {
-		fprintf(stderr, "could not create pipe: %s", strerror(errno));
-		return;
-	}
-	fcntl(input_queue_pipe[0], F_SETFL, O_NONBLOCK);
-	ALooper_addFd(looper, input_queue_pipe[0], ident, (1 << 0) /*? ALOOPER_EVENT_INPUT*/, callback, data);
-	g_signal_connect(queue->controller, "event", G_CALLBACK(on_event), GINT_TO_POINTER(input_queue_pipe[1]));
-	queue->fd = input_queue_pipe[0];
+	AInputQueue_detachLooper(queue);
+	g_mutex_lock(&queue->mutex);
+	queue->looper = looper;
+	g_mutex_unlock(&queue->mutex);
+	ALooper_addFd(looper, queue->fd, ident, (1 << 0) /* ALOOPER_EVENT_INPUT */, callback, data);
 }
 
 int32_t AInputQueue_getEvent(struct input_queue *queue, struct AInputEvent **outEvent)
 {
-	if (read(queue->fd, &fixme_ugly_current_event, sizeof(struct AInputEvent)) == sizeof(struct AInputEvent)) {
-		fixme_ugly_current_event.sample_time = &fixme_ugly_current_event.inline_time;
-		fixme_ugly_current_event.coords = &fixme_ugly_current_event.inline_coords;
-		*outEvent = &fixme_ugly_current_event;
-		return 0;
-	} else {
-		return -1; // no events or error
+	g_mutex_lock(&queue->mutex);
+	*outEvent = g_queue_pop_head(&queue->events);
+	if (g_queue_is_empty(&queue->events)) {
+		eventfd_t count;
+		eventfd_read(queue->fd, &count);
 	}
+	g_mutex_unlock(&queue->mutex);
+	return *outEvent ? 0 : -EWOULDBLOCK;
 }
 
 int32_t AInputQueue_preDispatchEvent(AInputQueue *queue, struct AInputEvent *event)
@@ -599,9 +515,17 @@ int32_t AInputQueue_preDispatchEvent(AInputQueue *queue, struct AInputEvent *eve
 	return 0; // we don't want to claim the event for ourselves, let the app process it
 }
 
-void AInputQueue_finishEvent(AInputQueue *queue, struct AInputEvent *event, int handled)
+void AInputQueue_finishEvent(struct input_queue *queue, struct AInputEvent *event, int handled)
 {
-	// should we do something here?
+	if (event->java_event) {
+		JNIEnv *env = ndk_jni_env();
+		if (!handled) {
+			(*env)->CallVoidMethod(env, queue->java_queue, queue->on_key_unhandled, event->java_event);
+			ndk_jni_threw(env, "InputQueue.onKeyUnhandled");
+		}
+		(*env)->DeleteGlobalRef(env, event->java_event);
+	}
+	AInputEvent_release(event);
 }
 
 int32_t AKeyEvent_getKeyCode(struct AInputEvent *event)
@@ -610,10 +534,13 @@ int32_t AKeyEvent_getKeyCode(struct AInputEvent *event)
 	return event->key_code;
 }
 
-/* AOSP input.h: 1 with events, 0 without, negative on an error (poll() of the single pipe gives just that) */
+/* AOSP input.h: 1 with events, 0 without */
 int32_t AInputQueue_hasEvents(struct input_queue *queue)
 {
-	return poll(&(struct pollfd){.fd = queue->fd, .events = POLLIN}, 1, 0);
+	g_mutex_lock(&queue->mutex);
+	bool has_events = !g_queue_is_empty(&queue->events);
+	g_mutex_unlock(&queue->mutex);
+	return has_events;
 }
 
 /* AOSP android_view_InputQueue_getNativePtr() */

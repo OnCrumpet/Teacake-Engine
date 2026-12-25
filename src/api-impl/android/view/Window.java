@@ -1092,6 +1092,10 @@ public class Window {
 
 		@Override
 		public boolean dispatchTouchEvent(MotionEvent ev) {
+			if (mInputQueue != null) {
+				mInputQueue.send(ev);
+				return true;
+			}
 			final Callback cb = getCallback();
 			return cb != null ? cb.dispatchTouchEvent(ev) : super.dispatchTouchEvent(ev);
 		}
@@ -1104,6 +1108,10 @@ public class Window {
 
 		@Override
 		public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+			if (mInputQueue != null) {
+				mInputQueue.send(ev);
+				return true;
+			}
 			final Callback cb = getCallback();
 			return cb != null ? cb.dispatchGenericMotionEvent(ev) : super.dispatchGenericMotionEvent(ev);
 		}
@@ -1153,6 +1161,14 @@ public class Window {
 	 * (PhoneFallbackEventHandler: the media keys go to the media button session). */
 	@Export
 	public boolean dispatchKeyEventFromNative(KeyEvent event) {
+		if (mInputQueue != null) {
+			mInputQueue.send(event);
+			return true;
+		}
+		return dispatchKeyToWindow(event);
+	}
+
+	private boolean dispatchKeyToWindow(KeyEvent event) {
 		final int keyCode = event.getKeyCode();
 		final boolean isDown = event.getAction() == KeyEvent.ACTION_DOWN;
 		final Window.Callback cb = getCallback();
@@ -1309,7 +1325,22 @@ public class Window {
 	}
 
 	public void takeInputQueue(InputQueue.Callback callback) {
-		take_input_queue(native_window, callback, new InputQueue());
+		mInputQueue = callback != null ? new InputQueue(this) : null;
+		/* AOSP ViewRootImpl.setView(): after the activity was created, started and resumed */
+		if (callback != null) {
+			final InputQueue queue = mInputQueue;
+			new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> callback.onInputQueueCreated(queue));
+		}
+	}
+
+	private InputQueue mInputQueue;
+
+	/* a key that the app got from the input queue and did not handle: the way of the other keys; as with those, Escape
+	 * stands for BACK in the end (android_app_Activity.c) */
+	void onInputQueueKeyUnhandled(KeyEvent event) {
+		if (dispatchKeyToWindow(event) || event.getKeyCode() != KeyEvent.KEYCODE_ESCAPE || event.isCanceled())
+			return;
+		dispatchKeyEventFromNative(new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), KeyEvent.KEYCODE_BACK, event.getRepeatCount()));
 	}
 
 	/* AOSP PhoneWindow.requestFeature() */
@@ -1975,7 +2006,6 @@ public class Window {
 	}
 
 	private native void set_title(long native_window, String title);
-	public native void take_input_queue(long native_window, InputQueue.Callback callback, InputQueue queue);
 	public native void set_layout(long native_window, int width, int height);
 	private static native void set_jobject(long ptr, Window obj);
 	private native void remove_gtk_background(long native_window);
