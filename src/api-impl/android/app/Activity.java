@@ -1775,6 +1775,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * another process started, over that process's window (parentHandle) */
 	public static native void nativeExportWindow();
 	public static native String nativeWaitWindowHandle(int timeoutMs);
+	/** @hide the app's window on X11, 0 on Wayland */
+	public static native long nativeWindowXid();
 	public static native void nativeShowWindowFor(String parentHandle, String appId);
 	/** @hide ATL: the number of the activities of this process */
 	public static native int nativeActivityCount();
@@ -3048,7 +3050,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
 		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
-		// permission. ATL asks the user for the microphone, the desktop for the camera; there is no other dialog
+		// permission. ATL asks the user for the microphone, its launcher for the files, the desktop for the camera
 		final String[] requested = permissions.clone();
 		final Runnable answer = new Runnable() {
 			public void run() {
@@ -3058,6 +3060,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				onRequestPermissionsResult(requestCode, requested, results, deviceId);
 			}
 		};
+		if (android.atl.FilesPermission.needsQuestion(java.util.Arrays.asList(requested)))
+			android.atl.FilesPermission.ask(() -> requestOthers(requested, answer));
+		else
+			requestOthers(requested, answer);
+	}
+
+	private void requestOthers(String[] requested, Runnable answer) {
 		if (java.util.Arrays.asList(requested).contains(android.Manifest.permission.RECORD_AUDIO)
 		    && android.atl.MicrophonePermission.needsQuestion())
 			new Handler(Looper.getMainLooper()).post(() -> android.atl.MicrophonePermission.ask(this, () -> answerPermissions(requested, answer)));

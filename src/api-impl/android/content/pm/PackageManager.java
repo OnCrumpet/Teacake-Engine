@@ -2565,7 +2565,9 @@ public class PackageManager {
 	public boolean shouldShowRequestPermissionRationale(String permName) {
 		if (checkPermission(permName, android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName) == PERMISSION_GRANTED)
 			return false;
-		if (!deniedByUser(permName) && !(android.Manifest.permission.RECORD_AUDIO.equals(permName) && android.atl.MicrophonePermission.deniedOnce()))
+		if (android.atl.FilesPermission.missing(permName) && !android.atl.FilesPermission.refusedOnce(permName))
+			return false;
+		if (!deniedByUser(permName) && !android.atl.FilesPermission.refusedOnce(permName) && !(android.Manifest.permission.RECORD_AUDIO.equals(permName) && android.atl.MicrophonePermission.deniedOnce()))
 			return false;
 		try {
 			getPermissionInfo(permName, 0);
@@ -2601,7 +2603,7 @@ public class PackageManager {
 	}
 
 	public int checkPermission(String permName, String pkgName) {
-		if (deniedByUser(permName))
+		if (deniedByUser(permName) || android.atl.FilesPermission.missing(permName))
 			return PERMISSION_DENIED;
 		if (permName != null && permName.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
 			return PERMISSION_GRANTED;
@@ -3187,6 +3189,18 @@ public class PackageManager {
 					}
 				}
 			}
+		}
+
+		/* the page of Android's settings that apps open for "all files access" (PackageInstaller.handlePackageIntent()) */
+		if (activity_info == null && intent.getComponent() == null
+		    && (android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction())
+		        || android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction()))) {
+			activity_info = new ActivityInfo();
+			activity_info.packageName = "com.android.settings";
+			activity_info.name = "com.android.settings.Settings$ManageExternalStorageActivity";
+			activity_info.exported = true;
+			activity_info.applicationInfo = new ApplicationInfo();
+			activity_info.applicationInfo.packageName = activity_info.packageName;
 		}
 
 		if (activity_info == null) {

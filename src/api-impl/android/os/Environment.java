@@ -872,12 +872,12 @@ public class Environment {
 		return Environment.MEDIA_UNKNOWN;
 	}
 
-	/* As on Android, only an app whose manifest names the permission can be one (a file manager); it has it without
-	 * the settings page. The others then ask for the folders they need (ACTION_OPEN_DOCUMENT_TREE). */
+	/* As on Android, only an app whose manifest names the permission can be one (a file manager), once the user has
+	 * allowed it (Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, PackageInstaller). The others then ask for the folders they need (ACTION_OPEN_DOCUMENT_TREE). */
 	public static boolean isExternalStorageManager() {
 		final String permission = android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
 		return android.atl.ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permission)
-		    && !android.content.pm.PackageManager.deniedByUser(permission);
+		    && !android.content.pm.PackageManager.deniedByUser(permission) && !android.atl.FilesPermission.missing(permission);
 	}
 
 	public static boolean isExternalStorageManager(File path) {

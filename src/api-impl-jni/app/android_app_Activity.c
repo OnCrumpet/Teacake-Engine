@@ -1,5 +1,6 @@
 #include <gtk/gtk.h>
 #include <gdk/wayland/gdkwayland.h>
+#include <gdk/x11/gdkx.h>
 #include <libportal/portal.h>
 
 #include <jni.h>
@@ -1480,6 +1481,12 @@ JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeWaitWindowHandle(JNIEn
 	jstring handle = exported_handle ? _JSTRING(exported_handle) : NULL;
 	g_mutex_unlock(&export_lock);
 	return handle;
+}
+
+JNIEXPORT jlong JNICALL Java_android_app_Activity_nativeWindowXid(JNIEnv *env, jclass class)
+{
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+	return surface && GDK_IS_X11_SURFACE(surface) ? gdk_x11_surface_get_xid(surface) : 0;
 }
 
 static gboolean window_ready_when_sized(gpointer user_data)

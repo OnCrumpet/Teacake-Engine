@@ -455,6 +455,7 @@ srcs = [
 	'android/atl/ATLExternalStorageProvider.java',
 	'android/atl/ATLRawDocumentsProvider.java',
 	'android/atl/ATLSecrets.java',
+	'android/atl/FilesPermission.java',
 	'android/atl/MicrophonePermission.java',
 	'android/atl/ATLRemoteContentProvider.java',
 	'android/atl/ATLStubHits.java',

@@ -503,10 +503,25 @@ public class PackageInstaller {
 	 * intents; `result` (may be null) gets an activity result: RESULT_OK, RESULT_CANCELED, or 1
 	 * (RESULT_FIRST_USER, failed) like UninstallerActivity with EXTRA_RETURN_RESULT. */
 	public static boolean handlePackageIntent(Context context, Intent intent, final java.util.function.IntConsumer result) {
-		Uri data = intent != null ? intent.getData() : null;
-		if (data == null)
+		if (intent == null)
 			return false;
 		String action = intent.getAction();
+		/* the settings page for "all files access": the launcher's question */
+		if (android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION.equals(action)
+		    || android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION.equals(action)) {
+			final Runnable back = () -> {
+				if (result != null)
+					result.accept(0);
+			};
+			if (android.atl.FilesPermission.needsQuestion(Arrays.asList(android.Manifest.permission.MANAGE_EXTERNAL_STORAGE)))
+				android.atl.FilesPermission.ask(back);
+			else
+				new Handler(Looper.getMainLooper()).post(back);
+			return true;
+		}
+		Uri data = intent.getData();
+		if (data == null)
+			return false;
 		if ("package".equals(data.getScheme())) {
 			String packageName = data.getSchemeSpecificPart();
 			if (Intent.ACTION_DELETE.equals(action) || Intent.ACTION_UNINSTALL_PACKAGE.equals(action)) {
