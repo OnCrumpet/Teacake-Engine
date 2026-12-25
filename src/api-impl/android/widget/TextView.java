@@ -386,7 +386,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		if (mParagraphSelection != null)
 			mParagraphSelection.onTextChanged();
 		/* (Button and EditText have widgets of their own, not the label) */
-		if (mTransformed instanceof Spanned && !(this instanceof Button || this instanceof EditText) && hasParagraphSpans((Spanned)mTransformed)) {
+		if (mTransformed instanceof Spanned && !(this instanceof EditText) && hasParagraphSpans((Spanned)mTransformed)) {
 			showParagraphLayout(true);
 			return;
 		}
@@ -2218,7 +2218,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		stopMarquee();
 		int width = getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight();
 		if (mEllipsize != TextUtils.TruncateAt.MARQUEE || width <= 0 || !(isSelected() || isFocused()) || !isAttachedToWindow() || mParagraphText
-		    || mTransformed == null || !(mSingleLine || (mMaxMode == LINES && mMaximum == 1)) || this instanceof Button || this instanceof EditText)
+		    || mTransformed == null || !(mSingleLine || (mMaxMode == LINES && mMaximum == 1)) || this instanceof EditText)
 			return;
 		int lineWidth = (int)Math.ceil(Layout.getDesiredWidth(mTransformed, getPaint()));
 		if (lineWidth <= width)

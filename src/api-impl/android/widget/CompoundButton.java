@@ -62,8 +62,6 @@ public abstract class CompoundButton extends Button implements Checkable {
 
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
-	@Override
-	protected native void nativeSetOnClickListener(long widget);
 
 	@Override
 	public void toggle() {

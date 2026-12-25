@@ -147,7 +147,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTextSize(JNIEnv *
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setPaintFlags(JNIEnv *env, jobject this, jint flags)
 {
 	GtkWidget *box = _PTR(_GET_LONG_FIELD(this, "widget"));
-	if (!GTK_IS_BOX(box)) // EditText (GtkText) and Button have widgets of their own
+	if (!GTK_IS_BOX(box)) // EditText (GtkText) has a widget of its own
 		return;
 	GtkLabel *label = box_get_label(env, box);
 	if (!label)
@@ -163,8 +163,6 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setPaintFlags(JNIEnv
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setWrap(JNIEnv *env, jobject this, jboolean wrap)
 {
 	GtkWidget *box = _PTR(_GET_LONG_FIELD(this, "widget"));
-	if (GTK_IS_BUTTON(box)) // the box of its label is in the GtkButton
-		box = gtk_button_get_child(GTK_BUTTON(box));
 	if (!GTK_IS_BOX(box)) // EditText (GtkText) has a widget of its own
 		return;
 	GtkLabel *label = box_get_label(env, box);
@@ -175,7 +173,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setWrap(JNIEnv *env,
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLines(JNIEnv *env, jobject this, jint lines, jint ellipsize_mode)
 {
 	GtkWidget *widget = _PTR(_GET_LONG_FIELD(this, "widget"));
-	GtkLabel *label = box_get_label(env, GTK_IS_BUTTON(widget) ? gtk_button_get_child(GTK_BUTTON(widget)) : widget);
+	GtkLabel *label = box_get_label(env, widget);
 	if (!label)
 		return;
 	gtk_label_set_lines(label, lines);
@@ -185,8 +183,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLines(JNIEnv *env
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setAlignment(JNIEnv *env, jobject this, jfloat xalign, jfloat yalign, jfloat start)
 {
 	GtkWidget *widget = _PTR(_GET_LONG_FIELD(this, "widget"));
-	/* a Button has the box of its label in a GtkButton */
-	GtkLabel *label = box_get_label(env, GTK_IS_BUTTON(widget) ? gtk_button_get_child(GTK_BUTTON(widget)) : widget);
+	GtkLabel *label = box_get_label(env, widget);
 	if (!label)
 		return;
 	gtk_label_set_xalign(label, xalign);
@@ -239,12 +236,11 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setFontPadding(JNIEn
 	g_object_set_data_full(G_OBJECT(label), "font_padding_style_provider", css_provider, g_object_unref);
 }
 
-/* the letter spacing of the label in pixels (TextView.setLetterSpacing() in ems times the text size); the label of a
- * Button is the one in the GtkButton's box */
+/* the letter spacing of the label in pixels (TextView.setLetterSpacing() in ems times the text size) */
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing(JNIEnv *env, jobject this, jlong widget_ptr, jfloat spacing)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	GtkLabel *label = box_get_label(env, GTK_IS_BUTTON(widget) ? gtk_button_get_child(GTK_BUTTON(widget)) : widget);
+	GtkLabel *label = box_get_label(env, widget);
 	if (!label)
 		return;
 	PangoAttrList *old_attrs = gtk_label_get_attributes(label);
@@ -362,8 +358,6 @@ JNIEXPORT jboolean JNICALL Java_android_widget_TextView_native_1getPlaceholderPo
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawablePadding(JNIEnv *env, jobject this, jlong widget_ptr, jint pad)
 {
 	GtkWidget *box = GTK_WIDGET(_PTR(widget_ptr));
-	if (GTK_IS_BUTTON(box)) // a Button has the box of text and drawable in a GtkButton
-		box = gtk_button_get_child(GTK_BUTTON(box));
 	if (GTK_IS_BOX(box))
 		gtk_box_set_spacing(GTK_BOX(box), pad);
 }
@@ -486,12 +480,10 @@ static void box_set_compound_drawable(GtkWidget *box, gboolean first, jobject dr
 }
 
 /* the box holds the label with at most one drawable before and one after it: left and right side by side,
- * else top and bottom above each other (a Button has the box in a GtkButton) */
+ * else top and bottom above each other */
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawables(JNIEnv *env, jobject this, jlong widget_ptr, jobject left, jobject top, jobject right, jobject bottom)
 {
 	GtkWidget *box = GTK_WIDGET(_PTR(widget_ptr));
-	if (GTK_IS_BUTTON(box))
-		box = gtk_button_get_child(GTK_BUTTON(box));
 	gboolean horizontal = left || right;
 	gtk_orientable_set_orientation(GTK_ORIENTABLE(box), horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
 	/* AOSP: the text has the space between the paddings of the drawables, the gravity places it there */
@@ -506,7 +498,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawables
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setSelectable(JNIEnv *env, jobject this, jlong widget_ptr, jboolean selectable)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	GtkLabel *label = box_get_label(env, GTK_IS_BUTTON(widget) ? gtk_button_get_child(GTK_BUTTON(widget)) : widget);
+	GtkLabel *label = box_get_label(env, widget);
 	if (!label)
 		return;
 	gtk_label_set_selectable(label, selectable);
