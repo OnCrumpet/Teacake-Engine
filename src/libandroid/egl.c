@@ -138,6 +138,7 @@ EGLBoolean bionic_eglPresentationTimeANDROID(EGLDisplay dpy, EGLSurface surface,
 }
 
 EGLBoolean bionic_eglSwapBuffers(EGLDisplay display, EGLSurface surface);
+EGLSurface bionic_eglGetCurrentSurface(EGLint readdraw);
 EGLImage bionic_eglCreateImage(EGLDisplay dpy, EGLContext ctx, EGLenum target, EGLClientBuffer buffer, const EGLAttrib *attrib_list);
 EGLImage bionic_eglCreateImageKHR(EGLDisplay dpy, EGLContext ctx, EGLenum target, EGLClientBuffer buffer, const EGLint *attrib_list);
 
@@ -1156,9 +1157,13 @@ EGLBoolean bionic_eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
 	if (!native_window) {
 		return eglMakeCurrent(display, draw, read, context);
 	}
+	EGLBoolean ret = eglMakeCurrent(display, NULL, NULL, context);
+	/* Refused while the context is current in another thread, whose surface this one must not touch: it would take
+	 * the buffers away from it until none is left (Tux Paint shows its progress from two threads) */
+	if (!ret)
+		return ret;
 	table_insert(&draw_surface_hashtable, context, draw);
 	table_insert(&read_surface_hashtable, context, read);
-	EGLBoolean ret = eglMakeCurrent(display, NULL, NULL, context);
 	ATLSurface *atl_surface = draw;
 	if (!atl_surface->unused_buffers) {
 		atl_surface->vsync = g_async_queue_new();
@@ -1269,6 +1274,9 @@ EGLBoolean bionic_eglSwapBuffers(EGLDisplay display, EGLSurface surface)
 		return eglSwapBuffers(display, surface);
 	}
 	ATLSurface *atl_surface = surface;
+	/* EGL_BAD_SURFACE when the surface is not the one this thread draws into */
+	if (bionic_eglGetCurrentSurface(EGL_DRAW) != surface)
+		return eglSwapBuffers(display, EGL_NO_SURFACE);
 
 	if (atl_surface->remote)
 		return remote_swap_buffers(atl_surface);

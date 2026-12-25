@@ -91,10 +91,13 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1offsetRect(JNIEnv *en
 }
 
 /* FOCUS_BLOCK_DESCENDANTS: can-focus of the group's widget covers its descendants, while the group itself
- * takes the focus through its wrapper */
-JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setBlockDescendantsFocus(JNIEnv *env, jobject this, jlong widget_ptr, jboolean block)
+ * takes the focus through its wrapper. FOCUS_AFTER_DESCENDANTS: see wrapper_widget_focus() */
+JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setBlockDescendantsFocus(JNIEnv *env, jobject this, jlong widget_ptr, jboolean block, jboolean after_descendants)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
+	GtkWidget *wrapper = gtk_widget_get_parent(widget);
+	if (WRAPPER_IS_WIDGET(wrapper))
+		WRAPPER_WIDGET(wrapper)->focus_after_descendants = after_descendants;
 	if (block == GPOINTER_TO_INT(g_object_get_data(G_OBJECT(widget), "atl-block-descendants")))
 		return;
 	g_object_set_data(G_OBJECT(widget), "atl-block-descendants", GINT_TO_POINTER(block));

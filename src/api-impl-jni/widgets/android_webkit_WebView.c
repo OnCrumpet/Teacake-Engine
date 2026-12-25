@@ -1422,6 +1422,85 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1finishFileChooser(JNI
 	g_main_context_invoke(NULL, file_chooser_finish_cb, result);
 }
 
+/* alert(), confirm(), prompt() and leaving a page: WebChromeClient.onJsAlert() and the like. The script waits until
+ * the dialog is closed; the types are those of android.webkit.JsDialogHelper */
+static gboolean script_dialog_cb(WebKitWebView *web_view, WebKitScriptDialog *dialog, WrapperWidget *wrapper)
+{
+	int type;
+	switch (webkit_script_dialog_get_dialog_type(dialog)) {
+		case WEBKIT_SCRIPT_DIALOG_ALERT:
+			type = 1;
+			break;
+		case WEBKIT_SCRIPT_DIALOG_CONFIRM:
+			type = 2;
+			break;
+		case WEBKIT_SCRIPT_DIALOG_PROMPT:
+			type = 3;
+			break;
+		case WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM:
+			type = 4;
+			break;
+		default:
+			return FALSE;
+	}
+	JNIEnv *env = get_jni_env();
+	jobject this = webview_jobject(env, wrapper);
+	if (!this)
+		return FALSE;
+	const char *uri = webkit_web_view_get_uri(web_view);
+	const char *text = type == 3 ? webkit_script_dialog_prompt_get_default_text(dialog) : NULL;
+	jstring uri_string = _JSTRING(uri ? uri : "");
+	jstring message = _JSTRING(webkit_script_dialog_get_message(dialog) ?: "");
+	jstring default_text = text ? _JSTRING(text) : NULL;
+	J__WebView__internalScriptDialog(env, this, _INTPTR(webkit_script_dialog_ref(dialog)), type, uri_string, message, default_text);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	(*env)->DeleteLocalRef(env, uri_string);
+	(*env)->DeleteLocalRef(env, message);
+	if (default_text)
+		(*env)->DeleteLocalRef(env, default_text);
+	(*env)->DeleteLocalRef(env, this);
+	return TRUE;
+}
+
+struct script_dialog_result {
+	WebKitScriptDialog *dialog;
+	gboolean confirmed;
+	char *text;
+};
+
+static gboolean script_dialog_finish_cb(gpointer user_data)
+{
+	struct script_dialog_result *result = user_data;
+	WebKitScriptDialogType type = webkit_script_dialog_get_dialog_type(result->dialog);
+	if (type == WEBKIT_SCRIPT_DIALOG_CONFIRM || type == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM)
+		webkit_script_dialog_confirm_set_confirmed(result->dialog, result->confirmed);
+	else if (type == WEBKIT_SCRIPT_DIALOG_PROMPT && result->confirmed)
+		webkit_script_dialog_prompt_set_text(result->dialog, result->text ? result->text : "");
+	webkit_script_dialog_close(result->dialog);
+	webkit_script_dialog_unref(result->dialog);
+	g_free(result->text);
+	g_free(result);
+	return G_SOURCE_REMOVE;
+}
+
+/* the answer to a script dialog, on any thread */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1finishScriptDialog(JNIEnv *env, jclass class, jlong dialog, jboolean confirmed, jstring text)
+{
+	struct script_dialog_result *result = g_new0(struct script_dialog_result, 1);
+	result->dialog = _PTR(dialog);
+	result->confirmed = confirmed;
+	if (text) {
+		const char *chars = (*env)->GetStringUTFChars(env, text, NULL);
+		result->text = g_strdup(chars);
+		(*env)->ReleaseStringUTFChars(env, text, chars);
+	}
+	/* never inside the signal: WebKit still uses the dialog after its handler */
+	g_idle_add_full(G_PRIORITY_DEFAULT, script_dialog_finish_cb, result, NULL);
+}
+
 /* the origin of the page that asks, as Chromium reports it (GURL::GetOrigin().spec(): "scheme://host[:port]/");
  * WebKitGTK's permission requests do not name the frame, so this is the main frame's */
 static char *page_origin(WebKitWebView *web_view)
@@ -1951,6 +2030,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	g_signal_connect(webview, "context-menu", G_CALLBACK(context_menu_cb), NULL);
 	g_signal_connect(webview, "mouse-target-changed", G_CALLBACK(mouse_target_changed_cb), wrapper);
 	g_signal_connect(webview, "run-file-chooser", G_CALLBACK(run_file_chooser_cb), wrapper);
+	g_signal_connect(webview, "script-dialog", G_CALLBACK(script_dialog_cb), wrapper);
 	g_signal_connect(webview, "permission-request", G_CALLBACK(permission_request_cb), wrapper);
 	g_signal_connect(webview, "user-message-received", G_CALLBACK(user_message_received_cb), wrapper);
 	g_signal_connect(webview, "enter-fullscreen", G_CALLBACK(enter_fullscreen_cb), wrapper);

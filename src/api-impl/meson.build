@@ -2615,6 +2615,7 @@ srcs = [
 	'android/webkit/GeolocationPermissions.java',
 	'android/webkit/HttpAuthHandler.java',
 	'android/webkit/JavascriptInterface.java',
+	'android/webkit/JsDialogHelper.java',
 	'android/webkit/JsPromptResult.java',
 	'android/webkit/JsResult.java',
 	'android/webkit/MimeTypeMap.java',

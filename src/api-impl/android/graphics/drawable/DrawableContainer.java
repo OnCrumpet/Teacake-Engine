@@ -37,6 +37,13 @@ public class DrawableContainer extends Drawable implements Drawable.Callback {
 			invalidateSelf();
 			return true;
 		}
+		/* AOSP: no such child, so nothing is drawn (a selector without an item for the state) */
+		if (curIndex >= 0 && (idx < 0 || idx >= state.childCount || state.getChild(idx) == null)) {
+			curIndex = -1;
+			native_selectChild(paintable, 0);
+			invalidateSelf();
+			return true;
+		}
 		return false;
 	}
 

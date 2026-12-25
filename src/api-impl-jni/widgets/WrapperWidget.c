@@ -590,6 +590,25 @@ static gboolean wrapper_widget_contains(GtkWidget *widget, double x, double y)
 	       GTK_WIDGET_CLASS(wrapper_widget_parent_class)->contains(widget, x, y);
 }
 
+/* ViewGroup.FOCUS_AFTER_DESCENDANTS (ScrollView, RecyclerView): Tab goes to the views in the group, the group
+ * itself takes the focus only where none of them does. GTK would stop at the group first. */
+static gboolean wrapper_widget_focus(GtkWidget *widget, GtkDirectionType direction)
+{
+	GtkWidgetClass *parent_class = GTK_WIDGET_CLASS(wrapper_widget_parent_class);
+	if (!WRAPPER_WIDGET(widget)->focus_after_descendants || !gtk_widget_get_focusable(widget) || gtk_widget_has_focus(widget))
+		return parent_class->focus(widget, direction);
+
+	gboolean was_inside = gtk_widget_get_focus_child(widget) != NULL;
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		if (gtk_widget_get_focusable(child))
+			return parent_class->focus(widget, direction); /* GTK's own scroller or list decides */
+	}
+	gtk_widget_set_focusable(widget, FALSE);
+	gboolean ret = parent_class->focus(widget, direction);
+	gtk_widget_set_focusable(widget, TRUE);
+	return ret || (!was_inside && gtk_widget_get_can_focus(widget) && gtk_widget_grab_focus(widget));
+}
+
 static void wrapper_widget_root(GtkWidget *widget);
 
 static void wrapper_widget_class_init(WrapperWidgetClass *class)
@@ -605,6 +624,7 @@ static void wrapper_widget_class_init(WrapperWidgetClass *class)
 	widget_class->snapshot = wrapper_widget_snapshot;
 	widget_class->contains = wrapper_widget_contains;
 	widget_class->root = wrapper_widget_root;
+	widget_class->focus = wrapper_widget_focus;
 
 	object_class->set_property = wrapper_widget_set_property;
 	object_class->get_property = wrapper_widget_get_property;

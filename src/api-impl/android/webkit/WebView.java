@@ -1391,6 +1391,33 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		native_finishFileChooser(request, null);
 	}
 
+	/* AwContentsClientBridge.handleJsAlert() and the like -> WebViewContentsClientAdapter: the app's WebChromeClient
+	 * decides or answers itself; when it does not, the default dialog is shown. Without one the dialog is cancelled.
+	 * Cordova talks to the app with prompt() */
+	@Export
+	void internalScriptDialog(final long dialog, int type, String url, String message, String defaultValue) {
+		final JsPromptResult result = new JsPromptResult(new JsResult.ResultReceiver() {
+			private boolean completed;
+
+			@Override
+			public void onJsResultComplete(JsResult result) {
+				synchronized (this) {
+					if (completed)
+						return;
+					completed = true;
+				}
+				native_finishScriptDialog(dialog, result.getResult(), ((JsPromptResult)result).getStringResult());
+			}
+		});
+		if (webChromeClient == null) {
+			result.cancel();
+			return;
+		}
+		JsDialogHelper helper = new JsDialogHelper(result, type, defaultValue, message, internalToAppUrl(url));
+		if (!helper.invokeCallback(webChromeClient, this))
+			helper.showDialog(getContext());
+	}
+
 	private static int uploadNumber;
 
 	private String[] filesForUpload(android.net.Uri[] uris) {
@@ -2134,6 +2161,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	private native long native_enterFullscreen(long widget, long fullScreenWidget);
 	private native long native_exitFullscreen(long widget, long placeholder);
 	private static native void native_finishFileChooser(long request, String[] paths);
+	private static native void native_finishScriptDialog(long dialog, boolean confirmed, String text);
 	private static native void native_finishPermission(long request, boolean allow);
 	static native void native_releaseRequest(long request);
 	private native void native_postToFrame(long widget, long frame, long document, String name, String data);

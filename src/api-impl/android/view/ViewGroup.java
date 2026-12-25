@@ -1532,9 +1532,10 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		}
 		mGroupFlags &= ~FLAG_MASK_FOCUSABILITY;
 		mGroupFlags |= (focusability & FLAG_MASK_FOCUSABILITY);
-		gtk(() -> native_setBlockDescendantsFocus(widget, focusability == FOCUS_BLOCK_DESCENDANTS));
+		gtk(() -> native_setBlockDescendantsFocus(widget, focusability == FOCUS_BLOCK_DESCENDANTS,
+				focusability == FOCUS_AFTER_DESCENDANTS));
 	}
-	private native void native_setBlockDescendantsFocus(long widget, boolean block);
+	private native void native_setBlockDescendantsFocus(long widget, boolean block, boolean afterDescendants);
 
 	/* AOSP, without PFLAG_WANTS_FOCUS (GTK keeps the focus of a view that is not laid out yet) */
 	@Override

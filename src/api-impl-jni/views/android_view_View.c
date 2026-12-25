@@ -1603,6 +1603,20 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setNativeFocusable(JNIEnv 
 			gtk_widget_set_focusable(widget, TRUE);
 			g_object_set_data(G_OBJECT(widget), "atl-not-focusable-self", NULL);
 		}
+		/* the wrapper of a group that handles keys itself takes the focus as well (see
+		 * wrapper_widget_set_jobject()): Tab stopped at the text of a message box, whose ScrollView is
+		 * not focusable, and Enter did not press its button */
+		GtkWidget *wrapper = gtk_widget_get_parent(widget);
+		if (WRAPPER_IS_WIDGET(wrapper) && !g_object_get_data(G_OBJECT(wrapper), "keyboard-focusable")) {
+			gboolean ours_wrapper = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(wrapper), "atl-not-focusable-self"));
+			if (!focusable && !ours_wrapper && gtk_widget_get_focusable(wrapper)) {
+				gtk_widget_set_focusable(wrapper, FALSE);
+				g_object_set_data(G_OBJECT(wrapper), "atl-not-focusable-self", GINT_TO_POINTER(1));
+			} else if (focusable && ours_wrapper) {
+				gtk_widget_set_focusable(wrapper, TRUE);
+				g_object_set_data(G_OBJECT(wrapper), "atl-not-focusable-self", NULL);
+			}
+		}
 		return;
 	}
 
