@@ -76,3 +76,9 @@ void __attribute__((noreturn)) __android_log_assert(const char *condition, const
 	fprintf(stderr, "%s: %s\n", tag ? tag : "", text);
 	abort();
 }
+
+/* messages for the platform's own security log */
+int __android_log_error_write(int tag, const char *subtag, int uid, const char *data, unsigned length)
+{
+	return 0;
+}

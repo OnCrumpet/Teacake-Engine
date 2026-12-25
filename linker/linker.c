@@ -2922,11 +2922,6 @@ static inline bool apkenv_apply_packed_relocs(soinfo *si, const uint8_t* packed_
 #endif
 			// FIXME: clean up apkenv_reloc_library so we don't need to do this
 			// (this function expects an array, and will probably be extra slow like this)
-#if defined(USE_RELA)
-			fprintf(stderr, "calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx, .r_addend = 0x%lx}\n", reloc.r_offset, reloc.r_info, reloc.r_addend);
-#else
-			fprintf(stderr, "calling apkenv_reloc_library with packed reloc: {.offset = 0x%lx, .r_info = 0x%lx}\n", reloc.r_offset, reloc.r_info);
-#endif
 			ret = apkenv_reloc_library(si, &reloc, 1);
 			if (unlikely(ret))
 				return false;

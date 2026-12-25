@@ -2,7 +2,7 @@
  * Programs for Android: apps ship them in their native library directory (lib/<abi>/libNAME.so, an executable with
  * the interpreter /system/bin/linker64) and start them with ProcessBuilder or execve(). The kernel cannot start
  * them here, there is no such interpreter; bionic_exec (main_executable/bionic_exec.c) loads them with the shim
- * linker instead.
+ * linker instead. On x86_64 it also takes programs for arm64, which Berberis translates.
  */
 #include <alloca.h>
 #include <elf.h>
@@ -18,7 +18,8 @@
 
 #define SYSTEM_BIN "/system/bin/"
 
-/* whether the file is an executable for Android and this processor. Only async-signal-safe calls here and below:
+/* whether bionic_exec can run the file: an executable for Android and this processor, or on x86_64 any for arm64
+ * (static ones too: the kernel cannot run these either). Only async-signal-safe calls here and below:
  * they run between fork() and execve(). */
 static bool is_android_program(const char *file)
 {
@@ -30,7 +31,7 @@ static bool is_android_program(const char *file)
 	if (pread(fd, &header, sizeof(header), 0) == sizeof(header) && !memcmp(header.e_ident, ELFMAG, SELFMAG) &&
 	    header.e_ident[EI_CLASS] == (sizeof(void *) == 8 ? ELFCLASS64 : ELFCLASS32) &&
 #if defined(__x86_64__)
-	    header.e_machine == EM_X86_64 &&
+	    (header.e_machine == EM_X86_64 || header.e_machine == EM_AARCH64) &&
 #elif defined(__aarch64__)
 	    header.e_machine == EM_AARCH64 &&
 #elif defined(__i386__)
@@ -39,6 +40,12 @@ static bool is_android_program(const char *file)
 	    header.e_machine == EM_ARM &&
 #endif
 	    header.e_phentsize == sizeof(ElfW(Phdr))) {
+#if defined(__x86_64__)
+		if (header.e_machine == EM_AARCH64) {
+			close(fd);
+			return header.e_type == ET_EXEC || header.e_type == ET_DYN;
+		}
+#endif
 		for (int i = 0; i < header.e_phnum && !found; i++) {
 			ElfW(Phdr) segment;
 			char interpreter[sizeof(SYSTEM_BIN "linker") - 1];
