@@ -407,6 +407,14 @@ static gboolean parent_clips_children(GtkWidget *wrapper)
 	return !parent || !WRAPPER_IS_WIDGET(parent) || WRAPPER_WIDGET(parent)->clip_children;
 }
 
+/* A view that takes touches gets them inside its bounds only, which is what GTK's hidden overflow does for its children
+ * too. It also cuts what they draw, so it is off where the view may draw outside of its bounds (React Native's
+ * headings that stick out of their card). */
+void wrapper_widget_update_overflow(GtkWidget *wrapper)
+{
+	gtk_widget_set_overflow(wrapper, WRAPPER_WIDGET(wrapper)->needs_allocation && parent_clips_children(wrapper) ? GTK_OVERFLOW_HIDDEN : GTK_OVERFLOW_VISIBLE);
+}
+
 /* android.view.animation.Transformation.TYPE_ALPHA and TYPE_MATRIX */
 #define TRANSFORMATION_TYPE_ALPHA 0x1
 #define TRANSFORMATION_TYPE_MATRIX 0x2

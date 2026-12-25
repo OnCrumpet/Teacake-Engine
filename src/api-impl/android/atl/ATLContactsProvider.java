@@ -55,7 +55,12 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 			{"groups", GROUPS}, {"groups/#", GROUPS_ID}, {"groups_summary", GROUPS_SUMMARY}, {"aggregation_exceptions", AGGREGATION}, {"settings", SETTINGS},
 			{"syncstate", SYNCSTATE}, {"syncstate/#", SYNCSTATE_ID}, {"directories", DIRECTORIES}, {"directories/#", DIRECTORIES}, {"provider_status", PROVIDER_STATUS},
 			{"deleted_contacts", DELETED_CONTACTS}, {"profile", EMPTY}, {"profile/*", EMPTY}, {"profile/*/*", EMPTY}, {"profile/*/*/*", EMPTY},
-			{"status_updates", EMPTY}, {"stream_items", EMPTY}, {"stream_items/*", EMPTY}
+			{"status_updates", EMPTY}, {"stream_items", EMPTY}, {"stream_items/*", EMPTY},
+			/* the same with the contacts of a work profile, which there is none of */
+			{"contacts/enterprise", CONTACTS}, {"contacts/filter_enterprise", CONTACTS}, {"contacts/filter_enterprise/*", CONTACTS_FILTER}, {"data_enterprise/phones", PHONES},
+			{"data/phones/filter_enterprise", PHONES}, {"data/phones/filter_enterprise/*", PHONES_FILTER}, {"data/callables/filter_enterprise", PHONES},
+			{"data/callables/filter_enterprise/*", PHONES_FILTER}, {"data/emails/filter_enterprise", EMAILS}, {"data/emails/filter_enterprise/*", EMAILS_FILTER},
+			{"data/emails/lookup_enterprise/*", EMAILS_LOOKUP}, {"phone_lookup_enterprise/*", PHONE_LOOKUP}, {"directories_enterprise", DIRECTORIES}, {"directories_enterprise/#", DIRECTORIES}
 		};
 		for (Object[] uri : uris)
 			MATCHER.addURI(ContactsContract.AUTHORITY, (String)uri[0], (Integer)uri[1]);

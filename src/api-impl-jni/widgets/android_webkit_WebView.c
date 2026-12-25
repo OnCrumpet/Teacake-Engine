@@ -81,7 +81,9 @@ static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointe
 	jobject asset_manager_obj = J__WebView__internalGetAssetManager(env, this);
 	(*env)->DeleteLocalRef(env, this);
 	struct AssetManager *asset_manager = _PTR(_GET_LONG_FIELD(asset_manager_obj, "mObject"));
+	AssetManager_lock(asset_manager);
 	struct Asset *asset = AssetManager_openNonAsset(asset_manager, path, ACCESS_STREAMING);
+	AssetManager_unlock(asset_manager);
 	if (asset == NULL) {
 		// like the Android WebView: a missing asset is a failed load, not a crash
 		android_log_printf(ANDROID_LOG_WARN, "WebView", "asset not found: %s\n", path);

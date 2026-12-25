@@ -769,24 +769,23 @@ JNIEXPORT jobjectArray JNICALL Java_android_content_res_AssetManager_list(JNIEnv
 	AM_SCOPEDLOCK(asset_manager)
 
 	struct AssetDir *asset_dir = AssetManager_openDir(asset_manager, path);
-	(*env)->ReleaseStringUTFChars(env, path_jstr, path);
-	if (!asset_dir) {
+	if (!asset_dir)
 		(*env)->ThrowNew(env, _CACHED_CLASS(FileNotFoundException), path);
+	(*env)->ReleaseStringUTFChars(env, path_jstr, path);
+	if (!asset_dir)
 		return NULL;
-	}
 
 	const size_t file_count = AssetDir_getFileCount(asset_dir);
 
 	jobjectArray array = (*env)->NewObjectArray(env, file_count, _CACHED_CLASS(String), NULL);
-	if (!array)
-		return NULL;
 
-	for (size_t i = 0; i < file_count; i++) {
+	for (size_t i = 0; array && i < file_count; i++) {
 		const char *asset = AssetDir_getFileName(asset_dir, i);
 		jstring asset_jstr = (*env)->NewStringUTF(env, asset);
-		(*env)->SetObjectArrayElement(env, array, i, (*env)->NewStringUTF(env, asset));
+		(*env)->SetObjectArrayElement(env, array, i, asset_jstr);
 		(*env)->DeleteLocalRef(env, asset_jstr);
 	}
+	AssetDir_delete(asset_dir);
 
 	return array;
 }

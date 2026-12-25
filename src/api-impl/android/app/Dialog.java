@@ -301,6 +301,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 		android.atl.ATLViewDump.removeRoot(this); // debugging aid (atl-doctor)
 		android.atl.ATLViewDump.addRoot(this);
 		System.out.println("showing the Dialog " + this);
+		window.leaving = false;
 		Runnable action = new Runnable() {
 			@Override
 			public void run() {
@@ -520,6 +521,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 			mDismissOverride.run();
 			return;
 		}
+		window.leaving = shown;
 		new Handler(Looper.getMainLooper()).postDelayed(mDismissAction, 10);
 	}
 

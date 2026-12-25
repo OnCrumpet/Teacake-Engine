@@ -44,6 +44,7 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1addView(JNIEnv *env, 
 	if (gtk_widget_get_parent(child_wrapper) == parent && gtk_widget_get_next_sibling(child_wrapper) == iter)
 		return;
 	gtk_widget_insert_before(child_wrapper, parent, iter);
+	wrapper_widget_update_overflow(child_wrapper);
 	/* GTK only adds the parent's INSENSITIVE state on reparenting, it never clears it. A view moved
 	 * out of an insensitive (INVISIBLE) container would stay untouchable, so recompute the state. */
 	if (gtk_widget_get_sensitive(child_wrapper) && gtk_widget_is_sensitive(parent) && !gtk_widget_is_sensitive(child_wrapper)) {
@@ -108,5 +109,9 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setClipChildren(JNIEn
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
 	wrapper->clip_children = clip_children;
+	for (GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(_PTR(widget_ptr))); child; child = gtk_widget_get_next_sibling(child)) {
+		if (WRAPPER_IS_WIDGET(child))
+			wrapper_widget_update_overflow(child);
+	}
 	gtk_widget_queue_draw(GTK_WIDGET(wrapper));
 }

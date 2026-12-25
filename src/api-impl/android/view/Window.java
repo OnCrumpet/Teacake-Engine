@@ -142,6 +142,9 @@ public class Window {
 
 	public long native_window;
 	private ViewGroup decorView;
+	/* a dismissed dialog whose window is still on its way out: AOSP detaches the views at once and animates only the
+	 * window's picture, so nothing is measured any more (Compose would compose the dialog's content again) */
+	public boolean leaving;
 
 	private Window.Callback callback;
 	private Context context;
@@ -208,6 +211,10 @@ public class Window {
 			 * frame ViewRootImpl measures a dialog in. */
 			@Override
 			protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+				if (leaving) {
+					setMeasuredDimension(getMeasuredWidth(), getMeasuredHeight());
+					return;
+				}
 				final Resources res = getContext().getResources();
 				final DisplayMetrics metrics = res.getDisplayMetrics();
 				final Rect frame = new Rect();

@@ -37,7 +37,11 @@ struct Asset *AAssetManager_open(struct AssetManager *asset_manager, const char 
 	sprintf(path, "%s%s", ASSET_DIR, file_name);
 
 	android_log_printf(ANDROID_LOG_VERBOSE, "[" __FILE__ "]", "AAssetManager_open called for %s\n", file_name);
+	/* AOSP's asset_manager.cpp locks too: a game loads its data on a thread of its own, while the main thread reads
+	 * resources from the same object */
+	AssetManager_lock(asset_manager);
 	struct Asset *asset = AssetManager_openNonAsset(asset_manager, path, mode);
+	AssetManager_unlock(asset_manager);
 
 	free(path);
 
@@ -98,7 +102,9 @@ struct AAssetDir *AAssetManager_openDir(struct AssetManager *asset_manager, cons
 	char *dirpath = malloc(strlen(ASSET_DIR) + strlen(dirname) + 1);
 	sprintf(dirpath, "%s%s", ASSET_DIR, dirname);
 
+	AssetManager_lock(asset_manager);
 	struct AssetDir *asset_dir = AssetManager_openDir(asset_manager, dirname);
+	AssetManager_unlock(asset_manager);
 
 	struct AAssetDir *dir = malloc(sizeof(struct AAssetDir));
 	dir->asset_dir = asset_dir;
