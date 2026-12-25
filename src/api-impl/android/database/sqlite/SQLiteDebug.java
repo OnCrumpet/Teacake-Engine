@@ -30,7 +30,7 @@ import java.util.ArrayList;
  * {@hide}
  */
 public final class SQLiteDebug {
-	private static native void nativeGetPagerStats(PagerStats stats);
+	private static void nativeGetPagerStats(PagerStats stats) {}
 
 	/**
 	 * Controls the printing of informational SQL log messages.

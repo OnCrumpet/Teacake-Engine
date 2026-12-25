@@ -27,6 +27,60 @@ import java.util.Set;
 
 /* the URIs and helpers of AOSP 14's MediaStore; ATLMediaContentProvider answers them */
 public class MediaStore {
+	public interface DownloadColumns extends MediaColumns {
+		String DOWNLOAD_URI = "download_uri";
+		String REFERER_URI = "referer_uri";
+	}
+
+	public interface MediaColumns extends BaseColumns {
+		String ALBUM = "album";
+		String ALBUM_ARTIST = "album_artist";
+		String ARTIST = "artist";
+		String AUTHOR = "author";
+		String BITRATE = "bitrate";
+		String BUCKET_DISPLAY_NAME = "bucket_display_name";
+		String BUCKET_ID = "bucket_id";
+		String CAPTURE_FRAMERATE = "capture_framerate";
+		String CD_TRACK_NUMBER = "cd_track_number";
+		String COMPILATION = "compilation";
+		String COMPOSER = "composer";
+		String DATA = "_data";
+		String DATE_ADDED = "date_added";
+		String DATE_EXPIRES = "date_expires";
+		String DATE_MODIFIED = "date_modified";
+		String DATE_TAKEN = "datetaken";
+		String DISC_NUMBER = "disc_number";
+		String DISPLAY_NAME = "_display_name";
+		String DOCUMENT_ID = "document_id";
+		String DURATION = "duration";
+		String GENERATION_ADDED = "generation_added";
+		String GENERATION_MODIFIED = "generation_modified";
+		String GENRE = "genre";
+		String HEIGHT = "height";
+		String INFERRED_DATE = "inferred_date";
+		String INSTANCE_ID = "instance_id";
+		String IS_DOWNLOAD = "is_download";
+		String IS_DRM = "is_drm";
+		String IS_FAVORITE = "is_favorite";
+		String IS_PENDING = "is_pending";
+		String IS_TRASHED = "is_trashed";
+		String MIME_TYPE = "mime_type";
+		String NUM_TRACKS = "num_tracks";
+		String OEM_METADATA = "oem_metadata";
+		String ORIENTATION = "orientation";
+		String ORIGINAL_DOCUMENT_ID = "original_document_id";
+		String OWNER_PACKAGE_NAME = "owner_package_name";
+		String RELATIVE_PATH = "relative_path";
+		String RESOLUTION = "resolution";
+		String SIZE = "_size";
+		String TITLE = "title";
+		String VOLUME_NAME = "volume_name";
+		String WIDTH = "width";
+		String WRITER = "writer";
+		String XMP = "xmp";
+		String YEAR = "year";
+	}
+
 	// constants of API 36 that native code and reflection look up by name
 	public static final String ACCESS_MEDIA_OWNER_PACKAGE_NAME_PERMISSION = "com.android.providers.media.permission.ACCESS_MEDIA_OWNER_PACKAGE_NAME";
 	public static final String ACCESS_OEM_METADATA_PERMISSION = "com.android.providers.media.permission.ACCESS_OEM_METADATA";
@@ -233,8 +287,21 @@ public class MediaStore {
 	}
 
 	public static class Images {
+		public interface ImageColumns extends MediaColumns {
+			String DESCRIPTION = "description";
+			String EXPOSURE_TIME = "exposure_time";
+			String F_NUMBER = "f_number";
+			String ISO = "iso";
+			String IS_PRIVATE = "isprivate";
+			String LATITUDE = "latitude";
+			String LONGITUDE = "longitude";
+			String MINI_THUMB_MAGIC = "mini_thumb_magic";
+			String PICASA_ID = "picasa_id";
+			String SCENE_CAPTURE_TYPE = "scene_capture_type";
+		}
 
-		public static class Media {
+
+		public static class Media implements Images.ImageColumns {
 
 			public static final Bitmap getBitmap(ContentResolver cr, Uri url) throws FileNotFoundException, IOException {
 				InputStream input = cr.openInputStream(url);
@@ -315,7 +382,7 @@ public class MediaStore {
 			}
 		}
 
-		public static class Thumbnails {
+		public static class Thumbnails implements BaseColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DATA = "_data";
 			public static final String HEIGHT = "height";
@@ -376,6 +443,21 @@ public class MediaStore {
 	}
 
 	public static class Video {
+		public interface VideoColumns extends MediaColumns {
+			String BOOKMARK = "bookmark";
+			String CATEGORY = "category";
+			String COLOR_RANGE = "color_range";
+			String COLOR_STANDARD = "color_standard";
+			String COLOR_TRANSFER = "color_transfer";
+			String DESCRIPTION = "description";
+			String IS_PRIVATE = "isprivate";
+			String LANGUAGE = "language";
+			String LATITUDE = "latitude";
+			String LONGITUDE = "longitude";
+			String MINI_THUMB_MAGIC = "mini_thumb_magic";
+			String TAGS = "tags";
+		}
+
 
 		/* AOSP Video.DEFAULT_SORT_ORDER = MediaColumns.DISPLAY_NAME, Video.query() */
 		public static final String DEFAULT_SORT_ORDER = "_display_name";
@@ -384,7 +466,7 @@ public class MediaStore {
 			return cr.query(uri, projection, null, null, DEFAULT_SORT_ORDER);
 		}
 
-		public static class Media {
+		public static class Media implements Video.VideoColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DEFAULT_SORT_ORDER = "title";
 
@@ -402,7 +484,7 @@ public class MediaStore {
 			public static final String CONTENT_TYPE = "vnd.android.cursor.dir/video";
 		}
 
-		public static class Thumbnails {
+		public static class Thumbnails implements BaseColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DATA = "_data";
 			public static final String DEFAULT_SORT_ORDER = "video_id ASC";
@@ -449,8 +531,64 @@ public class MediaStore {
 	}
 
 	public static class Audio {
+		public interface AudioColumns extends MediaColumns {
+			String ALBUM_ID = "album_id";
+			String ALBUM_KEY = "album_key";
+			String ARTIST_ID = "artist_id";
+			String ARTIST_KEY = "artist_key";
+			String BITS_PER_SAMPLE = "bits_per_sample";
+			String BOOKMARK = "bookmark";
+			String GENRE = "genre";
+			String GENRE_ID = "genre_id";
+			String GENRE_KEY = "genre_key";
+			String IS_ALARM = "is_alarm";
+			String IS_AUDIOBOOK = "is_audiobook";
+			String IS_MUSIC = "is_music";
+			String IS_NOTIFICATION = "is_notification";
+			String IS_PODCAST = "is_podcast";
+			String IS_RECORDING = "is_recording";
+			String IS_RINGTONE = "is_ringtone";
+			String SAMPLERATE = "samplerate";
+			String TITLE_KEY = "title_key";
+			String TITLE_RESOURCE_URI = "title_resource_uri";
+			String TRACK = "track";
+			String YEAR = "year";
+		}
 
-		public static class Media {
+		public interface AlbumColumns {
+			String ALBUM = "album";
+			String ALBUM_ART = "album_art";
+			String ALBUM_ID = "album_id";
+			String ALBUM_KEY = "album_key";
+			String ARTIST = "artist";
+			String ARTIST_ID = "artist_id";
+			String ARTIST_KEY = "artist_key";
+			String FIRST_YEAR = "minyear";
+			String LAST_YEAR = "maxyear";
+			String NUMBER_OF_SONGS = "numsongs";
+			String NUMBER_OF_SONGS_FOR_ARTIST = "numsongs_by_artist";
+		}
+
+		public interface GenresColumns {
+			String NAME = "name";
+		}
+
+		public interface PlaylistsColumns extends MediaColumns {
+			String DATA = "_data";
+			String DATE_ADDED = "date_added";
+			String DATE_MODIFIED = "date_modified";
+			String NAME = "name";
+		}
+
+		public interface ArtistColumns {
+			String ARTIST = "artist";
+			String ARTIST_KEY = "artist_key";
+			String NUMBER_OF_ALBUMS = "number_of_albums";
+			String NUMBER_OF_TRACKS = "number_of_tracks";
+		}
+
+
+		public static class Media implements Audio.AudioColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DEFAULT_SORT_ORDER = "title_key";
 			public static final String EXTRA_MAX_BYTES = "android.provider.MediaStore.extra.MAX_BYTES";
@@ -476,7 +614,7 @@ public class MediaStore {
 			public static final String ENTRY_CONTENT_TYPE = "vnd.android.cursor.item/audio";
 		}
 
-		public static class Artists {
+		public static class Artists implements BaseColumns, Audio.ArtistColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DEFAULT_SORT_ORDER = "artist_key";
 
@@ -491,14 +629,14 @@ public class MediaStore {
 			public static final String ENTRY_CONTENT_TYPE = "vnd.android.cursor.item/artist";
 
 			/* AOSP MediaStore.Audio.Artists.Albums */
-			public static final class Albums {
+			public static final class Albums implements BaseColumns, Audio.AlbumColumns {
 				public static final Uri getContentUri(String volumeName, long artistId) {
 					return ContentUris.withAppendedId(Artists.getContentUri(volumeName), artistId).buildUpon().appendPath("albums").build();
 				}
 			}
 		}
 
-		public static class Albums {
+		public static class Albums implements BaseColumns, Audio.AlbumColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String DEFAULT_SORT_ORDER = "album_key";
 
@@ -513,7 +651,7 @@ public class MediaStore {
 			public static final String ENTRY_CONTENT_TYPE = "vnd.android.cursor.item/album";
 		}
 
-		public static class Genres {
+		public static class Genres implements BaseColumns, Audio.GenresColumns {
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("audio").appendPath("genres").build();
@@ -530,7 +668,7 @@ public class MediaStore {
 			}
 
 			/* AOSP MediaStore.Audio.Genres.Members */
-			public static final class Members {
+			public static final class Members implements Audio.AudioColumns {
 				public static final Uri getContentUri(String volumeName, long genreId) {
 					return ContentUris.withAppendedId(Genres.getContentUri(volumeName), genreId).buildUpon().appendPath("members").build();
 				}
@@ -542,7 +680,7 @@ public class MediaStore {
 			}
 		}
 
-		public static class Playlists {
+		public static class Playlists implements BaseColumns, Audio.PlaylistsColumns {
 
 			public static Uri getContentUri(String volumeName) {
 				return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("audio").appendPath("playlists").build();
@@ -555,7 +693,7 @@ public class MediaStore {
 			public static final String DEFAULT_SORT_ORDER = "name";
 
 			/* AOSP MediaStore.Audio.Playlists.Members */
-			public static final class Members {
+			public static final class Members implements Audio.AudioColumns {
 				public static final Uri getContentUri(String volumeName, long playlistId) {
 					return ContentUris.withAppendedId(Playlists.getContentUri(volumeName), playlistId).buildUpon().appendPath("members").build();
 				}
@@ -578,7 +716,7 @@ public class MediaStore {
 		}
 	}
 
-	public static class Downloads {
+	public static class Downloads implements DownloadColumns {
 
 		public static Uri getContentUri(String volumeName) {
 			return AUTHORITY_URI.buildUpon().appendPath(volumeName).appendPath("downloads").build();
@@ -603,7 +741,7 @@ public class MediaStore {
 			return ContentUris.withAppendedId(getContentUri(volumeName), rowId);
 		}
 
-		public static class FileColumns {
+		public static class FileColumns implements MediaColumns {
 			// constants of API 36 that native code and reflection look up by name
 			public static final String MEDIA_TYPE = "media_type";
 			public static final String MIME_TYPE = "mime_type";

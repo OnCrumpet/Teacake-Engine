@@ -187,7 +187,6 @@ public final class MediaSync {
     // this is only used for paused/running decisions, so it is not affected by clock drift
     private float mPlaybackRate = 0.0f;
 
-    private long mNativeContext;
 
     /**
      * Class constructor. On creation, MediaSync is paused, i.e., playback rate is 0.0f.
@@ -196,14 +195,22 @@ public final class MediaSync {
         native_setup();
     }
 
-    private native final void native_setup();
+    /* AOSP's native MediaSync hands video frames on at the time of the audio clock. Here the video decoder draws to the
+     * output surface itself, at the times the app releases its frames for; the clock is that of the audio track. */
+    private Surface mSurface;
+    private PlaybackParams mPlaybackParams = new PlaybackParams().allowDefaults().setSpeed(0.0f);
+    private SyncParams mSyncParams = new SyncParams().allowDefaults();
+    private long mFramesQueued; // since the last flush()
+    private long mFramesQueuedTimeUs = -1; // presentation time of their end
+
+    private void native_setup() {}
 
     @Override
     protected void finalize() {
         native_finalize();
     }
 
-    private native final void native_finalize();
+    private void native_finalize() {}
 
     /**
      * Make sure you call this when you're done to free up any opened
@@ -221,7 +228,10 @@ public final class MediaSync {
         native_release();
     }
 
-    private native final void native_release();
+    private void native_release() {
+        mSurface = null;
+        mAudioTrack = null;
+    }
 
     /**
      * Sets an asynchronous callback for actionable MediaSync events.
@@ -303,7 +313,9 @@ public final class MediaSync {
         native_setSurface(surface);
     }
 
-    private native final void native_setSurface(@Nullable Surface surface);
+    private void native_setSurface(@Nullable Surface surface) {
+        mSurface = surface;
+    }
 
     /**
      * Sets the audio track for MediaSync.
@@ -323,7 +335,10 @@ public final class MediaSync {
         }
     }
 
-    private native final void native_setAudioTrack(@Nullable AudioTrack audioTrack);
+    private void native_setAudioTrack(@Nullable AudioTrack audioTrack) {
+        if (audioTrack != null && audioTrack.getState() != AudioTrack.STATE_INITIALIZED)
+            throw new IllegalArgumentException("The audio track is not initialized");
+    }
 
     /**
      * Requests a Surface to use as the input. This may only be called after
@@ -335,7 +350,11 @@ public final class MediaSync {
      *     already been created.
      */
     @NonNull
-    public native final Surface createInputSurface();
+    public final Surface createInputSurface() {
+        if (mSurface == null)
+            throw new IllegalStateException("createInputSurface: no output surface is set");
+        return mSurface;
+    }
 
     /**
      * Sets playback rate using {@link PlaybackParams}.
@@ -375,9 +394,29 @@ public final class MediaSync {
      *     been initialized.
      */
     @NonNull
-    public native PlaybackParams getPlaybackParams();
+    public PlaybackParams getPlaybackParams() {
+        return mPlaybackParams;
+    }
 
-    private native float native_setPlaybackParams(@NonNull PlaybackParams params);
+    private float native_setPlaybackParams(@NonNull PlaybackParams params) {
+        mPlaybackParams = params;
+        float speed;
+        try {
+            speed = params.getSpeed();
+        } catch (IllegalStateException e) { // not set
+            speed = 1.0f;
+        }
+        if (mAudioTrack != null) {
+            if (speed == 0.0f) {
+                if (mAudioTrack.getPlayState() == AudioTrack.PLAYSTATE_PLAYING)
+                    mAudioTrack.pause();
+            } else {
+                mAudioTrack.setPlaybackParams(params);
+                mAudioTrack.play();
+            }
+        }
+        return speed;
+    }
 
     /**
      * Sets A/V sync mode.
@@ -397,7 +436,10 @@ public final class MediaSync {
         }
     }
 
-    private native float native_setSyncParams(@NonNull SyncParams params);
+    private float native_setSyncParams(@NonNull SyncParams params) {
+        mSyncParams = params;
+        return mPlaybackRate;
+    }
 
     /**
      * Gets the A/V sync mode.
@@ -408,7 +450,9 @@ public final class MediaSync {
      * initialized.
      */
     @NonNull
-    public native SyncParams getSyncParams();
+    public SyncParams getSyncParams() {
+        return mSyncParams;
+    }
 
     /**
      * Flushes all buffers from the sync object.
@@ -438,7 +482,10 @@ public final class MediaSync {
         native_flush();
     }
 
-    private native final void native_flush();
+    private void native_flush() {
+        mFramesQueued = 0;
+        mFramesQueuedTimeUs = -1;
+    }
 
     /**
      * Get current playback position.
@@ -461,20 +508,17 @@ public final class MediaSync {
     @Nullable
     public MediaTimestamp getTimestamp()
     {
-        try {
-            // TODO: create the timestamp in native
-            MediaTimestamp timestamp = new MediaTimestamp();
-            if (native_getTimestamp(timestamp)) {
-                return timestamp;
-            } else {
-                return null;
-            }
-        } catch (IllegalStateException e) {
-            return null;
-        }
+        return currentTimestamp();
     }
 
-    private native final boolean native_getTimestamp(@NonNull MediaTimestamp timestamp);
+    private MediaTimestamp currentTimestamp() {
+        synchronized(mAudioLock) {
+            if (mAudioTrack == null || mFramesQueuedTimeUs < 0)
+                return null;
+            return new MediaTimestamp(mFramesQueuedTimeUs - native_getPlayTimeForPendingAudioFrames(),
+                                      System.nanoTime(), mPlaybackRate);
+        }
+    }
 
     /**
      * Queues the audio data asynchronously for playback (AudioTrack must be in streaming mode).
@@ -556,10 +600,16 @@ public final class MediaSync {
         }, delayMillis);
     }
 
-    private native final void native_updateQueuedAudioData(
-            int sizeInBytes, long presentationTimeUs);
+    private void native_updateQueuedAudioData(int sizeInBytes, long presentationTimeUs) {
+        int frames = sizeInBytes / mAudioTrack.getFormat().getFrameSizeInBytes();
+        mFramesQueued += frames;
+        mFramesQueuedTimeUs = presentationTimeUs + frames * 1000000L / mAudioTrack.getSampleRate();
+    }
 
-    private native final long native_getPlayTimeForPendingAudioFrames();
+    private long native_getPlayTimeForPendingAudioFrames() {
+        long pending = mFramesQueued - (mAudioTrack.getPlaybackHeadPosition() & 0xFFFFFFFFL);
+        return Math.max(0, pending) * 1000000L / mAudioTrack.getSampleRate();
+    }
 
     private final void postReturnByteBuffer(@NonNull final AudioBuffer audioBuffer) {
         synchronized(mCallbackLock) {
@@ -618,11 +668,4 @@ public final class MediaSync {
             }
         }
     }
-
-    static {
-        System.loadLibrary("media_jni");
-        native_init();
-    }
-
-    private static native final void native_init();
 }

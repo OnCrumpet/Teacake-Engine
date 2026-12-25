@@ -918,10 +918,14 @@ static void init_native_bridge(JNIEnv *env)
 	char *home = g_strdup(g_getenv("HOME"));
 	/* Android sets no HOME, and code looks up its user instead, which bionic only knows below 1080 and as an app's */
 	uid_t uid = getuid();
-	if (uid < 1080 || (uid >= 10000 && uid < 20000))
+	if (uid < 1080 || (uid >= 10000 && uid < 20000)) {
 		g_unsetenv("HOME");
-	else
-		g_setenv("HOME", "/", TRUE);
+	} else {
+		// a folder it can write: Kodi keeps its files there, as it replaces only a HOME that is not set
+		char *data_dir = get_app_data_dir();
+		g_setenv("HOME", data_dir, TRUE);
+		g_free(data_dir);
+	}
 	g_setenv("ANDROID_ROOT", "/system", TRUE);
 	bool ok = InitializeNativeBridge(env, instruction_set);
 	g_unsetenv("ANDROID_ROOT");

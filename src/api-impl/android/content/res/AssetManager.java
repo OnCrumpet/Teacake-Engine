@@ -749,14 +749,16 @@ public final class AssetManager implements AutoCloseable {
 	 * instantiate a new AssetManager class to see the new data.
 	 * {@hide}
 	 */
-	public native final boolean isUpToDate();
+	public final boolean isUpToDate() {
+		return true;
+	}
 
 	/**
 	 * Change the locale being used by this asset manager.  Not for use by
 	 * applications.
 	 * {@hide}
 	 */
-	public native final void setLocale(String locale);
+	public final void setLocale(String locale) {}
 
 	/**
 	 * Get the locales that this asset manager contains data for.

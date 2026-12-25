@@ -148,7 +148,8 @@ public class FaceDetector {
     /* no user serviceable parts here ... */
     @Override
     protected void finalize() throws Throwable {
-        fft_destroy();
+        if (sInitialized)
+            fft_destroy();
     }
 
     /*

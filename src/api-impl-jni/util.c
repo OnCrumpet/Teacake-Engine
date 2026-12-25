@@ -12,6 +12,7 @@
 
 #include <gtk/gtk.h>
 #include <pango/pangocairo.h>
+#include <pango/pangofc-fontmap.h>
 #ifdef GDK_WINDOWING_WAYLAND
 #include <gdk/wayland/gdkwayland.h>
 #endif
@@ -350,6 +351,8 @@ void atl_paintable_invalidate(GdkPaintable *paintable, gboolean size)
  * the window's context; other threads (apps drawing text into a Bitmap from worker threads) get a context of their
  * own on the thread's own default font map, with the resolution and font options of the window's context, as taken
  * on the main thread (atl_display_info) */
+extern int atl_app_fonts_added; // android_graphics_Typeface.c
+
 PangoContext *atl_pango_context(void)
 {
 	if (!main_thread_id || g_thread_self() == main_thread_id)
@@ -362,6 +365,14 @@ PangoContext *atl_pango_context(void)
 		pango_cairo_context_set_font_options(context, atl_display_info.pango_font_options);
 		g_private_set(&thread_pango_context, context);
 	}
+	static GPrivate thread_app_fonts;
+	int added = g_atomic_int_get(&atl_app_fonts_added);
+	if (GPOINTER_TO_INT(g_private_get(&thread_app_fonts)) != added) { // the thread's font map does not know the new ones
+		PangoFontMap *font_map = pango_context_get_font_map(context);
+		if (PANGO_IS_FC_FONT_MAP(font_map))
+			pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(font_map));
+		g_private_set(&thread_app_fonts, GINT_TO_POINTER(added));
+	}
 	return context;
 }
 
@@ -372,8 +383,8 @@ static GPrivate thread_hinted_pango_context = G_PRIVATE_INIT(g_object_unref);
 PangoContext *atl_pango_context_hinted(void)
 {
 	PangoContext *context = g_private_get(&thread_hinted_pango_context);
+	PangoContext *base = atl_pango_context(); // also tells the font map of new fonts
 	if (!context) {
-		PangoContext *base = atl_pango_context();
 		const cairo_font_options_t *base_options = pango_cairo_context_get_font_options(base);
 		cairo_font_options_t *options = base_options ? cairo_font_options_copy(base_options) : cairo_font_options_create();
 		cairo_font_options_set_hint_style(options, CAIRO_HINT_STYLE_FULL);

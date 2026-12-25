@@ -101,9 +101,7 @@ public class JetPlayer
     
     private static JetPlayer singletonRef;
     
-    static {
-        System.loadLibrary("media_jni");
-    }
+    /* JET files need Android's Sonivox synthesizer, which ATL does not have: they fail to load, as a damaged one does */
     
     //--------------------------------
     // Used exclusively by native code
@@ -521,24 +519,24 @@ public class JetPlayer
     //--------------------------------------------
     // Native methods
     //------------------------
-    private native final boolean native_setup(Object Jet_this,
-                int maxTracks, int trackBufferSize);
-    private native final void    native_finalize();
-    private native final void    native_release();
-    private native final boolean native_loadJetFromFile(String pathToJetFile);
-    private native final boolean native_loadJetFromFileD(FileDescriptor fd, long offset, long len);
-    private native final boolean native_closeJetFile();
-    private native final boolean native_playJet();
-    private native final boolean native_pauseJet();
-    private native final boolean native_queueJetSegment(int segmentNum, int libNum,
-            int repeatCount, int transpose, int muteFlags, byte userID);
-    private native final boolean native_queueJetSegmentMuteArray(int segmentNum, int libNum, 
-            int repeatCount, int transpose, boolean[] muteArray, byte userID);
-    private native final boolean native_setMuteFlags(int muteFlags, boolean sync);
-    private native final boolean native_setMuteArray(boolean[]muteArray, boolean sync);
-    private native final boolean native_setMuteFlag(int trackId, boolean muteFlag, boolean sync);
-    private native final boolean native_triggerClip(int clipId);
-    private native final boolean native_clearQueue();
+    private boolean native_setup(Object Jet_this,
+                int maxTracks, int trackBufferSize) { return false; }
+    private void native_finalize() {}
+    private void native_release() {}
+    private boolean native_loadJetFromFile(String pathToJetFile) { return false; }
+    private boolean native_loadJetFromFileD(FileDescriptor fd, long offset, long len) { return false; }
+    private boolean native_closeJetFile() { return false; }
+    private boolean native_playJet() { return false; }
+    private boolean native_pauseJet() { return false; }
+    private boolean native_queueJetSegment(int segmentNum, int libNum,
+            int repeatCount, int transpose, int muteFlags, byte userID) { return false; }
+    private boolean native_queueJetSegmentMuteArray(int segmentNum, int libNum, 
+            int repeatCount, int transpose, boolean[] muteArray, byte userID) { return false; }
+    private boolean native_setMuteFlags(int muteFlags, boolean sync) { return false; }
+    private boolean native_setMuteArray(boolean[]muteArray, boolean sync) { return false; }
+    private boolean native_setMuteFlag(int trackId, boolean muteFlag, boolean sync) { return false; }
+    private boolean native_triggerClip(int clipId) { return false; }
+    private boolean native_clearQueue() { return false; }
     
     //---------------------------------------------------------
     // Called exclusively by native code

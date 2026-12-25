@@ -11,9 +11,12 @@ extern GtkWidget *window;
 
 /* fontconfig is not thread-safe for changes: the configuration is shared by every font map, and Pango
  * matches in threads of its own ("[pango] fontconfig") while the main thread prepares its work. An app font
- * is therefore added on the main thread only, once per file, and the main thread's font map told then. */
+ * is therefore added on the main thread only, once per file, and the main thread's font map told then; those of the
+ * other threads look at the number of added fonts (atl_pango_context()). */
 static GMutex app_fonts_lock;
-static GHashTable *app_fonts; /* paths of the font files added (or about to be) */
+static GCond app_fonts_cond;
+static GHashTable *app_fonts; /* path of a font file -> whether it is added already */
+int atl_app_fonts_added;
 
 static gboolean add_app_font(gpointer path)
 {
@@ -21,7 +24,11 @@ static gboolean add_app_font(gpointer path)
 	PangoFontMap *font_map = pango_cairo_font_map_get_default();
 	if (PANGO_IS_FC_FONT_MAP(font_map))
 		pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(font_map));
-	g_free(path);
+	g_atomic_int_inc(&atl_app_fonts_added);
+	g_mutex_lock(&app_fonts_lock);
+	g_hash_table_replace(app_fonts, path, GINT_TO_POINTER(TRUE));
+	g_cond_broadcast(&app_fonts_cond);
+	g_mutex_unlock(&app_fonts_lock);
 	return G_SOURCE_REMOVE;
 }
 
@@ -46,13 +53,19 @@ JNIEXPORT jstring JNICALL Java_android_graphics_Typeface_native_1register_1font(
 			family = (*env)->NewStringUTF(env, (const char *)name);
 		g_mutex_lock(&app_fonts_lock);
 		if (!app_fonts)
-			app_fonts = g_hash_table_new(g_str_hash, g_str_equal);
-		gboolean added = g_hash_table_contains(app_fonts, path);
-		if (!added)
-			g_hash_table_add(app_fonts, g_strdup(path));
-		g_mutex_unlock(&app_fonts_lock);
-		if (!added)
+			app_fonts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+		if (!g_hash_table_contains(app_fonts, path)) {
+			g_hash_table_insert(app_fonts, g_strdup(path), GINT_TO_POINTER(FALSE));
+			g_mutex_unlock(&app_fonts_lock);
 			g_main_context_invoke(NULL, add_app_font, g_strdup(path));
+			g_mutex_lock(&app_fonts_lock);
+		}
+		/* text a worker thread lays out right after this (React Native) has the font only when it is added; the main
+		 * thread may be waiting for this one, so not for long */
+		gint64 end = g_get_monotonic_time() + 200 * G_TIME_SPAN_MILLISECOND;
+		while (!g_hash_table_lookup(app_fonts, path) && g_cond_wait_until(&app_fonts_cond, &app_fonts_lock, end))
+			;
+		g_mutex_unlock(&app_fonts_lock);
 		FcPatternDestroy(pattern);
 	}
 	(*env)->ReleaseStringUTFChars(env, path_jstr, path);
