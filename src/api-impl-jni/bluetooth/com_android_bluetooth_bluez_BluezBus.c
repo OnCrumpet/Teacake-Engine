@@ -377,10 +377,11 @@ static void run_on_main(void (*func)(void *data), void *data)
 	g_cond_clear(&m.cond);
 }
 
-static void subscribe(void *data)
+static gboolean subscribe(gpointer unused)
 {
 	g_dbus_connection_signal_subscribe(bus, BLUEZ, NULL, NULL, NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE, signal_cb, NULL, NULL);
 	g_bus_watch_name_on_connection(bus, BLUEZ, G_BUS_NAME_WATCHER_FLAGS_NONE, name_appeared, name_vanished, NULL, NULL);
+	return G_SOURCE_REMOVE;
 }
 
 static jclass global_class(JNIEnv *env, const char *name)
@@ -425,7 +426,10 @@ JNIEXPORT jboolean JNICALL Java_com_android_bluetooth_bluez_BluezBus_nativeInit(
 		android_log_printf(ANDROID_LOG_INFO, "BluezBus", "no system bus: %s", error->message);
 		return JNI_FALSE;
 	}
-	run_on_main(subscribe, NULL);
+	/* not waited for: the main thread may be waiting for a lock that the calling thread holds (Meshtastic makes its
+	 * Bluetooth object in a worker, inside a lock of its dependency container); what changes until then is read
+	 * when name_appeared() tells the owner */
+	g_main_context_invoke(NULL, subscribe, NULL);
 	return JNI_TRUE;
 }
 

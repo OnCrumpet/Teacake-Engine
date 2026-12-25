@@ -282,6 +282,13 @@ public final class SystemServiceRegistry {
                 return new VibratorManager(ctx);
             }});
 
+        registerService(Context.SLICE_SERVICE, android.app.slice.SliceManager.class,
+                new CachedServiceFetcher<android.app.slice.SliceManager>() {
+            @Override
+            public android.app.slice.SliceManager createService(ContextImpl ctx) {
+                return new android.app.slice.SliceManager(ctx);
+            }});
+
         registerService(Context.POWER_SERVICE, PowerManager.class,
                 new CachedServiceFetcher<PowerManager>() {
             @Override

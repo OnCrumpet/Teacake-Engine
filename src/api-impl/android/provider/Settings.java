@@ -323,6 +323,7 @@ public class Settings {
 		public static final String ADB_ENABLED = "adb_enabled";
 		public static final String AIRPLANE_MODE_ON = "airplane_mode_on";
 		public static final String AIRPLANE_MODE_RADIOS = "airplane_mode_radios";
+		public static final String AIRPLANE_MODE_TOGGLEABLE_RADIOS = "airplane_mode_toggleable_radios"; // hidden, read by reflection
 		public static final String ALWAYS_FINISH_ACTIVITIES = "always_finish_activities";
 		public static final String ANDROID_ID = "android_id";
 		public static final String ANIMATOR_DURATION_SCALE = "animator_duration_scale";
@@ -529,6 +530,7 @@ public class Settings {
 		public static final String ADB_ENABLED = "adb_enabled";
 		public static final String AIRPLANE_MODE_ON = "airplane_mode_on";
 		public static final String AIRPLANE_MODE_RADIOS = "airplane_mode_radios";
+		public static final String AIRPLANE_MODE_TOGGLEABLE_RADIOS = "airplane_mode_toggleable_radios"; // hidden, read by reflection
 		public static final String ALWAYS_FINISH_ACTIVITIES = "always_finish_activities";
 		public static final String ANIMATOR_DURATION_SCALE = "animator_duration_scale";
 		public static final String APPLY_RAMPING_RINGER = "apply_ramping_ringer";

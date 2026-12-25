@@ -971,6 +971,12 @@ public class Window {
 			}
 		}
 		a.recycle();
+		if (decorView.getBackground() == null) {
+			TypedArray ta = context.obtainStyledAttributes(new int[] {R.attr.windowBackground});
+			if (ta.hasValue(0))
+				setBackgroundDrawable(ta.getDrawable(0));
+			ta.recycle();
+		}
 	}
 
 	/* AOSP PhoneWindow.installDecor(): the decor layout's action bar gets the window's callback, title, features
@@ -1028,12 +1034,6 @@ public class Window {
 	private void prepareContentParent() {
 		installDecor();
 		mContentParentExplicitlySet = true;
-		if (decorView.getBackground() == null) {
-			TypedArray ta = context.obtainStyledAttributes(new int[] {R.attr.windowBackground});
-			if (ta.hasValue(0))
-				setBackgroundDrawable(ta.getDrawable(0));
-			ta.recycle();
-		}
 		mContentParent.removeAllViews();
 	}
 
@@ -1398,7 +1398,7 @@ public class Window {
 	}
 
 	public View findViewById(int id) {
-		View view = decorView.findViewById(id);
+		View view = getDecorView().findViewById(id);
 		if (view == null && id == com.android.internal.R.id.action_bar)
 			return new Toolbar(context);
 		return view;

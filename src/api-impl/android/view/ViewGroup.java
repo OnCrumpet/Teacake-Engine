@@ -12,10 +12,12 @@ import android.atl.GtkDrawing;
 import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.TypedArray;
+import android.graphics.PointF;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Parcelable;
+import android.view.animation.Transformation;
 import android.util.AttributeSet;
 import android.util.Log;
 import android.util.SparseArray;
@@ -443,6 +445,24 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			}
 		}
 		return canAccept;
+	}
+
+	/* AOSP's static transformations (a transformation per child, asked for at each drawing); the children are drawn
+	 * without it here */
+	protected void setStaticTransformationsEnabled(boolean enabled) {}
+
+	protected boolean getChildStaticTransformation(View child, Transformation t) {
+		return false;
+	}
+
+	/** @hide */
+	protected boolean isTransformedTouchPointInView(float x, float y, View child, PointF outLocalPoint) {
+		if (outLocalPoint != null) {
+			float[] point = new float[2];
+			transformPointToChild(x, y, child, point);
+			outLocalPoint.set(point[0], point[1]);
+		}
+		return isTouchPointInView(x, y, child);
 	}
 
 	/* AOSP's ViewGroup.isTransformedTouchPointInView() */

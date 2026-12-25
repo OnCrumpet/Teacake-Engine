@@ -34,6 +34,17 @@ public class AlarmManager {
 
 	/* AOSP: "If there is already an alarm scheduled for the same IntentSender, that previous alarm
 	 * will first be canceled." */
+	/* AOSP AlarmManagerService: an alarm rings 5 seconds from now at the earliest (MIN_FUTURITY), and a repeating one
+	 * not more often than once a minute (MIN_INTERVAL). Without that an app whose alarm starts a service that sets the
+	 * alarm again for "now" (Complica4) would never come to anything else. */
+	private static final long MIN_FUTURITY = 5000;
+	private static final long MIN_INTERVAL = 60000;
+
+	private static long delayUntil(int type, long triggerTime) {
+		long now = type == ELAPSED_REALTIME_WAKEUP || type == ELAPSED_REALTIME ? SystemClock.elapsedRealtime() : System.currentTimeMillis();
+		return Math.max(MIN_FUTURITY, triggerTime - now);
+	}
+
 	private static void schedule(PendingIntent operation, Runnable r, long delay) {
 		synchronized (sAlarms) {
 			sClocks.remove(operation);
@@ -130,7 +141,7 @@ public class AlarmManager {
 			Slog.w(TAG, "Alarms must either supply a PendingIntent or an AlarmReceiver");
 			return;
 		}
-		long delay = triggerTime - ((type == 2 || type == 3) ? SystemClock.elapsedRealtime() : System.currentTimeMillis());
+		long delay = delayUntil(type, triggerTime);
 		ListenerAlarm alarm = new ListenerAlarm(listener, targetHandler != null ? targetHandler : sHandler, executor);
 		synchronized (sAlarms) {
 			ListenerAlarm old = sListenerAlarms.put(listener, alarm);
@@ -186,21 +197,22 @@ public class AlarmManager {
 
 	public void setInexactRepeating(int type, long triggerTime, long interval, PendingIntent operation) {
 		Slog.i(TAG, "setInexactRepeating(" + type + ", " + triggerTime + ", " + interval + ", " + operation + ") called");
-		long delay = triggerTime - ((type == 2 || type == 3) ? SystemClock.elapsedRealtime() : System.currentTimeMillis());
+		final long period = Math.max(MIN_INTERVAL, interval);
+		long delay = delayUntil(type, triggerTime);
 		Slog.i(TAG, "setInexactRepeating() delay: " + DateUtils.formatElapsedTime(delay) + " interval: " + DateUtils.formatElapsedTime(interval));
 		schedule(operation, new Runnable() {
 			@Override
 			public void run() {
 				Slog.i(TAG, "delivering repeating alarm: " + operation);
 				operation.send();
-				sHandler.postDelayed(this, interval);
+				sHandler.postDelayed(this, period);
 			}
 		}, delay);
 	}
 
 	public void setExact(int type, long triggerTime, PendingIntent operation) {
 		Slog.i(TAG, "setExact(" + type + ", " + triggerTime + ", " + operation + ") called");
-		long delay = triggerTime - ((type == 2 || type == 3) ? SystemClock.elapsedRealtime() : System.currentTimeMillis());
+		long delay = delayUntil(type, triggerTime);
 		Slog.i(TAG, "setExact() delay: " + DateUtils.formatElapsedTime(delay));
 		schedule(operation, new Runnable() {
 			@Override
