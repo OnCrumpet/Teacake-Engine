@@ -304,9 +304,9 @@ public final class Bitmap implements Parcelable {
 		return height;
 	}
 
-	/* AOSP Bitmap.wrapHardwareBuffer(): the usage checks, then nativeWrapHardwareBufferBitmap(), which is null when
-	 * the buffer cannot be wrapped. ATL has no AHardwareBuffer allocator (HardwareBuffer never has a native
-	 * buffer), so no buffer can be wrapped. */
+	/* AOSP Bitmap.wrapHardwareBuffer(): the usage checks, then a HARDWARE bitmap that shows the buffer without a copy
+	 * (Flutter draws its frames that way while a view of the platform, such as a WebView, is on screen), null when
+	 * the buffer cannot be wrapped */
 	public static Bitmap wrapHardwareBuffer(android.hardware.HardwareBuffer hardwareBuffer, ColorSpace colorSpace) {
 		final long usage = hardwareBuffer.getUsage();
 		if ((usage & android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE) == 0) {
@@ -315,16 +315,27 @@ public final class Bitmap implements Parcelable {
 		if ((usage & android.hardware.HardwareBuffer.USAGE_PROTECTED_CONTENT) != 0) {
 			throw new IllegalArgumentException("Bitmap is not compatible with protected buffers");
 		}
-		return null;
+		long texture = native_wrap_hardware_buffer(hardwareBuffer);
+		if (texture == 0)
+			return null;
+		Bitmap bitmap = new Bitmap(texture, Config.HARDWARE);
+		bitmap.mutable = false;
+		bitmap.hardwareBuffer = hardwareBuffer.atl_dup();
+		return bitmap;
 	}
 
+	private static native long native_wrap_hardware_buffer(android.hardware.HardwareBuffer buffer);
+
+	private android.hardware.HardwareBuffer hardwareBuffer; // of wrapHardwareBuffer()
+
 	/* AOSP Bitmap.getHardwareBuffer(): IllegalStateException for a recycled bitmap or one that is not HARDWARE.
-	 * ATL has no AHardwareBuffer allocator (HardwareBuffer.create() fails), so a HARDWARE bitmap has no buffer
-	 * to hand out either. */
+	 * Only a bitmap of wrapHardwareBuffer() has a buffer here. */
 	public android.hardware.HardwareBuffer getHardwareBuffer() {
 		if (recycled)
 			throw new IllegalStateException("Can't getHardwareBuffer from a recycled bitmap");
-		throw new IllegalStateException("Bitmap has no HardwareBuffer");
+		if (hardwareBuffer == null)
+			throw new IllegalStateException("Bitmap has no HardwareBuffer");
+		return hardwareBuffer.atl_dup();
 	}
 
 	public Config getConfig() {

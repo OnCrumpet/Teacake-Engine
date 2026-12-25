@@ -1207,4 +1207,21 @@ public class ATLMediaContentProvider extends ContentProvider {
 	}
 
 	private static native void native_update_links();
+
+	/* AOSP MediaProvider.call(): the user's folders are read anew for every query, so nothing that an app kept from
+	 * an earlier one holds for longer than the generation, which is the time */
+	@Override
+	public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
+		android.os.Bundle result = new android.os.Bundle();
+		switch (method) {
+			case android.provider.MediaStore.GET_VERSION_CALL:
+				result.putString(android.content.Intent.EXTRA_TEXT, "1:atl");
+				return result;
+			case android.provider.MediaStore.GET_GENERATION_CALL:
+				result.putLong(android.content.Intent.EXTRA_INDEX, System.currentTimeMillis() / 1000);
+				return result;
+			default:
+				return super.call(method, arg, extras);
+		}
+	}
 }

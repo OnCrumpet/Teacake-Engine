@@ -5,7 +5,7 @@
  * the app's WebViewClient. When the app answers with a WebResourceResponse, the request goes to the
  * atl-intercept: scheme instead, whose handler in the app process serves that response.
  * The line protocol: "<page id>\t<method>\t<url>\t<header>: <value>\x1f...\n", answered by "\n" (load as usual)
- * or "<atl-intercept URI>\n".
+ * or "<atl-intercept URI>\n". For the document of the main frame the line begins with "M\t".
  *
  * androidx.webkit's WebMessageListener objects and document-start scripts: when a frame's window object is set up,
  * before the page's scripts run, "S\t<page id>\t<origin>\t<1 main frame/0>\n" asks for what belongs into this
@@ -41,11 +41,10 @@ static gboolean send_request_cb(WebKitWebPage *page, WebKitURIRequest *request, 
 	const char *uri = webkit_uri_request_get_uri(request);
 	if (!connection || redirected_response || !(g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:")))
 		return FALSE;
-	/* the page's own document keeps its URL, and with it its origin: only subresources are asked */
-	if (g_strcmp0(uri, webkit_web_page_get_uri(page)) == 0)
-		return FALSE;
 	const char *method = webkit_uri_request_get_http_method(request);
-	g_autoptr(GString) line = g_string_new(NULL);
+	/* the page's own document: the app process knows whether it is one to ask for (intercept_set_document()) */
+	gboolean document = g_strcmp0(uri, webkit_web_page_get_uri(page)) == 0;
+	g_autoptr(GString) line = g_string_new(document ? "M\t" : NULL);
 	g_string_append_printf(line, "%" G_GUINT64_FORMAT "\t%s\t%s\t", webkit_web_page_get_id(page), method ? method : "GET", uri);
 	SoupMessageHeaders *headers = webkit_uri_request_get_http_headers(request);
 	if (headers)

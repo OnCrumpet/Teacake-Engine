@@ -585,13 +585,17 @@ public final class ContextImpl extends Context {
 		    == (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		final boolean reuse = !clear_task && ((intent.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0
 		    || launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE);
+		/* singleTop: only the activity on top of the stack is reused */
+		final boolean reuse_top = !clear_task && ((intent.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0
+		    || launchMode == ActivityInfo.LAUNCH_SINGLE_TOP);
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
 				try {
 					if (clear_task)
 						Activity.nativeClearTaskMark();
-					if (reuse) {
+					if (reuse || (reuse_top && Activity.nativeIsTopActivity(
+					    Class.forName(activityClass_, false, activityClassLoader).asSubclass(Activity.class)))) {
 						boolean found = Activity.nativeResumeActivity(
 						    Class.forName(activityClass_, false, activityClassLoader).asSubclass(Activity.class),
 						    intent_);

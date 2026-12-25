@@ -1034,7 +1034,15 @@ static struct consumer_slot *consumer_dequeue(ATLSurface *atl_surface, int width
 	AHardwareBuffer_release(slot->ahb);
 	slot->ahb = NULL;
 	AHardwareBuffer_Desc desc = {.width = width, .height = height, .layers = 1, .format = atl_surface->consumer_format, .usage = atl_surface->consumer_usage};
-	if (AHardwareBuffer_allocate(&desc, &slot->ahb) != 0) {
+	int error = AHardwareBuffer_allocate(&desc, &slot->ahb);
+	if (error && (desc.format == 1 || desc.format == 2) /* RGBA, RGBX */) {
+		/* without a render node the consumer gets a buffer in the CPU's memory, see consumer_read_back() */
+		desc.usage = 0x33; /* AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | CPU_WRITE_OFTEN */
+		error = AHardwareBuffer_allocate(&desc, &slot->ahb);
+		if (!error)
+			slot->ahb->desc.usage |= atl_surface->consumer_usage;
+	}
+	if (error) {
 		fprintf(stderr, "eglSwapBuffers: no %dx%d buffer for the consumer\n", width, height);
 		slot->ahb = NULL;
 		return NULL;
@@ -1063,6 +1071,27 @@ static struct consumer_slot *consumer_dequeue(ATLSurface *atl_surface, int width
 	return slot;
 }
 
+/* a buffer in the CPU's memory (consumer_dequeue()) was drawn as a texture: its pixels go into the buffer */
+static void consumer_read_back(struct consumer_slot *slot)
+{
+	void *pixels;
+	if (slot->ahb->dmabuf || AHardwareBuffer_lock(slot->ahb, 0x30 /* AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN */, -1, NULL, &pixels))
+		return;
+	GLint row_length, alignment, pack_buffer;
+	glGetIntegerv(GL_PACK_ROW_LENGTH, &row_length);
+	glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+	glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+	glPixelStorei(GL_PACK_ROW_LENGTH, slot->ahb->strides[0] / 4);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glBindFramebuffer(GL_FRAMEBUFFER, slot->gl_framebuffer);
+	glReadPixels(0, 0, slot->width, slot->height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+	glPixelStorei(GL_PACK_ROW_LENGTH, row_length);
+	glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+	glBindBuffer(GL_PIXEL_PACK_BUFFER, pack_buffer);
+	AHardwareBuffer_unlock(slot->ahb, NULL);
+}
+
 /* eglSwapBuffers() on a consumer's window: the frame goes into a buffer of the consumer, top row first as in
  * Android's window buffers (GL's origin is the bottom), and is queued with its timestamp (AOSP: the one of
  * eglPresentationTimeANDROID(), else the time of the swap, CLOCK_MONOTONIC). The consumer reads it on the CPU or in
@@ -1085,6 +1114,7 @@ static EGLBoolean consumer_swap_buffers(ATLSurface *atl_surface)
 		if (scissor)
 			glEnable(GL_SCISSOR_TEST);
 		glFinish();
+		consumer_read_back(slot);
 		AHardwareBuffer_acquire(slot->ahb); /* the reader takes over this reference */
 		JNIEnv *env = ndk_jni_env();
 		jobject reader = atl_surface->consumer->image_reader;

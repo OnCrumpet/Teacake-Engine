@@ -261,6 +261,13 @@ public final class SystemServiceRegistry {
                 return new ActivityManager();
             }});
 
+        registerService(Context.HEALTHCONNECT_SERVICE, android.health.connect.HealthConnectManager.class,
+                new CachedServiceFetcher<android.health.connect.HealthConnectManager>() {
+            @Override
+            public android.health.connect.HealthConnectManager createService(ContextImpl ctx) {
+                return new android.health.connect.HealthConnectManager();
+            }});
+
         registerService(Context.USB_SERVICE, UsbManager.class,
                 new CachedServiceFetcher<UsbManager>() {
             @Override

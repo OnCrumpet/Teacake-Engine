@@ -176,6 +176,8 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1finishJavaBridgeCall(
 static GMutex intercept_lock;
 static GHashTable *intercept_pages;     // page id -> weak global reference to the Java WebView
 static GHashTable *intercept_responses; // atl-intercept: URL -> GBytes, as internalShouldInterceptRequest() returned it
+static GHashTable *intercept_documents; // page id -> URL of the main frame document it is about to load
+static GHashTable *intercept_main;      // atl-intercept: URLs in intercept_responses that are such a document
 static char *intercept_socket_path;
 
 // the atl-intercept: URL of an http(s) URL, and back (NULL for any other URL)
@@ -194,15 +196,15 @@ static char *intercept_original_uri(const char *uri)
 	return g_strdup_printf("%.*s://%s", (int)(dot - host), host, dot + 1);
 }
 
-// the app's answer for a subresource, NULL to load it from the network; the calling thread is attached to the VM
-static GBytes *intercept_ask(JNIEnv *env, guint64 page_id, const char *uri, const char *method, const char *headers)
+// the app's answer for a request of a page, NULL to load it from the network; the calling thread is attached to the VM
+static GBytes *intercept_ask(JNIEnv *env, guint64 page_id, const char *uri, const char *method, const char *headers, gboolean main_frame)
 {
 	(*env)->PushLocalFrame(env, 16);
 	g_mutex_lock(&intercept_lock);
 	jweak weak = g_hash_table_lookup(intercept_pages, GUINT_TO_POINTER(page_id));
 	jobject this = weak ? (*env)->NewLocalRef(env, weak) : NULL;
 	g_mutex_unlock(&intercept_lock);
-	jbyteArray response = this ? J__WebView__internalShouldInterceptRequest(env, this, _JSTRING(uri), _JSTRING(method), _JSTRING(headers), JNI_FALSE) : NULL;
+	jbyteArray response = this ? J__WebView__internalShouldInterceptRequest(env, this, _JSTRING(uri), _JSTRING(method), _JSTRING(headers), main_frame) : NULL;
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
@@ -227,6 +229,37 @@ static void intercept_set_page(JNIEnv *env, WebKitWebView *webview, jobject this
 		(*env)->DeleteWeakGlobalRef(env, old);
 	g_hash_table_insert(intercept_pages, GUINT_TO_POINTER(webkit_web_view_get_page_id(webview)), (*env)->NewWeakGlobalRef(env, this));
 	g_mutex_unlock(&intercept_lock);
+}
+
+/* the main frame document the page itself navigates to (a link, location, history, reload()), NULL once there is one:
+ * the web process extension asks for it with "M\t" before the line, and the app's answer is shown as for a load of the
+ * app (main_frame_show()). For the app's own loads (ask is FALSE) the app was asked before (load_request()). */
+static void intercept_set_document(WebKitWebView *webview, const char *uri, gboolean ask)
+{
+	// onPageStarted() gets this URL: WebKit's own is that of the page before until the new one commits
+	g_object_set_data_full(G_OBJECT(webview), "atl-document", g_strdup(uri), g_free);
+	if (!intercept_pages)
+		return;
+	gpointer page = GUINT_TO_POINTER(webkit_web_view_get_page_id(webview));
+	g_mutex_lock(&intercept_lock);
+	if (ask && (g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:")))
+		g_hash_table_insert(intercept_documents, page, g_strdup(uri));
+	else
+		g_hash_table_remove(intercept_documents, page);
+	g_mutex_unlock(&intercept_lock);
+}
+
+/* is the request for the page's own URL such a document? Else the app was asked, or the page fetches itself: WebKit takes
+ * a changed URL of that request for the page's, so it is left alone */
+static gboolean intercept_take_document(guint64 page_id, const char *uri)
+{
+	g_mutex_lock(&intercept_lock);
+	const char *document = g_hash_table_lookup(intercept_documents, GUINT_TO_POINTER(page_id));
+	gboolean ask = !g_strcmp0(document, uri);
+	if (ask)
+		g_hash_table_remove(intercept_documents, GUINT_TO_POINTER(page_id));
+	g_mutex_unlock(&intercept_lock);
+	return ask;
 }
 
 static gboolean frame_scripts_reply(JNIEnv *env, const char *request, GOutputStream *out)
@@ -279,12 +312,17 @@ static gboolean intercept_connection_cb(GThreadedSocketService *service, GSocket
 			continue;
 		}
 		g_autofree char *reply = NULL; // the thread stays attached: intercept_ask() frees its local references
-		char **field = g_strsplit(line, "\t", 4);
-		if (g_strv_length(field) == 4) {
-			GBytes *bytes = intercept_ask(env, g_ascii_strtoull(field[0], NULL, 10), field[2], field[1], field[3]);
+		gboolean document = g_str_has_prefix(line, "M\t"); // see intercept_set_document()
+		char **field = g_strsplit(document ? line + 2 : line, "\t", 4);
+		if (g_strv_length(field) == 4 && (!document || intercept_take_document(g_ascii_strtoull(field[0], NULL, 10), field[2]))) {
+			GBytes *bytes = intercept_ask(env, g_ascii_strtoull(field[0], NULL, 10), field[2], field[1], field[3], document);
 			if (bytes) {
 				reply = intercept_uri(field[2]);
 				g_mutex_lock(&intercept_lock);
+				if (document)
+					g_hash_table_add(intercept_main, g_strdup(reply));
+				else
+					g_hash_table_remove(intercept_main, reply);
 				g_hash_table_replace(intercept_responses, g_strdup(reply), bytes);
 				g_mutex_unlock(&intercept_lock);
 			}
@@ -529,7 +567,7 @@ static void intercept_ask_thread(GTask *task, gpointer source, gpointer task_dat
 	struct intercept_question *question = task_data;
 	JNIEnv *env;
 	(*jvm)->AttachCurrentThread(jvm, (void **)&env, NULL);
-	GBytes *bytes = intercept_ask(env, question->page_id, question->uri, question->method, question->headers->str);
+	GBytes *bytes = intercept_ask(env, question->page_id, question->uri, question->method, question->headers->str, FALSE);
 	(*jvm)->DetachCurrentThread(jvm);
 	g_task_return_pointer(task, bytes, (GDestroyNotify)g_bytes_unref);
 }
@@ -540,14 +578,31 @@ static void intercept_asked(GObject *source, GAsyncResult *result, gpointer user
 	intercept_respond(question->request, g_task_propagate_pointer(G_TASK(result), NULL));
 }
 
+static void main_frame_show(WebKitWebView *web_view, GBytes *response, const char *uri);
+
 // WebKit's handler of the atl-intercept: scheme
 static void intercept_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
 {
 	gpointer key, bytes = NULL;
+	gboolean document = FALSE;
 	g_mutex_lock(&intercept_lock);
 	if (g_hash_table_steal_extended(intercept_responses, webkit_uri_scheme_request_get_uri(request), &key, &bytes))
 		g_free(key);
+	if (bytes)
+		document = g_hash_table_remove(intercept_main, webkit_uri_scheme_request_get_uri(request));
 	g_mutex_unlock(&intercept_lock);
+	if (document) {
+		/* a main frame document is to have its http(s) URL, not this scheme's: it is loaded in the place of this load,
+		 * which the app doesn't hear of ("atl-replacing", see web_view_load_changed()) */
+		WebKitWebView *web_view = webkit_uri_scheme_request_get_web_view(request);
+		g_autofree char *url = intercept_original_uri(webkit_uri_scheme_request_get_uri(request));
+		g_object_set_data(G_OBJECT(web_view), "atl-replacing", GINT_TO_POINTER(1));
+		main_frame_show(web_view, bytes, url);
+		g_bytes_unref(bytes);
+		g_autoptr(GError) error = g_error_new(G_IO_ERROR, G_IO_ERROR_CANCELLED, "replaced");
+		webkit_uri_scheme_request_finish_error(request, error);
+		return;
+	}
 	if (bytes) {
 		intercept_respond(request, bytes);
 		return;
@@ -582,6 +637,8 @@ static void intercept_remove_socket(void)
 static void intercept_setup(WebKitWebContext *web_context)
 {
 	intercept_pages = g_hash_table_new(NULL, NULL);
+	intercept_documents = g_hash_table_new_full(NULL, NULL, NULL, g_free);
+	intercept_main = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	intercept_responses = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, (GDestroyNotify)g_bytes_unref);
 	/* in the app's own cache directory: the Flatpak portal exposes only the app's directories to the web
 	 * process's sandbox */
@@ -633,9 +690,27 @@ static void history_set_ceiling(WebKitWebView *web_view, WebKitBackForwardListIt
 	g_object_set_data_full(G_OBJECT(web_view), "atl-history-ceiling", item ? g_object_ref(item) : NULL, item ? g_object_unref : NULL);
 }
 
+/* Going back to a page the app answered for loads that page anew, as a new entry at the end of WebKit's list: "atl-stands-for" of
+ * the new item is the entry gone to, from which the next steps count. Returns that entry's place, seen from the
+ * current one. */
+static gint history_offset(WebKitBackForwardList *list)
+{
+	WebKitBackForwardListItem *current = webkit_back_forward_list_get_current_item(list);
+	WebKitBackForwardListItem *item = current ? g_object_get_data(G_OBJECT(current), "atl-stands-for") : NULL;
+	for (gint i = -1; item && webkit_back_forward_list_get_nth_item(list, i); i--) {
+		if (webkit_back_forward_list_get_nth_item(list, i) == item)
+			return i;
+	}
+	return 0;
+}
+
 static gboolean history_can_go(WebKitWebView *web_view, gint steps)
 {
 	WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(web_view);
+	gint offset = steps ? history_offset(list) : 0;
+	steps += offset;
+	if (offset && steps >= 0) // the current entry stands for an earlier one: there is nothing after it but itself
+		return FALSE;
 	WebKitBackForwardListItem *target = webkit_back_forward_list_get_nth_item(list, steps);
 	if (!target)
 		return FALSE;
@@ -682,6 +757,7 @@ static void app_load_begin(WebKitWebView *web_view)
 {
 	blank_load_cancel(web_view);
 	g_object_set_data(G_OBJECT(web_view), "atl-app-load", GINT_TO_POINTER(1));
+	g_object_set_data(G_OBJECT(web_view), "atl-document", NULL);
 	g_object_set_data(G_OBJECT(web_view), "atl-data-pending", NULL);
 }
 
@@ -752,19 +828,13 @@ static void main_frame_ask(GTask *task, gpointer source, gpointer task_data, GCa
 	g_task_return_boolean(task, TRUE);
 }
 
-static void main_frame_answered(GObject *source, GAsyncResult *result, gpointer user_data)
+/* shows the app's response as the document of uri. An alternate page of WebKit is its data under a URL with an entry in
+ * the history, which the page's history.state and pushState() need (load_bytes() makes none); it is always UTF-8. Going
+ * back to that entry or reloading it asks the app again (intercept_set_document()). */
+static void main_frame_show(WebKitWebView *web_view, GBytes *response, const char *uri)
 {
-	struct main_frame_load *load = g_task_get_task_data(G_TASK(result));
-	// a later load of the app replaced this one
-	if (GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(load->web_view), "atl-main-frame-load")) != load->serial)
-		return;
-	app_load_begin(load->web_view);
-	if (!load->response) {
-		webkit_web_view_load_request(load->web_view, load->request);
-		return;
-	}
 	g_autoptr(GBytes) body = NULL;
-	char **line = intercept_parse(load->response, &body);
+	char **line = intercept_parse(response, &body);
 	// the type line is "<mime type>[; charset=<encoding>]", see internalShouldInterceptRequest()
 	g_autofree char *mime_type = NULL;
 	g_autofree char *charset = NULL;
@@ -781,7 +851,28 @@ static void main_frame_answered(GObject *source, GAsyncResult *result, gpointer 
 		g_bytes_unref(body);
 		body = document;
 	}
-	webkit_web_view_load_bytes(load->web_view, body, mime_type ? mime_type : "text/html", charset, webkit_uri_request_get_uri(load->request));
+	gsize size;
+	const char *data = g_bytes_get_data(body, &size);
+	if ((!mime_type || !strcmp(mime_type, "text/html")) && size && (!charset || !g_ascii_strcasecmp(charset, "utf-8")) && g_utf8_validate_len(data, size, NULL)) {
+		g_autofree char *html = g_strndup(data, size);
+		webkit_web_view_load_alternate_html(web_view, html, uri, uri);
+	} else {
+		webkit_web_view_load_bytes(web_view, body, mime_type ? mime_type : "text/html", charset, uri);
+	}
+}
+
+static void main_frame_answered(GObject *source, GAsyncResult *result, gpointer user_data)
+{
+	struct main_frame_load *load = g_task_get_task_data(G_TASK(result));
+	// a later load of the app replaced this one
+	if (GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(load->web_view), "atl-main-frame-load")) != load->serial)
+		return;
+	app_load_begin(load->web_view);
+	if (!load->response) {
+		webkit_web_view_load_request(load->web_view, load->request);
+		return;
+	}
+	main_frame_show(load->web_view, load->response, webkit_uri_request_get_uri(load->request));
 }
 
 static void load_request(JNIEnv *env, jobject this, WebKitWebView *web_view, WebKitURIRequest *request)
@@ -871,6 +962,21 @@ static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_
 	// the app's load started without a policy decision (e.g. loadData*()): later navigations are the page's
 	if (load_event == WEBKIT_LOAD_STARTED)
 		app_load_take(web_view);
+	/* the document of a main frame load took its place (intercept_request_cb()): the app hears of one load */
+	int replacing = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-replacing"));
+	if (load_event == WEBKIT_LOAD_COMMITTED) {
+		g_object_set_data(G_OBJECT(web_view), "atl-replacing", NULL);
+		intercept_set_document(web_view, NULL, FALSE);
+		// the page gone back to is a new entry (see history_offset())
+		g_autoptr(GObject) target = g_object_steal_data(G_OBJECT(web_view), "atl-history-target");
+		WebKitBackForwardListItem *current = webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(web_view));
+		if (replacing && target && current && G_OBJECT(current) != target) {
+			WebKitBackForwardListItem *first = g_object_get_data(target, "atl-stands-for");
+			g_object_set_data_full(G_OBJECT(current), "atl-stands-for", g_object_ref(first ? (GObject *)first : target), g_object_unref);
+		}
+	} else if (replacing) {
+		return;
+	}
 	// the page committed is the data load's, or another one (see struct data_load)
 	if (load_event == WEBKIT_LOAD_COMMITTED) {
 		struct data_load *pending = g_object_steal_data(G_OBJECT(web_view), "atl-data-pending");
@@ -895,8 +1001,9 @@ static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_
 	// the form page may still finish after the submission was decided; the POST's own load starts after that
 	if (post == POST_SUBMITTED && load_event == WEBKIT_LOAD_STARTED)
 		post_set_stage(web_view, POST_NONE);
+	const char *document = load_event == WEBKIT_LOAD_STARTED ? g_object_get_data(G_OBJECT(web_view), "atl-document") : NULL;
 	if (!hidden)
-		J__WebView__internalLoadChanged(env, this, load_event, _JSTRING(webkit_web_view_get_uri(web_view)));
+		J__WebView__internalLoadChanged(env, this, load_event, _JSTRING(document ? document : webkit_web_view_get_uri(web_view)));
 	(*env)->DeleteLocalRef(env, this);
 }
 
@@ -980,6 +1087,18 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 		/* goBack()/goForward() of the app: Chromium does not ask shouldOverrideUrlLoading() for history
 		 * navigations (PAGE_TRANSITION_FORWARD_BACK) */
 		if (webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_BACK_FORWARD) {
+			intercept_set_document(web_view, uri, TRUE);
+			if (!g_object_get_data(G_OBJECT(web_view), "atl-history-target")) { // the page's history.back()
+				WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(web_view);
+				for (gint i = 1; webkit_back_forward_list_get_nth_item(list, -i) || webkit_back_forward_list_get_nth_item(list, i); i++) {
+					WebKitBackForwardListItem *back = webkit_back_forward_list_get_nth_item(list, -i);
+					WebKitBackForwardListItem *item = back && !g_strcmp0(webkit_back_forward_list_item_get_uri(back), uri) ? back : webkit_back_forward_list_get_nth_item(list, i);
+					if (item && !g_strcmp0(webkit_back_forward_list_item_get_uri(item), uri)) {
+						g_object_set_data_full(G_OBJECT(web_view), "atl-history-target", g_object_ref(item), g_object_unref);
+						break;
+					}
+				}
+			}
 			webkit_policy_decision_use(decision);
 			return TRUE;
 		}
@@ -999,6 +1118,7 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 		gboolean app_load = !redirect && app_load_take(web_view);
 		const gchar *method = webkit_uri_request_get_http_method(request);
 		if (app_load || (method && strcmp(method, "GET") != 0)) {
+			intercept_set_document(web_view, uri, webkit_navigation_action_get_navigation_type(action) == WEBKIT_NAVIGATION_TYPE_RELOAD);
 			webkit_policy_decision_use(decision);
 			return TRUE;
 		}
@@ -1012,8 +1132,10 @@ static gboolean decide_policy(WebKitWebView *web_view, WebKitPolicyDecision *dec
 		if (result) {
 			post_set_stage(web_view, POST_NONE);
 			webkit_policy_decision_ignore(decision);
-		} else
+		} else {
+			intercept_set_document(web_view, uri, TRUE);
 			webkit_policy_decision_use(decision);
+		}
 		return result;
 	}
 	/* a response WebKit can't show, or one to be saved (Content-Disposition: attachment), is a download: as in
@@ -1944,7 +2066,9 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goBackOrForward(JNIEn
 	if (!WEBKIT_IS_WEB_VIEW(webview) || !history_can_go(WEBKIT_WEB_VIEW(webview), steps))
 		return;
 	WebKitBackForwardList *list = webkit_web_view_get_back_forward_list(WEBKIT_WEB_VIEW(webview));
-	webkit_web_view_go_to_back_forward_list_item(WEBKIT_WEB_VIEW(webview), webkit_back_forward_list_get_nth_item(list, steps));
+	WebKitBackForwardListItem *item = webkit_back_forward_list_get_nth_item(list, steps + history_offset(list));
+	g_object_set_data_full(G_OBJECT(webview), "atl-history-target", g_object_ref(item), g_object_unref);
+	webkit_web_view_go_to_back_forward_list_item(WEBKIT_WEB_VIEW(webview), item);
 }
 
 /* AwContents.clearHistory() keeps only the current entry (NavigationController PruneAllButLastCommitted()) */
@@ -2144,10 +2268,11 @@ JNIEXPORT jobjectArray JNICALL Java_android_webkit_WebView_native_1getHistory(JN
 		g_autoptr(GList) forward_list = own ? webkit_back_forward_list_get_forward_list(list) : NULL;
 		int32_t back = g_list_length(back_list);
 		int32_t forward = g_list_length(forward_list);
-		for (int32_t i = -back; own && i <= forward; i++) {
-			if (i != 0 && !history_can_go(web_view, i))
+		gint shown = history_offset(list); // the entry the current page is
+		for (int32_t i = -back; own && i <= (shown ? shown : forward); i++) {
+			if (i != shown && !history_can_go(web_view, i - shown))
 				continue;
-			if (i == 0)
+			if (i == shown)
 				index = entries->len / 3;
 			WebKitBackForwardListItem *item = webkit_back_forward_list_get_nth_item(list, i);
 			const char *title = webkit_back_forward_list_item_get_title(item);

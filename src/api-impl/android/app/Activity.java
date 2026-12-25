@@ -1764,6 +1764,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	static native void nativePauseCurrentActivity(Intent intent);
 	private static native Activity nativeCoverCurrentActivity(Intent intent);
 	static native void nativeResumeCurrentActivity();
+	public static native boolean nativeIsTopActivity(Class<? extends Activity> activityClass);
 	public static native boolean nativeResumeActivity(Class<? extends Activity> activityClass, Intent intent);
 	static native void nativeClearTaskMark();
 	static native void nativeClearTaskFinish(boolean finish);

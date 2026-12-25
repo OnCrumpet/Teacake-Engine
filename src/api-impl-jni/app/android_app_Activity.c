@@ -2204,6 +2204,13 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeRecreate(JNIEnv *env, job
 
 static gboolean task_clearing_has(JNIEnv *env, jobject activity);
 
+/* is the activity on top of the back stack one of this class (launch mode singleTop, FLAG_ACTIVITY_SINGLE_TOP)? */
+JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsTopActivity(JNIEnv *env, jclass class, jclass activity_class)
+{
+	return activity_backlog && (*env)->IsSameObject(env, activity_class, _CLASS(activity_backlog->data))
+	    && !_GET_BOOL_FIELD(activity_backlog->data, "finishing") && !task_clearing_has(env, activity_backlog->data);
+}
+
 JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeResumeActivity(JNIEnv *env, jclass class, jclass activity_class, jobject intent)
 {
 	GList *l;

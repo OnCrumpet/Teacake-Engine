@@ -5,6 +5,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../../libandroid/hardware_buffer.h"
 #include "gdk/gdk.h"
 #include "glib.h"
 
@@ -41,6 +42,51 @@ static GdkTexture *wrap_surface(cairo_surface_t *surface)
 	GdkTexture *texture = gdk_memory_texture_new(cairo_image_surface_get_width(surface), height, surface_memory_format(surface), bytes, stride);
 	g_bytes_unref(bytes);
 	return texture;
+}
+
+/* The texture of an AHardwareBuffer: its dma-buf, or its pixels in the CPU's memory. It holds the buffer, so that the
+ * producer (libandroid/egl.c consumer_dequeue()) draws the next frame into another one. */
+JNIEXPORT jlong JNICALL Java_android_graphics_Bitmap_native_1wrap_1hardware_1buffer(JNIEnv *env, jclass class, jobject hardware_buffer)
+{
+	struct AHardwareBuffer *buffer = _PTR(_GET_LONG_FIELD(hardware_buffer, "mNativeObject"));
+	GdkTexture *texture = NULL;
+	if (!buffer)
+		return 0;
+	AHardwareBuffer_acquire(buffer);
+	if (buffer->dmabuf) {
+		g_autoptr(GError) error = NULL;
+		g_autoptr(GdkDmabufTextureBuilder) builder = gdk_dmabuf_texture_builder_new();
+		gdk_dmabuf_texture_builder_set_display(builder, gdk_display_get_default());
+		gdk_dmabuf_texture_builder_set_width(builder, buffer->desc.width);
+		gdk_dmabuf_texture_builder_set_height(builder, buffer->desc.height);
+		gdk_dmabuf_texture_builder_set_fourcc(builder, buffer->drm_format);
+		gdk_dmabuf_texture_builder_set_modifier(builder, buffer->modifier);
+		gdk_dmabuf_texture_builder_set_premultiplied(builder, TRUE);
+		gdk_dmabuf_texture_builder_set_n_planes(builder, buffer->plane_count);
+		for (int i = 0; i < buffer->plane_count; i++) {
+			gdk_dmabuf_texture_builder_set_fd(builder, i, buffer->fd);
+			gdk_dmabuf_texture_builder_set_offset(builder, i, buffer->offsets[i]);
+			gdk_dmabuf_texture_builder_set_stride(builder, i, buffer->strides[i]);
+		}
+		texture = gdk_dmabuf_texture_builder_build(builder, (GDestroyNotify)AHardwareBuffer_release, buffer, &error);
+		if (!texture)
+			fprintf(stderr, "Bitmap.wrapHardwareBuffer(): %s\n", error->message);
+	} else {
+		void *pixels;
+		// AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM, _R8G8B8X8_UNORM, HAL_PIXEL_FORMAT_BGRA_8888
+		int format = buffer->desc.format == 1 ? GDK_MEMORY_R8G8B8A8_PREMULTIPLIED : buffer->desc.format == 2 ? GDK_MEMORY_R8G8B8X8
+		                                                                        : buffer->desc.format == 5 ? GDK_MEMORY_B8G8R8A8_PREMULTIPLIED : -1;
+		if (format >= 0 && !AHardwareBuffer_lock(buffer, 3 /* AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN */, -1, NULL, &pixels)) {
+			// the mapping stays as long as the buffer
+			g_autoptr(GBytes) bytes = g_bytes_new_with_free_func(pixels, (gsize)buffer->strides[0] * buffer->desc.height, (GDestroyNotify)AHardwareBuffer_release, buffer);
+			AHardwareBuffer_unlock(buffer, NULL);
+			texture = gdk_memory_texture_new(buffer->desc.width, buffer->desc.height, format, bytes, buffer->strides[0]);
+			return _INTPTR(texture);
+		}
+	}
+	if (!texture)
+		AHardwareBuffer_release(buffer);
+	return _INTPTR(texture);
 }
 
 /* The surface of a bitmap of the given size: transparent (black for RGB24, as Skia allocates zeroed pixels), or the

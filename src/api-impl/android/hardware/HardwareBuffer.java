@@ -61,6 +61,13 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 	}
 
 	/** @hide the HardwareBuffer of an AHardwareBuffer that belongs to somebody else */
+	public HardwareBuffer atl_dup() {
+		if (mNativeObject == 0)
+			throw new IllegalStateException("This HardwareBuffer has been closed and its buffer cannot be obtained.");
+		return atl_of(mNativeObject);
+	}
+
+	/** @hide ATL: another reference to the native buffer */
 	public static HardwareBuffer atl_of(long nativeObject) {
 		nativeAcquire(nativeObject);
 		return new HardwareBuffer(nativeObject);

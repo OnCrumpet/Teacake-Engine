@@ -93,6 +93,11 @@ struct AHardwareBuffer {
 	void *destroy_data;
 };
 
+void AHardwareBuffer_acquire(struct AHardwareBuffer *buffer);
+void AHardwareBuffer_release(struct AHardwareBuffer *buffer);
+int AHardwareBuffer_lock(struct AHardwareBuffer *buffer, uint64_t usage, int32_t fence, const ARect *rect, void **outVirtualAddress);
+int AHardwareBuffer_unlock(struct AHardwareBuffer *buffer, int32_t *fence);
+
 /* the AHardwareBuffer behind a pointer an app passes (Vulkan), NULL if it is none */
 struct AHardwareBuffer *ahb_from_pointer(const void *pointer);
 /* the AHardwareBuffer of an EGLClientBuffer (its ANativeWindowBuffer), NULL if it is none */
