@@ -563,6 +563,8 @@ public final class ContextImpl extends Context {
 				Activity.nativeOpenURI(desktopUri(intent.getData()));
 				return;
 			}
+			if (className == null && this.atl_loaded_app == ATLLoadedApp.getPrimaryApplication())
+				className = getPackageManager().atlOwnActivity(intent);
 			for (PackageParser.Activity activity : this.atl_loaded_app.pkg.activities) {
 				if (className != null)
 					break;

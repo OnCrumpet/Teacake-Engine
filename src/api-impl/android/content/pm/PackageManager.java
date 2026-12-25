@@ -3173,37 +3173,73 @@ public class PackageManager {
 	 * @see #GET_RESOLVED_FILTER
 	 */
 	public ResolveInfo resolveActivity(Intent intent, int flags) {
-		ResolveInfo info = null;
-		ActivityInfo activity_info = null;
-
-		if (intent.getComponent() != null) {
-			for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
-				if (Objects.equals(intent.getComponent().getClassName(), activity.className))
-					activity_info = activity.info;
-			}
-		} else {
-			for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
-				for (PackageParser.IntentInfo intentInfo : activity.intents) {
-					if (intentInfo.matchAction(intent.getAction())) {
-						activity_info = activity.info;
-						break;
-					}
-				}
-			}
-		}
-
-		if (activity_info == null && intent.getComponent() == null)
-			activity_info = systemActivity(intent);
-
-		if (activity_info == null) {
+		List<ResolveInfo> own = ownActivities(intent, flags);
+		if (!own.isEmpty())
+			return own.get(0);
+		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
+		if (system == null)
 			return null;
-		}
-
-		info = new ResolveInfo();
-		info.activityInfo.exported = true;
-		info.activityInfo = activity_info;
-
+		ResolveInfo info = new ResolveInfo();
+		info.activityInfo = system;
 		return info;
+	}
+
+	/* AOSP ComponentResolver.ActivityIntentResolver.newResult() and IntentResolver.queryIntent(): the app's activities whose
+	 * intent filters match, best first (RESOLVE_PRIORITY_SORTER) */
+	private List<ResolveInfo> ownActivities(Intent intent, int flags) {
+		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
+		PackageParser.Package pkg = ATLLoadedApp.getPrimaryApplication().pkg;
+		if (intent.getComponent() == null && intent.getPackage() != null && !intent.getPackage().equals(pkg.packageName)) {
+			pkg = ATLLoadedAppManager.getPackageFromPackageName(intent.getPackage());
+			if (pkg == null)
+				return list;
+		}
+		if (intent.getComponent() == null && intent.getSelector() != null)
+			intent = intent.getSelector();
+		for (PackageParser.Activity activity : pkg.activities) {
+			if (intent.getComponent() != null) {
+				if (!activity.className.equals(intent.getComponent().getClassName()))
+					continue;
+				ResolveInfo info = new ResolveInfo();
+				info.activityInfo = activity.info;
+				list.add(info);
+				break;
+			}
+			if (!atlIsComponentEnabled(activity.info, flags))
+				continue;
+			ResolveInfo best = null;
+			for (PackageParser.IntentInfo filter : activity.intents) {
+				boolean isDefault = filter.hasCategory(Intent.CATEGORY_DEFAULT);
+				if ((flags & MATCH_DEFAULT_ONLY) != 0 && !isDefault)
+					continue;
+				int match = filter.match(android.app.ActivityThread.currentApplication().getContentResolver(), intent, true, "PackageManager");
+				if (match < 0 || (best != null && best.match >= match))
+					continue;
+				best = new ResolveInfo();
+				best.activityInfo = activity.info;
+				best.match = match;
+				best.isDefault = isDefault;
+				best.priority = filter.priority;
+				best.preferredOrder = filter.preferred;
+				best.labelRes = filter.labelRes;
+				best.nonLocalizedLabel = filter.nonLocalizedLabel;
+				best.icon = best.iconResourceId = filter.icon;
+				if ((flags & GET_RESOLVED_FILTER) != 0)
+					best.filter = filter;
+			}
+			if (best != null)
+				list.add(best);
+		}
+		Collections.sort(list, (a, b) -> {
+			if (a.priority != b.priority)
+				return Integer.compare(b.priority, a.priority);
+			if (a.preferredOrder != b.preferredOrder)
+				return Integer.compare(b.preferredOrder, a.preferredOrder);
+			if (a.isDefault != b.isDefault)
+				return a.isDefault ? -1 : 1;
+			return Integer.compare(b.match, a.match);
+		});
+		return list;
 	}
 
 	/* the activities of Android's own apps whose job ATL does itself: the page of the settings for "all files access"
@@ -3215,6 +3251,8 @@ public class PackageManager {
 			component = "com.android.settings/com.android.settings.Settings$ManageExternalStorageActivity";
 		else if (isWebLink(intent) && (intent.getPackage() == null || intent.getPackage().equals("atl")))
 			component = "atl/atl.browser";
+		else if (intent.getPackage() == null && isForDesktop(intent))
+			component = "atl/atl.desktop";
 		if (component == null)
 			return null;
 		ActivityInfo info = new ActivityInfo();
@@ -3231,13 +3269,26 @@ public class PackageManager {
 		    && ("http".equals(intent.getData().getScheme()) || "https".equals(intent.getData().getScheme()));
 	}
 
-	/** @hide ATL: whether an activity of the app itself takes the intent's action */
+	/* what startActivity() hands to the desktop's programs and Android has an app for on every device */
+	private static boolean isForDesktop(Intent intent) {
+		String scheme = intent.getScheme();
+		if (scheme == null)
+			return false;
+		if (Intent.ACTION_VIEW.equals(intent.getAction()))
+			return scheme.equals("mailto") || scheme.equals("tel") || scheme.equals("geo") || ((scheme.equals("content") || scheme.equals("file")) && intent.getType() != null);
+		return (Intent.ACTION_SENDTO.equals(intent.getAction()) && scheme.equals("mailto"))
+		    || (Intent.ACTION_DIAL.equals(intent.getAction()) && scheme.equals("tel"));
+	}
+
+	/** @hide ATL: the activity of the app itself that startActivity() opens for the intent, null if there is none */
+	public String atlOwnActivity(Intent intent) {
+		List<ResolveInfo> own = ownActivities(intent, MATCH_DEFAULT_ONLY);
+		return own.isEmpty() ? null : own.get(0).activityInfo.name;
+	}
+
+	/** @hide ATL: whether an activity of the app itself takes the intent */
 	public boolean isOwnActivity(Intent intent) {
-		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities)
-			for (PackageParser.IntentInfo info : activity.intents)
-				if (info.matchAction(intent.getAction()))
-					return true;
-		return false;
+		return !ownActivities(intent, 0).isEmpty();
 	}
 
 	/**
@@ -3295,28 +3346,23 @@ public class PackageManager {
 	 */
 	public List<ResolveInfo> queryIntentActivities(Intent intent,
 	                                               int flags) {
-		if ("android.intent.action.VIEW".equals(intent.getAction()) && intent.getData() != null
-		    && ("http".equals(intent.getData().getScheme()) || "https".equals(intent.getData().getScheme()))) {
-			ResolveInfo ri = new ResolveInfo();
-			ri.activityInfo.exported = true;
-			ri.activityInfo.name = "atl.browser";
-			ri.activityInfo.packageName = "atl";
-			/* as every ActivityInfo of AOSP's PackageManager, it has its ApplicationInfo */
-			ri.activityInfo.applicationInfo = new ApplicationInfo();
-			ri.activityInfo.applicationInfo.packageName = "atl";
-			ri.filter.addAction("android.intent.action.VIEW");
-			ri.filter.addCategory("android.intent.category.BROWSABLE");
-			ri.filter.addDataScheme("http");
-			ri.filter.addDataScheme("https");
-			return new ArrayList<ResolveInfo>(Arrays.asList(ri));
-		}
 		/* AOSP ApplicationPackageManager.queryIntentActivities() returns ParceledListSlice.getList(), which the app
 		 * process unparcels into a new ArrayList (BaseParceledListSlice); apps cast to ArrayList and modify it */
-		/* FIXME - we may need to return more than one */
-		ResolveInfo info = resolveActivity(intent, flags);
-		List<ResolveInfo> list = new ArrayList<ResolveInfo>(1);
-		if (info != null)
-			list.add(info);
+		List<ResolveInfo> list = ownActivities(intent, flags);
+		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
+		if (system != null) {
+			ResolveInfo info = new ResolveInfo();
+			info.activityInfo = system;
+			info.isDefault = true;
+			info.system = true;
+			if (isWebLink(intent)) {
+				info.filter = new android.content.IntentFilter(Intent.ACTION_VIEW);
+				info.filter.addCategory(Intent.CATEGORY_BROWSABLE);
+				info.filter.addDataScheme("http");
+				info.filter.addDataScheme("https");
+			}
+			list.add(0, info);
+		}
 		return list;
 	}
 

@@ -18,12 +18,32 @@ public interface IMediaBrowserService extends android.os.IInterface {
 		public static IMediaBrowserService asInterface(IBinder obj) {
 			if (obj == null)
 				return null;
-			return (IMediaBrowserService)obj.queryLocalInterface(DESCRIPTOR);
+			IMediaBrowserService service = (IMediaBrowserService)obj.queryLocalInterface(DESCRIPTOR);
+			/* a binder of another kind (Pocket Casts' service has a plain Binder when it has no session for the
+			 * caller): on Android the calls go to it as transactions it does not know, and nothing happens */
+			return service != null ? service : new Nothing();
 		}
 
 		@Override
 		public IBinder asBinder() {
 			return this;
+		}
+
+		private static final class Nothing extends Stub {
+			@Override
+			public void connect(String pkg, Bundle rootHints, IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void disconnect(IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void addSubscriptionDeprecated(String uri, IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void removeSubscriptionDeprecated(String uri, IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void getMediaItem(String uri, ResultReceiver cb, IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void addSubscription(String uri, IBinder token, Bundle options, IMediaBrowserServiceCallbacks callbacks) {}
+			@Override
+			public void removeSubscription(String uri, IBinder token, IMediaBrowserServiceCallbacks callbacks) {}
 		}
 	}
 
