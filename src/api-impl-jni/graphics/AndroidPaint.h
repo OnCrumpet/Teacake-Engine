@@ -73,6 +73,10 @@ struct android_shaped_glyph {
 void android_paint_shape_run(struct AndroidPaint *paint, const jchar *text, int len, int start, int end, bool rtl,
                              float *advances, GArray *glyphs_out, float *total);
 
+/* a line of text (Java's UTF-16) laid out with the paint's font, letter spacing and, for decorated, its underline and
+ * strike through, for Canvas.drawText(). It can come from a cache: a new reference, not to be changed. */
+PangoLayout *android_paint_text_layout(struct AndroidPaint *paint, PangoContext *context, JNIEnv *env, jstring text, bool decorated);
+
 /* Paint.setLetterSpacing as a Pango attribute over the whole text (Pango wants absolute units) */
 static inline void android_paint_apply_letter_spacing(PangoLayout *layout, struct AndroidPaint *paint)
 {

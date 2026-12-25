@@ -545,13 +545,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawText(JNIEnv *env, 
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	PangoLayout *layout = pango_layout_new(android_paint_pango_context(paint, paint->font));
-	pango_layout_set_font_description(layout, paint->font);
-	android_paint_apply_letter_spacing(layout, paint);
-	const char *str = (*env)->GetStringUTFChars(env, text, NULL);
-	pango_layout_set_text(layout, str, -1);
-	(*env)->ReleaseStringUTFChars(env, text, str);
-	android_paint_apply_text_decoration(layout, paint);
+	PangoLayout *layout = android_paint_text_layout(paint, android_paint_pango_context(paint, paint->font), env, text, true);
 	PangoRectangle rect;
 	pango_layout_get_pixel_extents(layout, NULL, &rect);
 	y -= (float)pango_layout_get_baseline(layout) / PANGO_SCALE;
