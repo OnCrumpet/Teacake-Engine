@@ -123,6 +123,13 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		super.setSelectionInt(position, animate);
 		setSelectedPositionInt(position);
 		updateSelection();
+		/* AOSP lays the item out right here, which settles the selection: apps call setSelection(position, false)
+		 * before they set their listener so that it hears of the user's choices only */
+		if (getCount() > 0) {
+			mBlockLayoutRequests = true; // a listener that is set already is told later
+			checkSelectionChanged();
+			mBlockLayoutRequests = false;
+		}
 	}
 
 	/* gives the drop-down the items of the adapter, and the selection again, which GTK loses with the old items */
