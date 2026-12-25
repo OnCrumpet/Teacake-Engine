@@ -416,6 +416,7 @@ executable('android-translation-layer', [
                                         	'src/main-executable/bridge_environ.c',
                                         	'src/main-executable/libc_bio_path_overrides.c',
                                         	'src/main-executable/navigation_bar.c',
+                                        	'src/main-executable/saved_files.c',
                                         	'src/main-executable/system_theme.c',
                                         	'src/main-executable/zygote.c',
                                         	'src/main-executable/apk_abi.c',
@@ -444,3 +445,8 @@ executable('android-translation-layer', [
 # PackageManager's ABI choice (src/main-executable/apk_abi.c) on APKs made by the test
 apk_abi_test = executable('apk_abi_test', ['tests/apk_abi_test.c', 'src/main-executable/apk_abi.c'])
 test('apk_abi', find_program('python3'), args: [meson.current_source_dir() / 'tests/apk_abi_test.py', apk_abi_test])
+
+# the app's folders in the shared storage (src/main-executable/saved_files.c)
+saved_files_test = shared_library('saved_files_test', ['tests/saved_files_test.c', 'src/main-executable/saved_files.c'],
+                                  dependencies: dependency('glib-2.0'), build_by_default: false)
+test('saved_files', find_program('python3'), args: [meson.current_source_dir() / 'tests/saved_files_test.py', saved_files_test])

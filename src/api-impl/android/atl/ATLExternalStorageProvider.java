@@ -123,6 +123,18 @@ public class ATLExternalStorageProvider extends FileSystemProvider {
 		return new DocumentsContract.Path(parentDocId == null ? PRIMARY : null, findDocumentPath(parent, fileFor(docId)));
 	}
 
+	/* by name, not by where links lead: what is in Music/, Pictures/, ... is linked there (saved_files.c), and fileFor()
+	 * lets no "../" through */
+	@Override
+	public boolean isChildDocument(String parentDocId, String docId) {
+		try {
+			String parent = docIdFor(fileFor(parentDocId));
+			return docIdFor(fileFor(docId)).startsWith(parent.equals(PREFIX) ? parent : parent + "/");
+		} catch (FileNotFoundException e) {
+			throw new IllegalArgumentException("Failed to determine if " + docId + " is child of " + parentDocId + ": " + e);
+		}
+	}
+
 	@Override
 	protected File getFileForDocId(String docId, boolean visible) throws FileNotFoundException {
 		return fileFor(docId);

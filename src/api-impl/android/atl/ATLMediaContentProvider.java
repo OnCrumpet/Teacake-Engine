@@ -60,8 +60,6 @@ public class ATLMediaContentProvider extends ContentProvider {
 		return true;
 	}
 
-	/* the user's folders (native_user_dirs()) and their directory in the shared storage */
-	private static final String[] USER_DIR_NAMES = {"Pictures", "Music", "Movies", "Download"};
 	/* Environment.STANDARD_DIRECTORIES */
 	private static final String[] STANDARD_DIRECTORIES = {"Music", "Podcasts", "Ringtones", "Alarms", "Notifications", "Pictures",
 	                                                      "Movies", "Download", "DCIM", "Documents", "Audiobooks", "Recordings"};
@@ -275,27 +273,13 @@ public class ATLMediaContentProvider extends ContentProvider {
 		           + " GROUP BY genre_id");
 	}
 
-	/* the directories of the shared storage and their relative path: the user's folders, then the standard
-	 * directories of the external storage that are not links to them */
+	/* the standard directories of the external storage and their relative path. They hold the user's files as well:
+	 * Download is a link to the user's folder, the others hold links to what is in it (saved_files.c) */
 	private static List<String[]> getRoots() {
+		native_update_links();
 		List<String[]> roots = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		File external = Environment.getExternalStorageDirectory();
-		String[] userDirs = native_user_dirs();
-		for (int i = 0; i < userDirs.length; i++) {
-			if (userDirs[i] == null)
-				continue;
-			/* as the app sees it: through the link in the external storage (main.c's link_media_dirs()) if there
-			 * is one, so the paths are those of the app's own file listing */
-			File dir = new File(userDirs[i]);
-			File link = new File(external, USER_DIR_NAMES[i]);
-			try {
-				if (link.getCanonicalPath().equals(dir.getCanonicalPath()))
-					dir = link;
-			} catch (IOException e) {
-			}
-			addRoot(roots, seen, dir, USER_DIR_NAMES[i] + "/");
-		}
 		for (String name : STANDARD_DIRECTORIES)
 			addRoot(roots, seen, new File(external, name), name + "/");
 		return roots;
@@ -1029,8 +1013,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 	}
 
 	/* MediaProvider.insertFile() for a new item: the file is created in the standard directory of ATL's external
-	 * storage, Download/ is the user's Download folder where main.c's link_media_dirs() linked it; the other
-	 * links to the user's folders (Music, Movies) are not written to (null, as a provider that fails) */
+	 * storage, from where it goes to the app's folder in the user's Download folder (saved_files.c). A folder of the
+	 * user's in Music, Pictures, ... is not written to: the file is put beside it */
 	@Override
 	public Uri insert(Uri uri, ContentValues initialValues) {
 		final int match = MATCHER.match(uri);
@@ -1085,10 +1069,12 @@ public class ATLMediaContentProvider extends ContentProvider {
 		File dir = new File(external, relativePath);
 		File file;
 		try {
-			String base = external.getCanonicalPath() + "/";
-			String download = new File(external, "Download").getCanonicalPath() + "/";
-			String target = dir.getCanonicalPath() + "/";
-			if (!(target.startsWith(base) || relativePath.startsWith("Download/") && target.startsWith(download)) || relativePath.contains("../")) {
+			/* one of the user's folders, e.g. Pictures/Screenshots */
+			if (dir.exists() && !dir.canWrite())
+				relativePath = relativePath.substring(0, relativePath.indexOf('/') + 1);
+			dir = new File(external, relativePath);
+			/* where the links to the user's folders lead is not seen here: saved_files.c, realpath() */
+			if (!(dir.getCanonicalPath() + "/").startsWith(external.getCanonicalPath() + "/") || relativePath.contains("../")) {
 				Log.w(TAG, "insert " + uri + ": " + relativePath + " is not in the app's storage, not written");
 				return null;
 			}
@@ -1175,5 +1161,5 @@ public class ATLMediaContentProvider extends ContentProvider {
 		return count;
 	}
 
-	private static native String[] native_user_dirs();
+	private static native void native_update_links();
 }

@@ -18,6 +18,7 @@
 #include "back_button.h"
 #include "libc_bio_path_overrides.h"
 #include "navigation_bar.h"
+#include "saved_files.h"
 #include "system_theme.h"
 #include "zygote.h"
 #include "apk_abi.h"
@@ -247,27 +248,19 @@ static void shorten_data_path(const char *apk_classpath)
 	g_free(tor);
 }
 
-/* Android's public directories of the external storage are the user's folders on this system */
-static void link_media_dirs(void)
+/* Download/ of the external storage is the user's folder, or the app's own one in it; the other public directories are
+ * in saved_files.c */
+static void link_download_dir(void)
 {
-	static const struct {
-		const char *name;
-		GUserDirectory dir;
-	} dirs[] = {
-		{"Movies", G_USER_DIRECTORY_VIDEOS},
-		{"Music", G_USER_DIRECTORY_MUSIC},
-		{"Download", G_USER_DIRECTORY_DOWNLOAD},
-	};
-	for (size_t i = 0; i < G_N_ELEMENTS(dirs); i++) {
-		const char *target = g_get_user_special_dir(dirs[i].dir);
-		if (!target || !strcmp(target, g_get_home_dir()))
-			continue;
-		char *link = g_strdup_printf("%s/%s", app_data_dir, dirs[i].name);
-		if (g_file_test(target, G_FILE_TEST_IS_DIR) && !g_file_test(link, G_FILE_TEST_EXISTS) && symlink(target, link))
-			fprintf(stderr, "can't link %s to %s (%s)\n", link, target, strerror(errno));
-		g_free(link);
-	}
+	const char *target = g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD);
+	if (!target || !strcmp(target, g_get_home_dir()))
+		return;
+	char *link = g_strdup_printf("%s/Download", app_data_dir);
+	if (g_file_test(target, G_FILE_TEST_IS_DIR) && !g_file_test(link, G_FILE_TEST_EXISTS) && symlink(target, link))
+		fprintf(stderr, "can't link %s to %s (%s)\n", link, target, strerror(errno));
+	g_free(link);
 }
+
 char *get_app_data_dir()
 {
 	return app_data_dir;
@@ -816,7 +809,8 @@ static JNIEnv *start_runtime(char *apk_classpath, char *apk_name, struct jni_cal
 		fprintf(stderr, "can't create app data dir %s (%s)\n", app_data_dir, strerror(errno));
 		exit(1);
 	}
-	link_media_dirs();
+	link_download_dir();
+	saved_files_init(app_data_dir);
 
 	// check for jars and apks  in './' (if running from builddir), or in system install path
 	api_impl_jar = find_jar_or_die(API_IMPL_JAR_PATH_LOCAL, REL_API_IMPL_JAR_INSTALL_PATH, dex_install_dir);

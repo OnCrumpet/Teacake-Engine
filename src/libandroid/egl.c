@@ -468,7 +468,8 @@ EGLSurface bionic_eglCreatePbufferSurface(EGLDisplay display, EGLConfig config, 
 	}
 }
 
-#define NUM_BUFFERS 3
+#define NUM_BUFFERS 6     /* at most */
+#define INITIAL_BUFFERS 3 /* the others are made when none comes back in time: take_buffer() */
 #define CONSUMER_SLOTS 4
 
 struct _ATLSurface {
@@ -1054,6 +1055,27 @@ static EGLBoolean consumer_swap_buffers(ATLSurface *atl_surface)
 	return EGL_TRUE;
 }
 
+/* A buffer to draw the next frame into, NULL if there is none. The buffers come back when GTK lets go of their textures,
+ * on the main thread, and it can keep more of them than the one on screen: the last frame, what a parent has recorded.
+ * An app that draws only when something changes would then draw into nothing and never show what changed (Tux Paint). So
+ * there are more buffers when needed. Only wait for a while: the main thread may be waiting for this one (GeckoView
+ * pausing its compositor). */
+static struct atl_surface_buffer *take_buffer(ATLSurface *atl_surface)
+{
+	struct atl_surface_buffer *buffer = g_async_queue_timeout_pop(atl_surface->unused_buffers, 50000); // 50ms
+	for (int i = INITIAL_BUFFERS; i < NUM_BUFFERS && !buffer; i++) {
+		if (atl_surface->buffers[i].gl_framebuffer)
+			continue;
+		GLint previous_texture;
+		glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_texture);
+		buffer = &atl_surface->buffers[i];
+		buffer->surface = atl_surface;
+		make_buffer(atl_surface, buffer);
+		glBindTexture(GL_TEXTURE_2D, previous_texture);
+	}
+	return buffer ? buffer : g_async_queue_timeout_pop(atl_surface->unused_buffers, 50000);
+}
+
 EGLBoolean bionic_eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface read, EGLContext context)
 {
 	if (getenv("ATL_DIRECT_EGL"))
@@ -1082,7 +1104,7 @@ EGLBoolean bionic_eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
 		}
 
 		/* a consumer's window draws into one buffer, which eglSwapBuffers() copies into the consumer's buffers */
-		for (int i = 0; i < (atl_surface->consumer ? 1 : NUM_BUFFERS); i++) {
+		for (int i = 0; i < (atl_surface->consumer ? 1 : INITIAL_BUFFERS); i++) {
 			atl_surface->buffers[i].surface = atl_surface;
 			make_buffer(atl_surface, &atl_surface->buffers[i]);
 			if (atl_surface->remote)
@@ -1096,13 +1118,10 @@ EGLBoolean bionic_eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
 		if (atl_surface->remote)
 			ANativeWindow_remoteSetHandler(atl_surface->remote, remote_message, atl_surface);
 	}
-	/* the buffers come back when GTK lets go of their textures, on the main thread; a thread drawing for an app
-	 * whose main thread waits for it (GeckoView pausing its compositor) must not wait for that forever: like in
-	 * eglSwapBuffers(), without a free buffer it draws into nothing until the next swap */
 	if (!atl_surface->back_buffer && atl_surface->remote)
 		atl_surface->back_buffer = remote_pop(atl_surface, atl_surface->unused_buffers, 100);
 	else if (!atl_surface->back_buffer)
-		atl_surface->back_buffer = g_async_queue_timeout_pop(atl_surface->unused_buffers, 100000); // 100ms
+		atl_surface->back_buffer = take_buffer(atl_surface);
 	fit_back_buffer(atl_surface, native_window);
 	glBindFramebuffer(GL_FRAMEBUFFER, atl_surface->back_buffer ? atl_surface->back_buffer->gl_framebuffer : 0);
 	return ret;
@@ -1195,7 +1214,7 @@ EGLBoolean bionic_eglSwapBuffers(EGLDisplay display, EGLSurface surface)
 		atl_surface->back_buffer = NULL;
 		g_idle_add_full(G_PRIORITY_HIGH_IDLE + 20, queue_texture, g_object_ref(atl_surface), NULL);
 	}
-	atl_surface->back_buffer = g_async_queue_timeout_pop(atl_surface->unused_buffers, 100000); // 100ms
+	atl_surface->back_buffer = take_buffer(atl_surface);
 	fit_back_buffer(atl_surface, native_window);
 	if (atl_surface->back_buffer)
 		glBindFramebuffer(GL_FRAMEBUFFER, atl_surface->back_buffer->gl_framebuffer);

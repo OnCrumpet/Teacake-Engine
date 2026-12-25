@@ -243,7 +243,7 @@ public abstract class Context {
 		ATLLoadedApp primary_application = ATLLoadedApp.getPrimaryApplication();
 
 		ApplicationInfo application_info = primary_application.pkg.applicationInfo;
-		application_info.dataDir = Environment.getExternalStorageDirectory().getAbsolutePath();
+		application_info.dataDir = Environment.getAppDataDirectory().getAbsolutePath();
 		application_info.deviceProtectedDataDir = application_info.dataDir + "/user_de";
 		application_info.nativeLibraryDir = android.atl.ATLPaths.app_lib_dir.getPath();
 		// like ActivityThread.handleBindApplication
@@ -544,7 +544,8 @@ public abstract class Context {
 	/* the external directories are in the data directory, too; device-protected contexts have the same ones */
 	private File getSharedDataDirFile() {
 		ApplicationInfo info = getApplicationInfo();
-		return info != null && info.dataDir != null ? new File(info.dataDir) : android.os.Environment.getExternalStorageDirectory();
+		return info != null && info.dataDir != null && !info.dataDir.equals(Environment.getAppDataDirectory().getAbsolutePath())
+		    ? new File(info.dataDir) : Environment.getExternalStorageDirectory();
 	}
 
 	public File getDataDir() {
