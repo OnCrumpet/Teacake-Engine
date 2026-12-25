@@ -26,7 +26,7 @@ import java.util.Map;
 /* AOSP DownloadManager. AOSP hands the request to DownloadProvider (a system service with its own database and
  * notifications); ATL has no such service, so the downloads are made here: one thread per request, the rows kept in
  * memory for this run, HTTP(S) with the request's headers. Left out: resuming, the retry/backoff of
- * DownloadThread, the Downloads UI and the download notification (setNotificationVisibility is kept only),
+ * DownloadThread, the Downloads UI and the notification of a running or failed download,
  * network type and roaming restrictions (the desktop has one link) */
 public class DownloadManager {
 	private static final String TAG = "DownloadManager";
@@ -255,6 +255,7 @@ public class DownloadManager {
 		long lastModified = System.currentTimeMillis();
 		File file;
 		boolean visibleInUi;
+		boolean notifyWhenDone;
 		volatile boolean canceled;
 	}
 
@@ -280,6 +281,8 @@ public class DownloadManager {
 		row.description = request.mDescription != null ? request.mDescription.toString() : "";
 		row.mimeType = request.mMimeType;
 		row.visibleInUi = request.mIsVisibleInDownloadsUi;
+		row.notifyWhenDone = request.mNotificationVisibility == Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED ||
+		                     request.mNotificationVisibility == Request.VISIBILITY_VISIBLE_NOTIFY_ONLY_COMPLETION;
 		final Uri destination = request.mDestinationUri;
 		synchronized (sRows) {
 			row.id = sNextId++;
@@ -393,6 +396,24 @@ public class DownloadManager {
 		intent.putExtra(EXTRA_DOWNLOAD_ID, row.id);
 		intent.setPackage(mContext.getPackageName());
 		mContext.sendBroadcast(intent);
+		if (row.notifyWhenDone && row.status == STATUS_SUCCESSFUL)
+			notifyDone(row);
+	}
+
+	/* the file's name and size; a click opens it (AOSP DownloadReceiver.openDownload()) */
+	private void notifyDone(Row row) {
+		String channel = "atl.downloads";
+		NotificationManager manager = (NotificationManager)mContext.getSystemService(Context.NOTIFICATION_SERVICE);
+		manager.createNotificationChannel(new NotificationChannel(channel, "Downloads", NotificationManager.IMPORTANCE_LOW));
+		Uri file = android.content.ContentResolver.atlUriForFile(row.file.getPath());
+		Intent open = new Intent(Intent.ACTION_VIEW).setDataAndType(file, row.mimeType)
+		                  .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+		manager.notify("atl.download." + row.id, 0, new Notification.Builder(mContext, channel)
+		    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+		    .setContentTitle(row.title.isEmpty() ? row.file.getName() : row.title)
+		    .setContentText(android.text.format.Formatter.formatFileSize(mContext, row.totalBytes))
+		    .setContentIntent(PendingIntent.getActivity(mContext, (int)row.id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+		    .setAutoCancel(true).build());
 	}
 
 	public Cursor query(Query query) {
