@@ -31,6 +31,20 @@ public class ZoomButtonsController implements android.view.View.OnTouchListener 
 		}
 	}
 
+	public void setZoomInEnabled(boolean enabled) {}
+
+	public void setZoomOutEnabled(boolean enabled) {}
+
+	public void setZoomSpeed(long speed) {}
+
+	public void setFocusable(boolean focusable) {}
+
+	public boolean isAutoDismissed() {
+		return true;
+	}
+
+	public void setAutoDismissed(boolean autoDismiss) {}
+
 	public boolean onTouch(View v, android.view.MotionEvent event) {
 		return false;
 	}

@@ -5,10 +5,12 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.provider.Settings;
 
-/* AOSP media/java/android/media/RingtoneManager.java. ATL's media store holds no ringtones, so the
- * ringtone list is empty; getRingtone() opens the URI with a local player (see Ringtone). */
+/* AOSP media/java/android/media/RingtoneManager.java. The list has the system's own sounds and those in the user's
+ * Ringtones, Notifications and Alarms folders (ATLMediaContentProvider); getRingtone() opens the URI with a local
+ * player (see Ringtone). */
 public class RingtoneManager {
 	// constants of API 36 that native code and reflection look up by name
 	public static final String EXTRA_RINGTONE_INCLUDE_DRM = "android.intent.extra.ringtone.INCLUDE_DRM";
@@ -34,7 +36,7 @@ public class RingtoneManager {
 	public static final int URI_COLUMN_INDEX = 2;
 
 	/* AOSP INTERNAL_COLUMNS/MEDIA_COLUMNS */
-	private static final String[] COLUMNS = {"_id", "title", "title", "title_key"};
+	private static final String[] COLUMNS = {"_id", "title", "\"" + MediaStore.Audio.Media.INTERNAL_CONTENT_URI + "\"", "title_key"};
 
 	private final Context mContext;
 	private int mType = TYPE_RINGTONE;
@@ -82,11 +84,34 @@ public class RingtoneManager {
 			mPreviousRingtone.stop();
 	}
 
-	/* AOSP getCursor(): the internal and media-store ringtones, which ATL has none of */
+	/* AOSP getCursor(): the sounds of the internal volume and those of the media store, by title */
 	public Cursor getCursor() {
 		if (mCursor != null && mCursor.requery())
 			return mCursor;
-		return mCursor = new MatrixCursor(COLUMNS);
+		java.util.List<Object[]> rows = new java.util.ArrayList<>();
+		addRows(rows, MediaStore.Audio.Media.INTERNAL_CONTENT_URI);
+		addRows(rows, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI);
+		final java.text.Collator collator = java.text.Collator.getInstance();
+		java.util.Collections.sort(rows, (x, y) -> collator.compare(String.valueOf(x[TITLE_COLUMN_INDEX]), String.valueOf(y[TITLE_COLUMN_INDEX])));
+		MatrixCursor cursor = new MatrixCursor(COLUMNS);
+		for (Object[] row : rows)
+			cursor.addRow(row);
+		return mCursor = cursor;
+	}
+
+	private void addRows(java.util.List<Object[]> rows, Uri volume) {
+		StringBuilder where = new StringBuilder();
+		String[] columns = {"is_ringtone", "is_notification", "is_alarm"}; // TYPE_RINGTONE, TYPE_NOTIFICATION, TYPE_ALARM
+		for (int i = 0; i < columns.length; i++) {
+			if ((mType & 1 << i) != 0)
+				where.append(where.length() == 0 ? "(" : " or ").append(columns[i]).append("=1");
+		}
+		if (where.length() == 0)
+			return;
+		try (Cursor c = mContext.getContentResolver().query(volume, new String[] {"_id", "title", "title_key"}, where.append(")").toString(), null, null)) {
+			while (c != null && c.moveToNext())
+				rows.add(new Object[] {c.getLong(0), c.getString(1), volume.toString(), c.getString(2)});
+		}
 	}
 
 	public Ringtone getRingtone(int position) {
@@ -185,16 +210,28 @@ public class RingtoneManager {
     public static void setActualDefaultRingtoneUri(android.content.Context arg0, int arg1, android.net.Uri arg2) {  }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public boolean getIncludeDrm() { return false; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static android.net.Uri getValidRingtoneUri(android.content.Context arg0) { return null; }
+
+	/* AOSP getValidRingtoneUri(): the first sound */
+	public static Uri getValidRingtoneUri(Context context) {
+		RingtoneManager rm = new RingtoneManager(context);
+		rm.getCursor();
+		return rm.getRingtoneUri(0);
+	}
+
     /* AOSP 16 API; no backing hardware/service in ATL */
     public boolean hasHapticChannels(int arg0) { return false; }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public static boolean hasHapticChannels(android.content.Context arg0, android.net.Uri arg1) { return false; }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public static boolean hasHapticChannels(android.net.Uri arg0) { return false; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public static android.content.res.AssetFileDescriptor openDefaultRingtoneUri(android.content.Context arg0, android.net.Uri arg1) throws java.io.FileNotFoundException { return null; }
+
+	/* AOSP openDefaultRingtoneUri(): the sound behind one of the default URIs of Settings.System */
+	public static android.content.res.AssetFileDescriptor openDefaultRingtoneUri(Context context, Uri uri) throws java.io.FileNotFoundException {
+		int type = getDefaultType(uri);
+		Uri actual = type != -1 ? getActualDefaultRingtoneUri(context, type) : null;
+		return actual != null ? context.getContentResolver().openAssetFileDescriptor(actual, "r") : null;
+	}
+
     /* AOSP 16 API; no backing hardware/service in ATL */
     public void setIncludeDrm(boolean arg0) {  }
 }

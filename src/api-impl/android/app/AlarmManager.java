@@ -84,6 +84,20 @@ public class AlarmManager {
 		}
 	}
 
+	/* AOSP AlarmManager.cancelAll(): all alarms of the app */
+	public void cancelAll() {
+		Slog.i(TAG, "cancelAll() called");
+		synchronized (sAlarms) {
+			sClocks.clear();
+			for (Runnable alarm : sAlarms.values())
+				sHandler.removeCallbacks(alarm);
+			sAlarms.clear();
+			for (ListenerAlarm alarm : sListenerAlarms.values())
+				alarm.handler.removeCallbacks(alarm);
+			sListenerAlarms.clear();
+		}
+	}
+
 	/* AOSP AlarmManager.cancel(OnAlarmListener): null throws, an unknown listener is only logged */
 	public void cancel(OnAlarmListener listener) {
 		Slog.i(TAG, "cancel(" + listener + ") called");

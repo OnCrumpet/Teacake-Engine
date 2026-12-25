@@ -457,9 +457,10 @@ public class Settings {
 		public static boolean putString(ContentResolver cr, String key, String value) {
 			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SETTINGS");
 		}
-		/* AOSP: null when the setting is not set, which none is here */
+		/* AOSP: null when the setting is not set, which only the system's sounds are here */
 		public static String getString(ContentResolver cr, String key) {
-			return null;
+			Uri sound = android.atl.ATLSettingsProvider.defaultSound(key);
+			return sound != null ? sound.toString() : null;
 		}
 
 		private final static String TAG = "Settings$System";

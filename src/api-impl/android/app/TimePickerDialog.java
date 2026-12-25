@@ -20,14 +20,12 @@ public class TimePickerDialog extends AlertDialog implements DialogInterface.OnC
 
 		time_set_listener = listener;
 
-		/* AOSP: the picker with OK and Cancel beside it; only OK reports the time (onClick()). ATL's TimePicker is
-		 * GTK's instead of AOSP's layout time_picker_dialog */
+		/* AOSP: the picker with OK and Cancel beside it; only OK reports the time (onClick()) */
 		final Context themeContext = getContext();
 		time_picker = new TimePicker(themeContext);
 		setView(time_picker);
 		setButton(BUTTON_POSITIVE, themeContext.getString(R.string.ok), this);
 		setButton(BUTTON_NEGATIVE, themeContext.getString(R.string.cancel), this);
-		setButtonPanelLayoutHint(LAYOUT_HINT_SIDE);
 
 		time_picker.setIs24HourView(is24HourView);
 		time_picker.setCurrentHour(hourOfDay);

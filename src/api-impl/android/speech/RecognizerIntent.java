@@ -61,4 +61,9 @@ public class RecognizerIntent {
 	public static final String EXTRA_MAX_RESULTS = "android.speech.extra.MAX_RESULTS";
 	public static final String EXTRA_RESULTS_PENDINGINTENT = "android.speech.extra.RESULTS_PENDINGINTENT";
 	public static final String EXTRA_RESULTS_PENDINGINTENT_BUNDLE = "android.speech.extra.RESULTS_PENDINGINTENT_BUNDLE";
+
+	/* AOSP getVoiceDetailsIntent(): the details activity of the web search app, null when there is none */
+	public static final android.content.Intent getVoiceDetailsIntent(android.content.Context context) {
+		return null;
+	}
 }

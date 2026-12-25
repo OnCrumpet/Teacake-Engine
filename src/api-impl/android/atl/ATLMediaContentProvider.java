@@ -301,6 +301,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		try {
 			for (String[] root : getRoots())
 				scanDirectory(db, new File(root[0]), root[1], present);
+			scanSystemSounds(db, present);
 			List<Long> gone = new ArrayList<>();
 			try (Cursor c = db.query("files", new String[] {"_id", "_data"}, null, null, null, null, null)) {
 				while (c.moveToNext()) {
@@ -313,6 +314,38 @@ public class ATLMediaContentProvider extends ContentProvider {
 			db.setTransactionSuccessful();
 		} finally {
 			db.endTransaction();
+		}
+	}
+
+	/* the internal volume: the alarm, notification and ringing sounds in /system/media/audio, here ATL's own */
+	private static void scanSystemSounds(SQLiteDatabase db, Set<String> present) {
+		for (String[] type : new String[][] {{"alarms", "is_alarm"}, {"notifications", "is_notification"}, {"ringtones", "is_ringtone"}}) {
+			File[] files = new File(native_system_dir(), "media/audio/" + type[0]).listFiles();
+			if (files == null)
+				continue;
+			for (File file : files) {
+				String path = file.getAbsolutePath();
+				present.add(path);
+				try (Cursor c = db.query("files", new String[] {"_id"}, "_data=? AND _size=" + file.length(), new String[] {path}, null, null, null)) {
+					if (c.moveToFirst())
+						continue;
+				}
+				db.delete("files", "_data=?", new String[] {path});
+				ContentValues values = new ContentValues();
+				values.put("_data", path);
+				values.put("_size", file.length());
+				values.put("mime_type", "audio/x-wav");
+				values.put("media_type", 2);
+				values.put("title", extractFileName(file.getName()));
+				values.put("artist", MediaStore.UNKNOWN_STRING);
+				values.put("album", type[0]);
+				values.put("duration", (file.length() - 44) * 1000 / (2 * 22050)); // make_sounds.py
+				putPathValues(values, file, "media/audio/" + type[0] + "/");
+				values.put("volume_name", MediaStore.VOLUME_INTERNAL);
+				values.put(type[1], 1);
+				computeAudioKeyValues(values);
+				db.insert("files", null, values);
+			}
 		}
 	}
 
@@ -1207,6 +1240,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 	}
 
 	private static native void native_update_links();
+	private static native String native_system_dir();
 
 	/* AOSP MediaProvider.call(): the user's folders are read anew for every query, so nothing that an app kept from
 	 * an earlier one holds for longer than the generation, which is the time */

@@ -64,3 +64,17 @@ JNIEXPORT void JNICALL Java_android_widget_DatePicker_nativeUpdateDate(JNIEnv *e
 	gtk_calendar_set_month(calendar, month);
 	gtk_calendar_set_day(calendar, day);
 }
+
+JNIEXPORT void JNICALL Java_android_widget_DatePicker_nativeSetDark(JNIEnv *env, jobject this, jlong widget_ptr, jboolean dark)
+{
+	static GtkCssProvider *css = NULL;
+	GtkWidget *calendar = GTK_WIDGET(_PTR(widget_ptr));
+	if (!css) {
+		css = gtk_css_provider_new();
+		gtk_css_provider_load_from_string(css, "calendar.atl-dark, calendar.atl-light { background: none; border: none; }"
+		                                       "calendar.atl-dark, calendar.atl-dark > header, calendar.atl-dark > header button { color: white; border-color: alpha(white, 0.2); }"
+		                                       "calendar.atl-light, calendar.atl-light > header, calendar.atl-light > header button { color: black; border-color: alpha(black, 0.2); }");
+		gtk_style_context_add_provider_for_display(gtk_widget_get_display(calendar), GTK_STYLE_PROVIDER(css), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	}
+	gtk_widget_add_css_class(calendar, dark ? "atl-dark" : "atl-light");
+}

@@ -100,4 +100,10 @@ public final class CredentialManager {
 		}
 		throw new IllegalStateException("no credential manager service");
 	}
+
+	/* AOSP asks the service; no provider is enabled without one */
+	public boolean isEnabledCredentialProviderService(android.content.ComponentName componentName) {
+		java.util.Objects.requireNonNull(componentName, "componentName must not be null");
+		return false;
+	}
 }

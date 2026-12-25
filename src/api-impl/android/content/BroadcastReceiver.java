@@ -14,6 +14,47 @@ public abstract class BroadcastReceiver {
 			return mResultCode;
 		}
 
+		private String mResultData;
+		private android.os.Bundle mResultExtras;
+		private boolean mAbortBroadcast;
+
+		public final void setResultData(String data) {
+			mResultData = data;
+		}
+
+		public final String getResultData() {
+			return mResultData;
+		}
+
+		public final void setResultExtras(android.os.Bundle extras) {
+			mResultExtras = extras;
+		}
+
+		public final android.os.Bundle getResultExtras(boolean makeMap) {
+			if (mResultExtras == null && makeMap) {
+				mResultExtras = new android.os.Bundle();
+			}
+			return mResultExtras;
+		}
+
+		public final void setResult(int code, String data, android.os.Bundle extras) {
+			mResultCode = code;
+			mResultData = data;
+			mResultExtras = extras;
+		}
+
+		public final boolean getAbortBroadcast() {
+			return mAbortBroadcast;
+		}
+
+		public final void abortBroadcast() {
+			mAbortBroadcast = true;
+		}
+
+		public final void clearAbortBroadcast() {
+			mAbortBroadcast = false;
+		}
+
 		private boolean mFinished;
 
 		/* AOSP PendingResult.finish() -> sendFinished(): reports the end to the ActivityManager once and

@@ -54,6 +54,7 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 	@Export
 	static void createContentProviders() {
 		atl_providers.put("media", new ATLProvider(new ATLMediaContentProvider()));
+		atl_providers.put(android.provider.Settings.AUTHORITY, new ATLProvider(new android.atl.ATLSettingsProvider()));
 		atl_providers.put(android.provider.CalendarContract.AUTHORITY, new ATLProvider(new android.atl.ATLCalendarProvider()));
 		atl_providers.put(android.provider.ContactsContract.AUTHORITY, new ATLProvider(new android.atl.ATLContactsProvider()));
 		atl_providers.put(ATLRawDocumentsProvider.AUTHORITY, new ATLProvider(ATLRawDocumentsProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));

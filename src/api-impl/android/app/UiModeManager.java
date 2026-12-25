@@ -102,4 +102,20 @@ public class UiModeManager {
 			});
 		}
 	}
+
+	/* AOSP asks the system service; a desktop has no car mode */
+	public void enableCarMode(int flags) {}
+
+	public void enableCarMode(int priority, int flags) {}
+
+	public void disableCarMode(int flags) {}
+
+	/* AOSP isUiModeLocked()/isNightModeLocked(): config_lockUiMode, config_lockDayNightMode */
+	public boolean isUiModeLocked() {
+		return false;
+	}
+
+	public boolean isNightModeLocked() {
+		return false;
+	}
 }

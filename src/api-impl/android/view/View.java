@@ -1859,8 +1859,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		mAllowClickWhenDisabled = clickableWhenDisabled;
 	}
 
+	/* the event that dispatchTouchEvent() gave to this view last */
+	private long mDispatchedTouchTime = -1;
+	private int mDispatchedTouchAction;
+
 	@Export
 	public boolean onTouchEventInternal(MotionEvent event, boolean handle_gestures) {
+		/* the decor view has dispatched the event in Java already, no view took it, and now GTK offers it to its
+		 * widgets: on Android a view gets it once */
+		if (!handle_gestures && event.getEventTime() == mDispatchedTouchTime && event.getAction() == mDispatchedTouchAction)
+			return false;
 		boolean handled = false;
 		if (on_touch_listener != null && isEnabled())
 			handled = on_touch_listener.onTouch(this, event);
@@ -5180,6 +5188,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	@Export
 	public boolean dispatchTouchEvent(MotionEvent event) {
+		mDispatchedTouchTime = event.getEventTime();
+		mDispatchedTouchAction = event.getAction();
 		if (on_touch_listener != null && isEnabled() && on_touch_listener.onTouch(this, event))
 			return true;
 		return onTouchEvent(event);

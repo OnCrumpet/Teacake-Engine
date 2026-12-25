@@ -101,4 +101,7 @@ public class AppWidgetHostView extends FrameLayout {
 		padding.set(size, size, size, size);
 		return padding;
 	}
+
+	/* AOSP: options for the provider; ATL has no providers of other apps */
+	public void updateAppWidgetOptions(android.os.Bundle options) {}
 }

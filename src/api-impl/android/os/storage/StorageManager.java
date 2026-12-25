@@ -197,4 +197,26 @@ public class StorageManager {
 	public void registerStorageVolumeCallback(Executor executor, StorageVolumeCallback callback) {}
 
 	public void unregisterStorageVolumeCallback(StorageVolumeCallback callback) {}
+
+	/* AOSP mounts an OBB file system image and reports through the listener; ATL mounts none and says so
+	 * (ERROR_COULD_NOT_MOUNT). Plain .obb files are read without this. */
+	public boolean mountObb(String rawPath, String key, OnObbStateChangeListener listener) {
+		if (rawPath == null || listener == null)
+			throw new IllegalArgumentException(rawPath == null ? "rawPath cannot be null" : "listener cannot be null");
+		new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> listener.onObbStateChange(rawPath, OnObbStateChangeListener.ERROR_COULD_NOT_MOUNT));
+		return true;
+	}
+
+	public boolean unmountObb(String rawPath, boolean force, OnObbStateChangeListener listener) {
+		if (rawPath == null || listener == null)
+			throw new IllegalArgumentException(rawPath == null ? "rawPath cannot be null" : "listener cannot be null");
+		new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> listener.onObbStateChange(rawPath, OnObbStateChangeListener.ERROR_NOT_MOUNTED));
+		return true;
+	}
+
+	public String getMountedObbPath(String rawPath) {
+		if (rawPath == null)
+			throw new IllegalArgumentException("rawPath cannot be null");
+		return null;
+	}
 }

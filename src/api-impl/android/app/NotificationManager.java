@@ -111,8 +111,10 @@ public class NotificationManager {
 			                   + ", channelId=" + notification.channelId + ", id=" + id + ", tag=" + tag);
 			return;
 		}
-		if (desktopPriority(notification) >= 0 || notification.style instanceof MediaStyle)
+		if (desktopPriority(notification) >= 0 || notification.style instanceof MediaStyle) {
+			makeSound(tag, id, notification);
 			post(tag, id, notification);
+		}
 		scheduleTimeout(tag, id, notification);
 		if (notification.style instanceof MediaStyle) { // MPRIS content is handled by MediaSession implementation
 			if (mpris_notification_id == -1) {
@@ -138,6 +140,71 @@ public class NotificationManager {
 		CharSequence styleText = notification.style != null ? notification.style.desktopText() : null;
 		String text = styleText != null ? styleText.toString() : notification.text;
 		nativeShowNotification(builder, key, notification.title, text, iconPath, notification.ongoing, priority, notification.contentIntent != null);
+	}
+
+	/* The sound of the last notification that has one, as in AOSP's NotificationManagerService.buzzBeepBlinkLocked().
+	 * What a plain notification sounds like is up to the desktop, so only a sound that the app chose and those that are
+	 * to wake somebody (alarms, reminders, calls and repeated sounds) are played here. */
+	private static android.media.Ringtone sound;
+	private static String soundKey;
+
+	private void makeSound(String tag, int id, Notification notification) {
+		String key = postedKey(tag, id);
+		boolean update;
+		synchronized (posted) {
+			update = posted.containsKey(key);
+		}
+		if (update && (notification.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0)
+			return;
+		boolean summary = (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0;
+		if (notification.getGroup() != null
+		    && notification.getGroupAlertBehavior() == (summary ? Notification.GROUP_ALERT_CHILDREN : Notification.GROUP_ALERT_SUMMARY))
+			return;
+		NotificationChannel channel;
+		synchronized (channels) {
+			channel = notification.channelId == null ? null : channels.get(notification.channelId);
+		}
+		final android.net.Uri plain = android.provider.Settings.System.DEFAULT_NOTIFICATION_URI;
+		android.net.Uri uri;
+		android.media.AudioAttributes attributes;
+		if (channel != null) {
+			if (channel.getImportance() < IMPORTANCE_DEFAULT)
+				return;
+			uri = channel.getSound();
+			attributes = channel.getAudioAttributes();
+		} else {
+			uri = (notification.defaults & Notification.DEFAULT_SOUND) != 0 ? plain : notification.sound;
+			attributes = notification.audioAttributes;
+		}
+		if (uri == null || uri.equals(android.net.Uri.EMPTY))
+			return;
+		boolean insistent = (notification.flags & Notification.FLAG_INSISTENT) != 0;
+		boolean wakes = insistent || Notification.CATEGORY_ALARM.equals(notification.category)
+		    || Notification.CATEGORY_REMINDER.equals(notification.category) || Notification.CATEGORY_CALL.equals(notification.category);
+		if (uri.equals(plain) && !wakes)
+			return;
+		android.media.Ringtone ringtone = android.media.RingtoneManager.getRingtone(ATLLoadedApp.getPrimaryApplication().getApplication(), uri);
+		if (ringtone == null)
+			return;
+		if (attributes != null)
+			ringtone.setAudioAttributes(attributes);
+		ringtone.setLooping(insistent);
+		synchronized (NotificationManager.class) {
+			if (sound != null)
+				sound.stop();
+			sound = ringtone;
+			soundKey = key;
+			ringtone.play();
+		}
+	}
+
+	private static void stopSound(String key) {
+		synchronized (NotificationManager.class) {
+			if (sound == null || !key.equals(soundKey))
+				return;
+			sound.stop();
+			sound = null;
+		}
 	}
 
 	/* AOSP: an app that targets O or later posts only to a channel it created; older apps post to the default channel */
@@ -237,6 +304,7 @@ public class NotificationManager {
 		synchronized (posted) {
 			posted.remove(key);
 		}
+		stopSound(key);
 		synchronized (timeouts) {
 			Runnable old = timeouts.remove(key);
 			if (old != null)

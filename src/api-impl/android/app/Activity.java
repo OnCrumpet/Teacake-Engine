@@ -784,6 +784,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		} else if (MediaStore.ACTION_PICK_IMAGES.equals(intent.getAction())
 		           || (Intent.ACTION_GET_CONTENT.equals(intent.getAction()) && PhotoPicker.handlesGetContent(intent))) {
 			startPhotoPicker(intent, requestCode);
+		} else if (android.media.RingtoneManager.ACTION_RINGTONE_PICKER.equals(intent.getAction())) {
+			new RingtonePicker(this, intent, new RingtonePicker.Listener() {
+				@Override
+				public void onPicked(int resultCode, Intent data) {
+					deliverActivityResult(requestCode, resultCode, data);
+				}
+			}).show();
 		} else if (DocumentsPicker.ownFolder(intent) != null) {
 			Intent data = DocumentsPicker.ownFolder(intent);
 			new android.os.Handler().post(() -> dispatchActivityResult(null, requestCode, RESULT_OK, data, "fileChooserResult"));

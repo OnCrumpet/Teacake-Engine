@@ -33,7 +33,9 @@ public class Notification implements Parcelable {
 	@Deprecated
 	public Bitmap largeIcon;
 
-	public Notification() {}
+	public Notification() {
+		this.when = System.currentTimeMillis();
+	}
 
 	/* AOSP deprecated Notification(int icon, CharSequence tickerText, long when) */
 	@Deprecated
@@ -247,7 +249,7 @@ public class Notification implements Parcelable {
 
 	public AudioAttributes audioAttributes;
 
-	public Bundle extras;
+	public Bundle extras = new Bundle();
 
 	public String category;
 
@@ -537,6 +539,23 @@ public class Notification implements Parcelable {
 
 	public android.graphics.drawable.Icon getSmallIcon() {
 		return mSmallIcon;
+	}
+
+	/* AOSP setLatestEventInfo(): removed from the API with Android 6, still there for the apps made before */
+	@Deprecated
+	public void setLatestEventInfo(Context context, CharSequence contentTitle, CharSequence contentText, PendingIntent contentIntent) {
+		if (context.getApplicationInfo().targetSdkVersion < android.os.Build.VERSION_CODES.N) {
+			extras.putBoolean(EXTRA_SHOW_WHEN, true);
+		}
+		Builder builder = Builder.recoverBuilder(context, this);
+		if (contentTitle != null) {
+			builder.setContentTitle(contentTitle);
+		}
+		if (contentText != null) {
+			builder.setContentText(contentText);
+		}
+		builder.setContentIntent(contentIntent);
+		builder.build();
 	}
 
 	public static class Builder {

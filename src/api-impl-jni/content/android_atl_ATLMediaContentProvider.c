@@ -8,3 +8,12 @@ JNIEXPORT void JNICALL Java_android_atl_ATLMediaContentProvider_native_1update_1
 {
 	saved_files_update(get_app_data_dir());
 }
+
+/* the files that Android has in /system */
+JNIEXPORT jstring JNICALL Java_android_atl_ATLMediaContentProvider_native_1system_1dir(JNIEnv *env, jclass class)
+{
+	char *dir = atl_install_path(ATL_DATADIR "/atl/system");
+	jstring result = _JSTRING(dir);
+	g_free(dir);
+	return result;
+}

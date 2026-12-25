@@ -81,4 +81,17 @@ public class KeyguardManager {
 	public void addKeyguardLockedStateListener(java.util.concurrent.Executor executor, KeyguardLockedStateListener listener) {}
 
 	public void removeKeyguardLockedStateListener(KeyguardLockedStateListener listener) {}
+
+	@Deprecated
+	public interface OnKeyguardExitResult {
+		void onKeyguardExitResult(boolean success);
+	}
+
+	/* AOSP KeyguardViewMediator.verifyUnlock(): refused unless the app has disabled the lock screen; ATL shows none, which
+	 * is what the caller wants to reach */
+	@Deprecated
+	public void exitKeyguardSecurely(final OnKeyguardExitResult callback) {
+		if (callback != null)
+			new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> callback.onKeyguardExitResult(true));
+	}
 }

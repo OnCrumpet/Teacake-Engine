@@ -36,4 +36,13 @@ public class UsbManager {
 	public void requestPermission(UsbDevice device, android.app.PendingIntent pi) {}
 
 	public void requestPermission(UsbAccessory accessory, android.app.PendingIntent pi) {}
+
+	/* AOSP getAccessoryList(): null when no accessory is attached */
+	public UsbAccessory[] getAccessoryList() {
+		return null;
+	}
+
+	public android.os.ParcelFileDescriptor openAccessory(UsbAccessory accessory) {
+		return null;
+	}
 }

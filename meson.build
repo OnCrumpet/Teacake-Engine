@@ -108,6 +108,19 @@ install_data([
 install_subdir('res/keyboards/keylayout', install_dir: join_paths(get_option('prefix'), get_option('datadir')) + '/atl/system/usr')
 install_subdir('res/keyboards/keychars', install_dir: join_paths(get_option('prefix'), get_option('datadir')) + '/atl/system/usr')
 install_subdir('res/keyboards/idc', install_dir: join_paths(get_option('prefix'), get_option('datadir')) + '/atl/system/usr')
+# the system's alarm, notification and ringing sounds, /system/media/audio on Android (ATLMediaContentProvider)
+make_sounds = files('res/sounds/make_sounds.py')
+foreach directory, sounds : {
+	'alarms' : ['Four Beeps.wav', 'Kettle.wav', 'Morning Bells.wav'],
+	'notifications' : ['Crumb.wav', 'Doorstep.wav', 'Teaspoon.wav'],
+	'ringtones' : ['Old Telephone.wav', 'Stroll.wav', 'Tea Time.wav'],
+}
+	custom_target(directory, input: make_sounds, output: sounds,
+	              command: [find_program('python3'), '@INPUT@', '@OUTDIR@', '@OUTPUT@'],
+	              install: true,
+	              install_dir: join_paths(get_option('prefix'), get_option('datadir')) + '/atl/system/media/audio/' + directory)
+endforeach
+
 # bionic_translation reads the cfg.d files of the data directories: dlopen("libmediandk.so") gets libandroid
 install_data([
              	'res/bionic_translation/android_translation_layer.cfg'
@@ -336,7 +349,6 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/widgets/android_widget_PopupWindow.c',
                                                                   	'src/api-impl-jni/widgets/android_widget_Spinner.c',
                                                                   	'src/api-impl-jni/widgets/android_widget_TextView.c',
-                                                                  	'src/api-impl-jni/widgets/android_widget_TimePicker.c',
                                                                   	'src/api-impl-jni/wifi/com_android_server_wifi_NetworkManagerWifi.c',
                                                                   	mpris,
                                                                   	portal_openuri,

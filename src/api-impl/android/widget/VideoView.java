@@ -11,16 +11,18 @@ import android.media.MediaPlayer.OnInfoListener;
 import android.net.Uri;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import java.io.IOException;
 import java.util.Map;
 
 /**
  * Port of android-14 frameworks/base core/java/android/widget/VideoView.java: state machine, MediaPlayer
  * setup on the SurfaceHolder, aspect-preserving onMeasure() and the "Can't play this video" dialog as in AOSP.
- * Not ported: subtitle tracks (SubtitleController/addSubtitleSource) and the MediaController widget, which
- * ATL only has as the MediaPlayerControl interface: setMediaController() keeps the reference, nothing is shown.
+ * Not ported: subtitle tracks (SubtitleController/addSubtitleSource).
  */
 public class VideoView extends SurfaceView implements MediaController.MediaPlayerControl {
 	private static final String TAG = "VideoView";
@@ -207,6 +209,7 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 			// we don't set the target state here either, but preserve the
 			// target state that was there before.
 			mCurrentState = STATE_PREPARING;
+			attachMediaController();
 		} catch (IOException | IllegalArgumentException ex) {
 			Log.w(TAG, "Unable to open content: " + mUri, ex);
 			mCurrentState = STATE_ERROR;
@@ -216,7 +219,83 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 	}
 
 	public void setMediaController(MediaController controller) {
+		if (mMediaController != null) {
+			mMediaController.hide();
+		}
 		mMediaController = controller;
+		attachMediaController();
+	}
+
+	private void attachMediaController() {
+		if (mMediaPlayer != null && mMediaController != null) {
+			mMediaController.setMediaPlayer(this);
+			View anchorView = this.getParent() instanceof View ? (View)this.getParent() : this;
+			mMediaController.setAnchorView(anchorView);
+			mMediaController.setEnabled(isInPlaybackState());
+		}
+	}
+
+	@Override
+	public boolean onTouchEvent(MotionEvent ev) {
+		if (ev.getAction() == MotionEvent.ACTION_DOWN && isInPlaybackState() && mMediaController != null) {
+			toggleMediaControlsVisiblity();
+		}
+		return super.onTouchEvent(ev);
+	}
+
+	@Override
+	public boolean onTrackballEvent(MotionEvent ev) {
+		if (ev.getAction() == MotionEvent.ACTION_DOWN && isInPlaybackState() && mMediaController != null) {
+			toggleMediaControlsVisiblity();
+		}
+		return super.onTrackballEvent(ev);
+	}
+
+	@Override
+	public boolean onKeyDown(int keyCode, KeyEvent event) {
+		boolean isKeyCodeSupported = keyCode != KeyEvent.KEYCODE_BACK
+		                          && keyCode != KeyEvent.KEYCODE_VOLUME_UP
+		                          && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN
+		                          && keyCode != KeyEvent.KEYCODE_VOLUME_MUTE
+		                          && keyCode != KeyEvent.KEYCODE_MENU
+		                          && keyCode != KeyEvent.KEYCODE_CALL
+		                          && keyCode != KeyEvent.KEYCODE_ENDCALL;
+		if (isInPlaybackState() && isKeyCodeSupported && mMediaController != null) {
+			if (keyCode == KeyEvent.KEYCODE_HEADSETHOOK || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+				if (mMediaPlayer.isPlaying()) {
+					pause();
+					mMediaController.show();
+				} else {
+					start();
+					mMediaController.hide();
+				}
+				return true;
+			} else if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+				if (!mMediaPlayer.isPlaying()) {
+					start();
+					mMediaController.hide();
+				}
+				return true;
+			} else if (keyCode == KeyEvent.KEYCODE_MEDIA_STOP || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+				if (mMediaPlayer.isPlaying()) {
+					pause();
+					mMediaController.show();
+				}
+				return true;
+			} else {
+				toggleMediaControlsVisiblity();
+			}
+		}
+
+		return super.onKeyDown(keyCode, event);
+	}
+
+	private void toggleMediaControlsVisiblity() {
+		if (mMediaController.isShowing()) {
+			mMediaController.hide();
+		} else {
+			mMediaController.show();
+		}
 	}
 
 	MediaPlayer.OnVideoSizeChangedListener mSizeChangedListener = new MediaPlayer.OnVideoSizeChangedListener() {
@@ -238,6 +317,9 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 			if (mOnPreparedListener != null) {
 				mOnPreparedListener.onPrepared(mMediaPlayer);
 			}
+			if (mMediaController != null) {
+				mMediaController.setEnabled(true);
+			}
 			mVideoWidth = mp.getVideoWidth();
 			mVideoHeight = mp.getVideoHeight();
 
@@ -253,6 +335,14 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 			// start the video if we're supposed to
 			if (mTargetState == STATE_PLAYING) {
 				start();
+				if (mMediaController != null) {
+					mMediaController.show();
+				}
+			} else if (!isPlaying() && (seekToPosition != 0 || getCurrentPosition() > 0)) {
+				if (mMediaController != null) {
+					// Show the media controls when we're paused into a video and make 'em stick.
+					mMediaController.show(0);
+				}
 			}
 		}
 	};
@@ -261,6 +351,9 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 		public void onCompletion(MediaPlayer mp) {
 			mCurrentState = STATE_PLAYBACK_COMPLETED;
 			mTargetState = STATE_PLAYBACK_COMPLETED;
+			if (mMediaController != null) {
+				mMediaController.hide();
+			}
 			if (mOnCompletionListener != null) {
 				mOnCompletionListener.onCompletion(mMediaPlayer);
 			}
@@ -284,6 +377,9 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 			Log.d(TAG, "Error: " + framework_err + "," + impl_err);
 			mCurrentState = STATE_ERROR;
 			mTargetState = STATE_ERROR;
+			if (mMediaController != null) {
+				mMediaController.hide();
+			}
 
 			/* If an error handler has been supplied, use it and finish. */
 			if (mOnErrorListener != null) {
@@ -363,6 +459,8 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 		public void surfaceDestroyed(SurfaceHolder holder) {
 			// after we return from this we can't use the surface any more
 			mSurfaceHolder = null;
+			if (mMediaController != null)
+				mMediaController.hide();
 			release(true);
 		}
 	};

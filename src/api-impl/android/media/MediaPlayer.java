@@ -123,6 +123,7 @@ public class MediaPlayer implements AudioRouting {
 	private boolean playing;
 	private boolean completed;
 	private boolean looping;
+	private boolean loopingSource; // a sound that repeats by itself, see loopsByItself()
 	private int seekRequest = -1;
 	private float leftVolume = 1.f;
 	private float rightVolume = 1.f;
@@ -291,7 +292,22 @@ public class MediaPlayer implements AudioRouting {
 		this.dataSource = dataSource;
 	}
 
+	/* AOSP's alarm and ringing sounds have the tag ANDROID_LOOP, with which they repeat until the player is stopped; here
+	 * these are the files of the system's folders for them */
+	private boolean loopsByItself() {
+		String file = path;
+		if (fd != null) {
+			try {
+				file = Os.readlink("/proc/self/fd/" + fd.getInt$());
+			} catch (ErrnoException e) {
+				return false;
+			}
+		}
+		return file != null && (file.contains("/system/media/audio/alarms/") || file.contains("/system/media/audio/ringtones/"));
+	}
+
 	private long open() {
+		loopingSource = loopsByItself();
 		return native_open(path, fd != null ? fd.getInt$() : -1, fdOffset, fdLength, dataSource);
 	}
 
@@ -504,7 +520,7 @@ public class MediaPlayer implements AudioRouting {
 					continue;
 				left = leftVolume;
 				right = rightVolume;
-				loop = looping;
+				loop = looping || loopingSource;
 			}
 			if (seek >= 0) {
 				native_seek(player, seek, true);

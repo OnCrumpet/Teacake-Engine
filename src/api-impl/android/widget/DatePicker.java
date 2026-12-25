@@ -35,7 +35,17 @@ public class DatePicker extends FrameLayout {
 
 	public DatePicker(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		super(context, attrs, defStyleAttr, defStyleRes);
+		/* the calendar has the colors of the desktop, which can be light where the app is dark */
+		android.content.res.TypedArray a = context.obtainStyledAttributes(new int[] {android.R.attr.textColorPrimary});
+		android.content.res.ColorStateList text = a.getColorStateList(0);
+		a.recycle();
+		if (text != null) {
+			final boolean dark = android.graphics.Color.luminance(text.getDefaultColor()) > 0.5f;
+			gtk(() -> nativeSetDark(widget, dark));
+		}
 	}
+
+	private native void nativeSetDark(long widget, boolean dark);
 
 	/* GTK draws the picker (the native widget of this view), FrameLayout has no children to measure it
 	 * by: measure the GTK widget as View.onMeasure() does for a native view, or the picker gets size 0 */

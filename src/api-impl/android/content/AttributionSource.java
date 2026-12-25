@@ -66,4 +66,51 @@ public final class AttributionSource implements Parcelable {
 	public int hashCode() {
 		return java.util.Objects.hash(mUid, mPackageName, mAttributionTag);
 	}
+
+	/* AOSP AttributionSource.Builder; the sources behind this one (setNext()) are not kept */
+	public static final class Builder {
+		private final int mUid;
+		private String mPackageName;
+		private String mAttributionTag;
+
+		public Builder(int uid) {
+			mUid = uid;
+		}
+
+		public Builder(AttributionSource current) {
+			if (current == null)
+				throw new IllegalArgumentException("current AttributionSource can not be null");
+			mUid = current.mUid;
+			mPackageName = current.mPackageName;
+			mAttributionTag = current.mAttributionTag;
+		}
+
+		public Builder setPid(int value) {
+			return this;
+		}
+
+		public Builder setPackageName(String value) {
+			mPackageName = value;
+			return this;
+		}
+
+		public Builder setAttributionTag(String value) {
+			mAttributionTag = value;
+			return this;
+		}
+
+		public Builder setNext(AttributionSource value) {
+			return this;
+		}
+
+		public Builder setNextAttributionSource(AttributionSource value) {
+			if (value == null)
+				throw new IllegalArgumentException("Null AttributionSource not permitted.");
+			return this;
+		}
+
+		public AttributionSource build() {
+			return new AttributionSource(mUid, mPackageName, mAttributionTag);
+		}
+	}
 }

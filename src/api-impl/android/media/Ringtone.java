@@ -65,7 +65,32 @@ public class Ringtone {
 	}
 
 	public String getTitle(Context context) {
-		return "FIXME: Ringtone.getTitle()";
+		return getTitle(context, mUri, true);
+	}
+
+	/* AOSP getTitle(Context, Uri, boolean, boolean) */
+	static String getTitle(Context context, Uri uri, boolean followSettingsUri) {
+		if (uri == null)
+			return context.getString(com.android.internal.R.string.ringtone_silent);
+		String title = null;
+		String authority = uri.getAuthority();
+		if (android.provider.Settings.AUTHORITY.equals(authority)) {
+			if (followSettingsUri) {
+				Uri actual = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.getDefaultType(uri));
+				title = context.getString(com.android.internal.R.string.ringtone_default_with_actual, getTitle(context, actual, false));
+			}
+		} else {
+			if (android.provider.MediaStore.AUTHORITY.equals(authority)) {
+				try (android.database.Cursor c = context.getContentResolver().query(uri, new String[] {"title"}, null, null, null)) {
+					if (c != null && c.moveToFirst())
+						return c.getString(0);
+				} catch (RuntimeException e) {
+					android.util.Log.w("Ringtone", "no title for " + uri + ": " + e);
+				}
+			}
+			title = uri.getLastPathSegment();
+		}
+		return title != null ? title : context.getString(com.android.internal.R.string.ringtone_unknown);
 	}
 
 	public void setUri(Uri uri) {
