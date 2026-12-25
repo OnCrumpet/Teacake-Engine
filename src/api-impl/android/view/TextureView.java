@@ -216,7 +216,8 @@ public class TextureView extends View {
 		return lockCanvas(null);
 	}
 
-	public Canvas lockCanvas(android.graphics.Rect dirty) {
+	/* AOSP holds mNativeWindowLock: several threads may draw */
+	public synchronized Canvas lockCanvas(android.graphics.Rect dirty) {
 		SurfaceTexture texture = mSurface;
 		if (texture == null || texture.isReleased() || mLockedCanvas != null)
 			return null;
@@ -227,7 +228,7 @@ public class TextureView extends View {
 		return mLockedCanvas = mCanvasSurface.lockCanvas(dirty);
 	}
 
-	public void unlockCanvasAndPost(Canvas canvas) {
+	public synchronized void unlockCanvasAndPost(Canvas canvas) {
 		if (canvas == null || canvas != mLockedCanvas)
 			return;
 		mLockedCanvas = null;

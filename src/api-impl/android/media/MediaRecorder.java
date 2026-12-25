@@ -241,10 +241,63 @@ public class MediaRecorder {
 		orientationHint = degrees;
 	}
 	public void setLocation(float latitude, float longitude) {}
-	public void setMaxDuration(int maxDurationMs) {}
-	public void setMaxFileSize(long maxFilesizeBytes) {}
+
+	private long maxDuration, maxFileSize; // 0: no limit
+	private OnInfoListener infoListener;
+	private long recorded, runningSince; // milliseconds without the pauses; 0 while paused
+	private final android.os.Handler limits = new android.os.Handler(android.os.Looper.myLooper() != null ? android.os.Looper.myLooper() : android.os.Looper.getMainLooper());
+	private final Runnable checkLimits = this::checkLimits;
+
+	/* AOSP StagefrightRecorder: zero or less is no limit */
+	public void setMaxDuration(int maxDurationMs) {
+		maxDuration = Math.max(0, maxDurationMs);
+	}
+
+	public void setMaxFileSize(long maxFilesizeBytes) {
+		maxFileSize = Math.max(0, maxFilesizeBytes);
+	}
+
 	public void setOnErrorListener(OnErrorListener listener) {}
-	public void setOnInfoListener(OnInfoListener listener) {}
+
+	public void setOnInfoListener(OnInfoListener listener) {
+		infoListener = listener;
+	}
+
+	/* AOSP MPEG4Writer: at a limit the recording ends, the app hears of it and calls stop() */
+	private void checkLimits() {
+		if (!started || runningSince == 0)
+			return;
+		long left = maxDuration == 0 ? Long.MAX_VALUE : maxDuration - recorded - (android.os.SystemClock.uptimeMillis() - runningSince);
+		int reached = left <= 0 ? MEDIA_RECORDER_INFO_MAX_DURATION_REACHED : 0;
+		if (reached == 0 && maxFileSize > 0 && fileSize() >= maxFileSize)
+			reached = MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED;
+		if (reached != 0) {
+			nativePause(recorder, true);
+			runningSince = 0;
+			maxDuration = maxFileSize = 0;
+			if (infoListener != null)
+				infoListener.onInfo(this, reached, 0);
+		} else if (left != Long.MAX_VALUE || maxFileSize > 0) {
+			limits.postDelayed(checkLimits, maxFileSize > 0 ? Math.min(left, 250) : left);
+		}
+	}
+
+	private long fileSize() {
+		try {
+			return fd != null ? android.system.Os.fstat(fd).st_size : new File(path).length();
+		} catch (android.system.ErrnoException e) {
+			return 0;
+		}
+	}
+
+	private void clock(boolean run) {
+		limits.removeCallbacks(checkLimits);
+		if (runningSince != 0)
+			recorded += android.os.SystemClock.uptimeMillis() - runningSince;
+		runningSince = run ? android.os.SystemClock.uptimeMillis() : 0;
+		if (run)
+			checkLimits();
+	}
 
 	public void setAudioEncodingBitRate(int bitRate) {
 		if (bitRate <= 0)
@@ -343,6 +396,8 @@ public class MediaRecorder {
 			throw new IllegalStateException();
 		nativeStart(recorder);
 		started = true;
+		recorded = 0;
+		clock(true);
 		if (videoInput != null) {
 			videoThread = java.util.concurrent.Executors.newSingleThreadExecutor();
 			ImageReader reader = videoInput;
@@ -359,12 +414,14 @@ public class MediaRecorder {
 		if (!started)
 			throw new IllegalStateException();
 		nativePause(recorder, true);
+		clock(false);
 	}
 
 	public void resume() {
 		if (!started)
 			throw new IllegalStateException();
 		nativePause(recorder, false);
+		clock(true);
 	}
 
 	public int getMaxAmplitude() {
@@ -374,6 +431,7 @@ public class MediaRecorder {
 	public void stop() {
 		if (!started)
 			throw new IllegalStateException();
+		clock(false);
 		stopVideo();
 		boolean ok;
 		synchronized (this) {
@@ -389,6 +447,8 @@ public class MediaRecorder {
 	}
 
 	public void reset() {
+		clock(false);
+		maxDuration = maxFileSize = 0;
 		stopVideo();
 		synchronized (this) {
 			if (recorder != 0)
