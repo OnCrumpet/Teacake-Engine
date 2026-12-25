@@ -7,9 +7,11 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from datetime import datetime
 from pathlib import Path
@@ -18,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
-from . import androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
+from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
 from .permissions import denied_permissions
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
@@ -28,6 +30,7 @@ from .run import (read_build_info, run_atl)
 
 VERSION = "0.9.7"
 COMPILE_GRACE_S = 20.0      # how long the end of the app waits for the full compile that runs in the background
+RUNNING_TRIES = 20          # seconds that a second start waits for the first one to show up
 COMPILE_DELAY_S = 10.0      # after a start, so that a slow computer has the first seconds for the app itself
 APP_ID = "io.github.Jimbambuli.ApkStarter"
 # A test build's menu entries and windows are its own (profile), so they do not replace those of stable.
@@ -43,7 +46,7 @@ RUN_REF = f"{APP_ID}//{_PROFILE}" if PROFILE_RE.fullmatch(_PROFILE) else APP_ID 
 # its own window.
 # Another launcher that makes the entries itself says so with APK_STARTER_MENU_ENTRIES=0.
 MENU_ENTRIES = RUN_REF == APP_ID and os.environ.get("APK_STARTER_MENU_ENTRIES") != "0"
-VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details")
+VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details", "--alarm")
 DISPLAY_VARS = ("WAYLAND_DISPLAY", "DISPLAY")
 
 
@@ -496,6 +499,7 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--install-request", metavar="APK", help=argparse.SUPPRESS)  # from an app store, via ATL
     g.add_argument("--uninstall-request", metavar="PACKAGE", help=argparse.SUPPRESS)  # likewise
     g.add_argument("--details", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app's settings: the window
+    g.add_argument("--alarm", metavar="PACKAGE", help=argparse.SUPPRESS)  # an alarm of the app is due (alarms.py)
     g.add_argument("--setup-microg-window", action="store_true", help=argparse.SUPPRESS)  # microG offered: the window
     g.add_argument("--setup-aurora", action="store_true",
                    help=_("download Aurora Store from F-Droid, check its signature and install it"))
@@ -600,6 +604,10 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if args.setup_microg_window:
         from . import gui
         return gui.run(paths, env, setup_microg=True)
+    if args.alarm:
+        if not paths.meta(args.alarm).is_file():
+            return 1
+        return _start(paths, args, None, None, [args.alarm], env)
     if not tail and level is None and args.sdk is None and not args.size:
         if not any(env.get(v) for v in DISPLAY_VARS):
             parser.error(_("no APK given and no display for the window"))
@@ -607,7 +615,49 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         return gui.run(paths, env)
     if not tail:
         parser.error(_("no APK given"))
-    return _start(paths, args, level, target, tail, env)
+    try:
+        return _start(paths, args, level, target, tail, env)
+    finally:
+        _wait_for_alarms(paths)
+
+
+def _wait_for_alarms(paths: Paths) -> None:
+    """The app has ended. If an app has an alarm that starts it, this process goes on as the one that waits for it
+    (a new program, which gives back the memory of this one)."""
+    data, apps = str(paths.data_home / "data"), str(paths.apps_dir())
+    locks = paths.lock("a.a").parent
+    if not alarms.pending(data, apps, int(time.time() * 1000)):
+        return
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(sys.executable, [sys.executable, "-I", "-S", alarms.__file__, data, apps, str(locks), str(paths.program())])
+
+
+def _show_running(paths: Paths, pkg: str, app_id: str, env: Mapping[str, str]) -> bool:
+    """A second start of an app shows its window, as on Android: two of it would write to the same files. False when
+    it has ended meanwhile."""
+    data = {k: f"<{json.dumps(env[v])}>" for k, v in (("activation-token", "XDG_ACTIVATION_TOKEN"),
+                                                      ("desktop-startup-id", "DESKTOP_STARTUP_ID")) if env.get(v)}
+    platform_data = "{" + ", ".join(f"'{k}': {v}" for k, v in data.items()) + "}"
+    path = "/" + app_id.replace(".", "/").replace("-", "_")
+    for _attempt in range(RUNNING_TRIES):               # it may be starting: it takes its name late
+        try:
+            done = subprocess.run(["gdbus", "call", "--session", "--dest", app_id, "--object-path", path, "--timeout", "5",
+                                   "--method", "org.freedesktop.Application.Activate", platform_data],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if done.returncode == 0:
+                return True
+        except OSError:
+            return True
+        time.sleep(1)
+        if lock := alarms.hold(str(_running_lock(paths, pkg))):
+            lock.close()
+            return False
+    return True
+
+
+def _running_lock(paths: Paths, pkg: str) -> Path:
+    return paths.lock(pkg).with_suffix(".running")
 
 
 def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[str],
@@ -657,9 +707,18 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     else:
         parts = []
     app_id = f"{ENTRY_PREFIX}.{info.package}"
+    running = alarms.hold(str(_running_lock(paths, info.package)))      # until this process ends
+    if running is None and args.alarm:
+        return 0                                    # the open app sees to its alarms itself
+    if running is None and not atl_args and level is None:      # (ATL hands a link over)
+        if _show_running(paths, info.package, app_id, env):
+            return 0
+        running = alarms.hold(str(_running_lock(paths, info.package)))
     cmd = build_command(paths, apk_path, size=size, sdk=sdk_for(info, args.sdk if args.sdk is not None else mine.sdk), atl_args=atl_args,
                         app_id=app_id, splits=parts)
     child_env = build_env(paths, info.package, env)
+    if args.alarm:
+        child_env["ATL_ALARM_START"] = "1"
     if default_size:                                # an app for portrait only gets a window shaped like a phone
         child_env["ATL_DEFAULT_WINDOW_SIZE"] = "1"
     if Path("/.flatpak-info").is_file():
