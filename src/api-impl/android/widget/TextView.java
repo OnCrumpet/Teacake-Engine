@@ -279,7 +279,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 					setEllipsize(TextUtils.TruncateAt.END);
 					break;
 				case ELLIPSIZE_MARQUEE:
-					// AOSP also fades the edge (setHorizontalFadingEdgeEnabled()); there is no scrolling text
+					// AOSP also fades the edge (setHorizontalFadingEdgeEnabled())
 					setEllipsize(TextUtils.TruncateAt.MARQUEE);
 					break;
 				case ELLIPSIZE_NONE:
@@ -293,6 +293,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				boolean allCaps = a.getBoolean(com.android.internal.R.styleable.TextView_textAllCaps, false);
 				setAllCaps(allCaps);
 			}
+
+			setJustificationMode(a.getInt(com.android.internal.R.styleable.TextView_justificationMode, Layout.JUSTIFICATION_MODE_NONE));
 
 			// AOSP attribute loop: the selection handles, loaded when first asked for
 			mTextSelectHandleLeftRes = a.getResourceId(com.android.internal.R.styleable.TextView_textSelectHandleLeft, 0);
@@ -362,12 +364,15 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		} else {
 			text = TextUtils.stringOrSpannedString(text);
 		}
+		boolean sameText = mMarquee != null && TextUtils.equals(this.text, text);
 		this.text = text;
 		/* as AOSP's setText(): the transformation decides what is shown (getText() stays the text that was set) */
 		mTransformed = mTransformation == null ? this.text : mTransformation.getTransformation(this.text, this);
 		updateNativeText();
 		if (isRtlText() != mRtlText)
 			applyAlignment();
+		if (!sameText) // (players set the title again and again)
+			updateMarquee();
 		if (!isLayoutRequested())
 			requestLayout();
 		if (notify) {
@@ -1425,7 +1430,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	void applyNativeAlignment(float start, float yalign) {
 		final float xalign = mRtlText ? 1 - start : start;
-		gtk(() -> native_setAlignment(xalign, yalign, start));
+		final boolean justify = start == 0 && mJustificationMode != Layout.JUSTIFICATION_MODE_NONE;
+		gtk(() -> native_setAlignment(xalign, yalign, justify ? JUSTIFIED : start));
 	}
 
 	@Override
@@ -1433,6 +1439,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		super.onRtlPropertiesChanged(layoutDirection);
 		applyAlignment();
 	}
+	private static final float JUSTIFIED = 2;
 	private native void native_setAlignment(float xalign, float yalign, float start);
 
 	/* like AOSP: the baseline of the first line, below the top padding and moved by the vertical
@@ -1772,6 +1779,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		super.onLayout(changed, l, t, r, b);
 		if (isAutoSizeEnabled())
 			autoSizeText();
+		if (changed || mMarquee == null)
+			updateMarquee();
 	}
 
 	private void autoSizeText() {
@@ -2086,6 +2095,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	@Override
 	protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
 		super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		updateMarquee();
 		if (mError == null)
 			return;
 		if (gainFocus)
@@ -2098,6 +2108,134 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	protected void onDetachedFromWindow() {
 		super.onDetachedFromWindow();
 		hideErrorPopup();
+		stopMarquee();
+	}
+
+	/* --- running text (ellipsize="marquee") ---
+	 * AOSP TextView.Marquee: a line that is too long runs through the view while the view is selected or focused.
+	 * The label shows it ellipsized otherwise; while it runs, the label is transparent and the overlay draws it. */
+	private Marquee mMarquee;
+
+	private final class Marquee extends Drawable implements android.view.Choreographer.FrameCallback {
+		private static final int DELAY = 1200;       // ms, before each run
+		private static final int DP_PER_SECOND = 30;
+
+		final Layout layout;
+		final int width;
+		private final float pixelsPerMs;
+		private long frameDelay;
+		private final float ghostStart, ghostOffset, maxScroll;
+		private float scroll;
+		private long lastFrame;                      // 0: the run has not begun
+		private int repeats = mMarqueeRepeatLimit;   // negative: for ever
+
+		Marquee(Layout layout, float lineWidth, int width) {
+			this.layout = layout;
+			this.width = width;
+			float gap = width / 3f;
+			ghostStart = lineWidth - width + gap;
+			ghostOffset = lineWidth + gap;
+			maxScroll = ghostStart + width;
+			pixelsPerMs = DP_PER_SECOND * getResources().getDisplayMetrics().density / 1000f;
+			frameDelay = (long)(0.8f / pixelsPerMs); // more often than once a pixel would only cost power
+			begin();
+		}
+
+		private void begin() {
+			scroll = 0;
+			lastFrame = 0;
+			postDelayed(mBegin, DELAY);
+		}
+
+		private final Runnable mBegin = () -> {
+			lastFrame = System.nanoTime();
+			android.view.Choreographer.getInstance().postFrameCallbackDelayed(this, frameDelay);
+		};
+
+		@Override
+		public void doFrame(long frameTimeNanos) {
+			if (mMarquee != this)
+				return;
+			if (!isShown()) { // looks again now and then
+				lastFrame = 0;
+				postDelayed(mBegin, DELAY);
+				return;
+			}
+			long now = System.nanoTime();
+			scroll += (now - lastFrame) / 1000000f * pixelsPerMs;
+			lastFrame = now;
+			if (scroll > maxScroll) {
+				if (repeats > 0 && --repeats == 0) {
+					stopMarquee();
+					return;
+				}
+				begin();
+			} else {
+				android.view.Choreographer.getInstance().postFrameCallbackDelayed(this, frameDelay);
+			}
+			invalidateSelf();
+		}
+
+		void end() {
+			removeCallbacks(mBegin);
+			android.view.Choreographer.getInstance().removeFrameCallback(this);
+		}
+
+		@Override
+		public void draw(Canvas canvas) {
+			TextPaint textPaint = getPaint();
+			textPaint.setColor(getCurrentTextColor());
+			textPaint.drawableState = getDrawableState();
+			canvas.save();
+			canvas.clipRect(getCompoundPaddingLeft(), 0, getCompoundPaddingLeft() + width, getHeight());
+			int direction = layout.getParagraphDirection(0);
+			canvas.translate(getCompoundPaddingLeft() + direction * -scroll - (direction < 0 ? layout.getWidth() - width : 0),
+			                 getBaseline() - layout.getLineBaseline(0)); // on the line of the label
+			layout.draw(canvas);
+			if (scroll > ghostStart) {
+				canvas.translate(direction * ghostOffset, 0);
+				layout.draw(canvas);
+			}
+			canvas.restore();
+		}
+	}
+
+	private void stopMarquee() {
+		if (mMarquee == null)
+			return;
+		mMarquee.end();
+		getOverlay().remove(mMarquee);
+		mMarquee = null;
+		gtk(() -> native_setLabelOpacity(1));
+	}
+
+	private native void native_setLabelOpacity(float opacity);
+
+	/* AOSP TextView.canMarquee() and startMarquee(); called when something of it changed */
+	private void updateMarquee() {
+		if (mEllipsize != TextUtils.TruncateAt.MARQUEE && mMarquee == null)
+			return;
+		stopMarquee();
+		int width = getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight();
+		if (mEllipsize != TextUtils.TruncateAt.MARQUEE || width <= 0 || !(isSelected() || isFocused()) || !isAttachedToWindow() || mParagraphText
+		    || mTransformed == null || !(mSingleLine || (mMaxMode == LINES && mMaximum == 1)) || this instanceof Button || this instanceof EditText)
+			return;
+		int lineWidth = (int)Math.ceil(Layout.getDesiredWidth(mTransformed, getPaint()));
+		if (lineWidth <= width)
+			return;
+		Layout layout = StaticLayout.Builder.obtain(mTransformed, 0, mTransformed.length(), getPaint(), lineWidth + 1)
+		    .setIncludePad(include_padding).setMaxLines(1).build();
+		mMarquee = new Marquee(layout, lineWidth, width);
+		getOverlay().add(mMarquee);
+		gtk(() -> native_setLabelOpacity(0));
+	}
+
+	@Override
+	public void setSelected(boolean selected) {
+		boolean wasSelected = isSelected();
+		super.setSelected(selected);
+		if (selected != wasSelected)
+			updateMarquee();
 	}
 
 	/** AOSP getError(): mEditor == null ? null : mEditor.mError (in ATL an input type stands for the Editor, see mInputType) */
@@ -2164,7 +2302,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 	private native void native_setLetterSpacing(long widget, float spacing);
 
-	/* AOSP mMarqueeRepeatLimit (default 3); ATL does not scroll marquee text (ellipsizes it), so only kept */
+	/* AOSP mMarqueeRepeatLimit */
 	private int mMarqueeRepeatLimit = 3;
 
 	public void setMarqueeRepeatLimit(int marqueeLimit) {
@@ -2181,9 +2319,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return mJustificationMode;
 	}
 
-	/** AOSP setJustificationMode(): the mode is kept; the layout of ATL does not justify */
+	/** AOSP setJustificationMode() */
 	public void setJustificationMode(int justificationMode) {
+		if (justificationMode == mJustificationMode)
+			return;
 		mJustificationMode = justificationMode;
+		mParagraphLayout = null;
+		applyAlignment();
 		requestLayout();
 		invalidate();
 	}
@@ -3276,6 +3418,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			mEllipsize = where;
 
 			updateLines();
+			updateMarquee();
 			requestLayout();
 			invalidate();
 		}

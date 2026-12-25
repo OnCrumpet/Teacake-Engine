@@ -437,6 +437,54 @@ GskRenderNode *atl_stretch_node(GskRenderNode *node, float width, float height, 
 
 /* this is used to avoid queing layout changes in the middle of snapshotting */
 int snapshot_in_progress = 0;
+/* one side of the mask: from start (transparent) to end (opaque) */
+static void append_fade(GdkSnapshot *snapshot, const graphene_rect_t *rect, float x0, float y0, float x1, float y1)
+{
+	const GskColorStop stops[] = {{0, {0, 0, 0, 0}}, {1, {0, 0, 0, 1}}};
+	gtk_snapshot_append_linear_gradient(snapshot, rect, &GRAPHENE_POINT_INIT(x0, y0), &GRAPHENE_POINT_INIT(x1, y1), stops, 2);
+}
+
+/* AOSP's fading edges (View.draw()) as a mask of what follows, up to the next pop; false: no edge fades now */
+static gboolean push_fading_edges(WrapperWidget *wrapper, GdkSnapshot *snapshot)
+{
+	JNIEnv *env = get_jni_env();
+	gboolean fades = J__View__computeFadingEdges(env, wrapper->jobj);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+		return FALSE;
+	}
+	if (!fades)
+		return FALSE;
+	float left = _GET_FLOAT_FIELD(wrapper->jobj, "fadeLeft"), top = _GET_FLOAT_FIELD(wrapper->jobj, "fadeTop");
+	float right = _GET_FLOAT_FIELD(wrapper->jobj, "fadeRight"), bottom = _GET_FLOAT_FIELD(wrapper->jobj, "fadeBottom");
+	float w = wrapper->real_width, h = wrapper->real_height;
+	gboolean both = (left > 0 || right > 0) && (top > 0 || bottom > 0);
+	gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
+	if (both) // the vertical fade is the mask of the horizontal one
+		gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
+	if (top > 0 || bottom > 0) {
+		if (top > 0)
+			append_fade(snapshot, &GRAPHENE_RECT_INIT(0, 0, w, top), 0, 0, 0, top);
+		gtk_snapshot_append_color(snapshot, &(GdkRGBA){0, 0, 0, 1}, &GRAPHENE_RECT_INIT(0, top, w, h - top - bottom));
+		if (bottom > 0)
+			append_fade(snapshot, &GRAPHENE_RECT_INIT(0, h - bottom, w, bottom), 0, h, 0, h - bottom);
+	}
+	if (both)
+		gtk_snapshot_pop(snapshot);
+	if (left > 0 || right > 0) {
+		if (left > 0)
+			append_fade(snapshot, &GRAPHENE_RECT_INIT(0, 0, left, h), 0, 0, left, 0);
+		gtk_snapshot_append_color(snapshot, &(GdkRGBA){0, 0, 0, 1}, &GRAPHENE_RECT_INIT(left, 0, w - left - right, h));
+		if (right > 0)
+			append_fade(snapshot, &GRAPHENE_RECT_INIT(w - right, 0, right, h), w, 0, w - right, 0);
+	}
+	if (both)
+		gtk_snapshot_pop(snapshot);
+	gtk_snapshot_pop(snapshot);
+	return TRUE;
+}
+
 static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(widget);
@@ -501,6 +549,8 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 			gtk_snapshot_push_rounded_clip(snapshot, &wrapper->outline_clip);
 		clips++;
 	}
+	if (wrapper->fades_edges && wrapper->jobj && wrapper->real_width > 0 && wrapper->real_height > 0 && push_fading_edges(wrapper, snapshot))
+		clips++;
 	if (wrapper->have_custom_draw_method) {
 		JNIEnv *env = get_jni_env();
 		/* AOSP: EdgeEffect.draw() stretches the RenderNode of the view it draws into; View clears the

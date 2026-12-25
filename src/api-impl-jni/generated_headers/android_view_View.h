@@ -757,6 +757,14 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setTooltipText
 
 /*
  * Class:     android_view_View
+ * Method:    native_setFadingEdges
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1setFadingEdges
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_view_View
  * Method:    native_setClipBounds
  * Signature: (JZIIII)V
  */

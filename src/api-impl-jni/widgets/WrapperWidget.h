@@ -49,6 +49,7 @@ struct _WrapperWidget {
 	/* clipping like AOSP: clipChildren of the view (as a parent, default on) clips each child to
 	 * its bounds; setClipBounds() and setClipToOutline() clip the view itself */
 	gboolean clip_children;
+	gboolean fades_edges;
 	gboolean has_clip_bounds;
 	graphene_rect_t clip_bounds;
 	gboolean has_outline_clip;

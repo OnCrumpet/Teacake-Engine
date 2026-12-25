@@ -1398,6 +1398,12 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			setFitsSystemWindows(true);
 		if (a.peekValue(com.android.internal.R.styleable.View_keyboardNavigationCluster) != null)
 			setKeyboardNavigationCluster(a.getBoolean(com.android.internal.R.styleable.View_keyboardNavigationCluster, true));
+		int fadingEdges = a.getInt(com.android.internal.R.styleable.View_requiresFadingEdge, 0);
+		if (fadingEdges != 0) { // horizontal 0x1000, vertical 0x2000
+			mFadingEdgeLength = a.getDimensionPixelSize(com.android.internal.R.styleable.View_fadingEdgeLength, mFadingEdgeLength);
+			setHorizontalFadingEdgeEnabled((fadingEdges & 0x1000) != 0);
+			setVerticalFadingEdgeEnabled((fadingEdges & 0x2000) != 0);
+		}
 		if (a.hasValue(com.android.internal.R.styleable.View_backgroundTint))
 			backgroundTint = a.getColor(com.android.internal.R.styleable.View_backgroundTint, 0);
 		if (a.hasValue(com.android.internal.R.styleable.View_background)) {
@@ -7397,6 +7403,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setHorizontalFadingEdgeEnabled(boolean enabled) {
 		mHorizontalFadingEdgeEnabled = enabled;
+		updateFadingEdges();
 	}
 
 	public boolean isVerticalFadingEdgeEnabled() {
@@ -7405,6 +7412,37 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setVerticalFadingEdgeEnabled(boolean enabled) {
 		mVerticalFadingEdgeEnabled = enabled;
+		updateFadingEdges();
+	}
+
+	private void updateFadingEdges() {
+		boolean enabled = mHorizontalFadingEdgeEnabled || mVerticalFadingEdgeEnabled;
+		gtk(() -> native_setFadingEdges(widget, enabled));
+	}
+	private native void native_setFadingEdges(long widget, boolean enabled);
+
+	/* the lengths that native code fades at each draw */
+	private float fadeLeft, fadeTop, fadeRight, fadeBottom;
+
+	/* AOSP View.draw(), step 2 and 5: the lengths at the edges where the view shows less and less of itself;
+	 * false if there are none. AOSP fades what is drawn over the background, ATL the view as a whole, so one
+	 * with a background of its own keeps hard edges. */
+	@Export
+	private boolean computeFadingEdges() {
+		fadeLeft = fadeTop = fadeRight = fadeBottom = 0;
+		if (background != null)
+			return false;
+		if (mVerticalFadingEdgeEnabled) {
+			int length = Math.min(fadingEdgeLength(), (getHeight() - getPaddingTop() - getPaddingBottom()) / 2);
+			fadeTop = length * Math.max(0, Math.min(1, getTopFadingEdgeStrength()));
+			fadeBottom = length * Math.max(0, Math.min(1, getBottomFadingEdgeStrength()));
+		}
+		if (mHorizontalFadingEdgeEnabled) {
+			int length = Math.min(fadingEdgeLength(), (getWidth() - getPaddingLeft() - getPaddingRight()) / 2);
+			fadeLeft = length * Math.max(0, Math.min(1, getLeftFadingEdgeStrength()));
+			fadeRight = length * Math.max(0, Math.min(1, getRightFadingEdgeStrength()));
+		}
+		return fadeLeft > 1 || fadeTop > 1 || fadeRight > 1 || fadeBottom > 1;
 	}
 
 	public void setFadingEdgeLength(int length) {

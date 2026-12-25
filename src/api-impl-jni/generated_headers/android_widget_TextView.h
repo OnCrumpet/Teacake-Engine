@@ -547,6 +547,14 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setFontPadding
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing
   (JNIEnv *, jobject, jlong, jfloat);
 
+/*
+ * Class:     android_widget_TextView
+ * Method:    native_setLabelOpacity
+ * Signature: (F)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLabelOpacity
+  (JNIEnv *, jobject, jfloat);
+
 #ifdef __cplusplus
 }
 #endif

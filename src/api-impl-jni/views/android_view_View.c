@@ -1310,6 +1310,13 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setRenderEffect(JNIEnv *en
 	gtk_widget_queue_draw(GTK_WIDGET(wrapper));
 }
 
+JNIEXPORT void JNICALL Java_android_view_View_native_1setFadingEdges(JNIEnv *env, jobject this, jlong widget_ptr, jboolean enabled)
+{
+	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
+	wrapper->fades_edges = enabled;
+	gtk_widget_queue_draw(GTK_WIDGET(wrapper));
+}
+
 JNIEXPORT void JNICALL Java_android_view_View_native_1setClipBounds(JNIEnv *env, jobject this, jlong widget_ptr, jboolean enabled, jint left, jint top, jint right, jint bottom)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
