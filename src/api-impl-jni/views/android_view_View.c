@@ -8,6 +8,7 @@
 
 #include "../app/android_app_Activity.h"
 #include "../views/AndroidLayout.h"
+#include "../widgets/AtlEdit.h"
 #include "../widgets/WrapperWidget.h"
 
 #include "../generated_headers/android_view_MotionEvent.h"
@@ -1369,7 +1370,13 @@ static void on_long_click(GtkGestureLongPress *gesture, double x, double y, gpoi
 {
 	JNIEnv *env = get_jni_env();
 	GtkWidget *widget = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(gesture));
-	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(widget));
+	/* the gesture of an EditText is on the text widget inside of it */
+	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_ancestor(widget, wrapper_widget_get_type()));
+	graphene_point_t point;
+	if (gtk_widget_compute_point(widget, wrapper->child, &GRAPHENE_POINT_INIT(x, y), &point)) {
+		x = point.x;
+		y = point.y;
+	}
 
 	J__InputTrace__userTouch(env, wrapper->jobj, 1);
 	bool ret = J__View__performLongClick(env, wrapper->jobj, x, y);
@@ -1383,7 +1390,7 @@ static void on_long_click(GtkGestureLongPress *gesture, double x, double y, gpoi
 		gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED);
 	/* AOSP: the rest of a touch whose long press selected (Editor) belongs to the selection. A GtkText would go on
 	 * with its drag from the press and move the selection's end to the pointer: its drag gesture stops here */
-	if (ret && GTK_IS_TEXT(widget)) {
+	if (ret && (GTK_IS_TEXT(widget) || GTK_IS_TEXT_VIEW(widget))) {
 		GListModel *controllers = gtk_widget_observe_controllers(widget);
 		for (guint i = 0; i < g_list_model_get_n_items(controllers); i++) {
 			GtkEventController *other = g_list_model_get_item(controllers, i);
@@ -1405,7 +1412,7 @@ static void on_long_click_update(GtkGesture *gesture, GdkEventSequence *sequence
 
 JNIEXPORT void JNICALL Java_android_view_View_nativeSetOnLongClickListener(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
+	GtkWidget *widget = atl_edit_inner(GTK_WIDGET(_PTR(widget_ptr)));
 	GtkEventController *old_controller = g_object_get_data(G_OBJECT(widget), "on_long_click_listener");
 	if (old_controller)
 		return;
@@ -1417,7 +1424,7 @@ JNIEXPORT void JNICALL Java_android_view_View_nativeSetOnLongClickListener(JNIEn
 	gtk_widget_add_controller(widget, controller);
 	/* an EditText's GtkText claims the press with its click gesture (cursor, selection), which denies the
 	 * sequence to the other gestures of the widget: grouped with it, the long press sees the press as well */
-	if (GTK_IS_TEXT(widget)) {
+	if (GTK_IS_TEXT(widget) || GTK_IS_TEXT_VIEW(widget)) {
 		GListModel *controllers = gtk_widget_observe_controllers(widget);
 		for (guint i = 0; i < g_list_model_get_n_items(controllers); i++) {
 			GtkEventController *other = g_list_model_get_item(controllers, i);
@@ -1662,7 +1669,7 @@ JNIEXPORT jboolean JNICALL Java_android_view_View_nativeIsFocused(JNIEnv *env, j
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 	GtkWidget *wrapper = gtk_widget_get_parent(widget);
-	return gtk_widget_has_focus(widget) || gtk_widget_has_focus(wrapper);
+	return gtk_widget_has_focus(atl_edit_inner(widget)) || gtk_widget_has_focus(wrapper);
 }
 
 /* View.clearFocus(): the window has no focus widget then (the focus-out reaches the view as for any other loss) */

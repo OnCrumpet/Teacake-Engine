@@ -6,6 +6,7 @@
 
 #include "../generated_headers/android_view_View.h"
 
+#include "AtlEdit.h"
 #include "WrapperWidget.h"
 #include "src/api-impl-jni/views/AndroidLayout.h"
 
@@ -1133,13 +1134,14 @@ static void focus_visible_changed_cb(GtkWindow *window, GParamSpec *pspec, gpoin
 
 static void focus_changed_cb(GtkWidget *widget, GParamSpec *pspec, WrapperWidget *wrapper)
 {
-	gboolean focused = gtk_widget_has_focus(GTK_WIDGET(wrapper)) || (wrapper->child && gtk_widget_has_focus(wrapper->child));
+	GtkWidget *child = atl_edit_inner(wrapper->child); // where an EditText has the focus
+	gboolean focused = gtk_widget_has_focus(GTK_WIDGET(wrapper)) || (child && gtk_widget_has_focus(child));
 	GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(wrapper));
 	/* the GTK focus moves between the wrapper and its child (GTK's popovers and keyboard navigation
 	 * pick one, View.requestFocus() may pick the other): GTK takes it from the one before it gives it
 	 * to the other, but the view keeps the focus, as on AOSP (Compose drops its focused node on a loss) */
 	GtkWidget *root_focus = root ? gtk_root_get_focus(root) : NULL;
-	if (!focused && root_focus && (root_focus == GTK_WIDGET(wrapper) || root_focus == wrapper->child))
+	if (!focused && root_focus && (root_focus == GTK_WIDGET(wrapper) || root_focus == child))
 		return;
 	if (focused == wrapper->has_focus)
 		return;

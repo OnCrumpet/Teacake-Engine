@@ -1396,8 +1396,11 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			yalign = 0.5f;
 		else if (vertical == Gravity.BOTTOM)
 			yalign = 1.f;
-		float x = xalign, y = yalign;
-		gtk(() -> native_setAlignment(x, y));
+		applyNativeAlignment(xalign, yalign);
+	}
+
+	void applyNativeAlignment(float xalign, float yalign) {
+		gtk(() -> native_setAlignment(xalign, yalign));
 	}
 
 	@Override
@@ -3100,9 +3103,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		applySingleLine(singleLine, true, true, true);
 	}
 
+	/* for EditText, which edits one line and several in different widgets */
+	void onSingleLineChanged() {}
+
 	private void applySingleLine(boolean singleLine, boolean applyTransformation,
 			boolean changeMaxLines, boolean changeMaxLength) {
 		mSingleLine = singleLine;
+		onSingleLineChanged();
 
 		if (singleLine) {
 			setLines(1);

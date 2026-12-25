@@ -4,14 +4,15 @@
 #include "../defines.h"
 #include "../util.h"
 
+#include "AtlEdit.h"
 #include "WrapperWidget.h"
 
 #include "../generated_headers/android_widget_TextView.h"
 
 static GtkLabel *box_get_label(JNIEnv *env, GtkWidget *box)
 {
-	/* an EditText's widget is a GtkText: its last child is GTK's placeholder (the hint), not a label of the text */
-	if (GTK_IS_TEXT(box))
+	/* an EditText's last child can be the label of its hint, not of the text */
+	if (ATL_IS_EDIT(box))
 		return NULL;
 	GtkWidget *label = gtk_widget_get_last_child(GTK_WIDGET(box));
 	if (label && !GTK_IS_LABEL(label))
@@ -261,10 +262,12 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing(JNI
 JNIEXPORT jint JNICALL Java_android_widget_TextView_native_1getBaseline(JNIEnv *env, jobject this, jlong widget_ptr, jint width, jint height)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	if (GTK_IS_TEXT(widget)) { /* an EditText: GtkText centers its line vertically */
+	if (ATL_IS_EDIT(widget)) {
 		int natural, baseline;
-		gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, -1, NULL, &natural, NULL, &baseline);
-		return baseline < 0 ? -1 : baseline + MAX(height - natural, 0) / 2;
+		gboolean multiline = atl_edit_get_multiline(ATL_EDIT(widget));
+		gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, multiline && width > 0 ? width : -1, NULL, &natural, NULL, &baseline);
+		/* GtkText centers its line vertically */
+		return baseline < 0 ? -1 : baseline + MAX(height - natural, 0) * (multiline ? atl_edit_get_yalign(ATL_EDIT(widget)) : 0.5f);
 	}
 	GtkLabel *label = box_get_label(env, widget);
 	if (!label)

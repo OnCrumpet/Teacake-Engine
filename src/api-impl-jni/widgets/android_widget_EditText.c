@@ -3,13 +3,10 @@
 #include "../defines.h"
 #include "../util.h"
 
+#include "AtlEdit.h"
 #include "WrapperWidget.h"
 
 #include "../generated_headers/android_widget_EditText.h"
-
-static void changed_cb(GtkEditable *self, gpointer user_data);
-static void selection_changed_cb(GObject *self, GParamSpec *pspec, gpointer user_data);
-static void on_activate(GtkText *gtk_text, gpointer user_data);
 
 /* A click that gives the text the focus: what is selected then (setSelectAllOnFocus(), or the app itself, as Chromium's
  * address bar does) stays selected, as AOSP does with Editor.mTouchFocusSelected. GTK puts the cursor where the click
@@ -19,109 +16,160 @@ struct focus_click {
 	int start, end;
 };
 
-static struct focus_click *focus_click_of(gpointer gtk_text)
+static struct focus_click *focus_click_of(gpointer edit)
 {
-	return g_object_get_data(G_OBJECT(gtk_text), "atl-focus-click");
+	return g_object_get_data(G_OBJECT(edit), "atl-focus-click");
 }
 
-static gboolean select_after_click(gpointer gtk_text)
+static gboolean select_after_click(gpointer edit)
 {
-	struct focus_click *click = focus_click_of(gtk_text);
-	if (click->active && click->start != click->end && !gtk_editable_get_selection_bounds(GTK_EDITABLE(gtk_text), NULL, NULL))
-		gtk_editable_select_region(GTK_EDITABLE(gtk_text), click->start, click->end);
+	struct focus_click *click = focus_click_of(edit);
+	int start, end;
+	atl_edit_get_selection(ATL_EDIT(edit), &start, &end);
+	if (click->active && click->start != click->end && start == end)
+		atl_edit_select(ATL_EDIT(edit), click->start, click->end);
 	click->active = FALSE;
 	return G_SOURCE_REMOVE;
 }
 
-static void click_pressed_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer gtk_text)
+static void click_pressed_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer edit)
 {
-	struct focus_click *click = focus_click_of(gtk_text);
-	click->active = n_press == 1 && !gtk_widget_has_focus(gtk_text);
+	struct focus_click *click = focus_click_of(edit);
+	click->active = n_press == 1 && !gtk_widget_has_focus(atl_edit_inner(edit));
 	click->start = click->end = 0;
 }
 
-static void click_released_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer gtk_text)
+static void click_released_cb(GtkGestureClick *gesture, int n_press, double x, double y, gpointer edit)
 {
-	if (focus_click_of(gtk_text)->active)
-		g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, select_after_click, g_object_ref(gtk_text), g_object_unref);
+	if (focus_click_of(edit)->active)
+		g_idle_add_full(G_PRIORITY_DEFAULT_IDLE, select_after_click, g_object_ref(edit), g_object_unref);
 }
+
+/* Like on AOSP, the EditText keeps its TextWatchers and its OnEditorActionListener; the AtlEdit only knows the
+ * EditText, through the weak reference of its WrapperWidget. A global reference from the widget to a listener would
+ * keep the listener's view tree alive for good: the widget is released only when the EditText is finalized, which
+ * that reference prevents. */
+static jobject get_edit_text(JNIEnv *env, AtlEdit *edit)
+{
+	return (*env)->NewLocalRef(env, WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(edit)))->jobj);
+}
+
+static void print_exception(JNIEnv *env)
+{
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+}
+
+/* InputTrace: the text the user types, whether or not the app has a TextWatcher */
+static void on_changed(AtlEdit *edit, const char *text)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = get_edit_text(env, edit);
+	if (!this)
+		return;
+	jstring text_jstr = _JSTRING(text);
+	J__EditText__sendTextChanged(env, this, text_jstr);
+	print_exception(env);
+	(*env)->DeleteLocalRef(env, text_jstr);
+	(*env)->DeleteLocalRef(env, this);
+}
+
+/* TextView.onSelectionChanged(): the cursor or the selection moved */
+static void on_selection_changed(AtlEdit *edit)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = get_edit_text(env, edit);
+	if (!this)
+		return;
+	J__EditText__sendSelectionChanged(env, this);
+	print_exception(env);
+	(*env)->DeleteLocalRef(env, this);
+}
+
+/* InputFilters: the EditText filters what is about to be inserted */
+static char *on_filter(AtlEdit *edit, const char *text, int length, int position)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = get_edit_text(env, edit);
+	if (!this)
+		return NULL;
+	char *result = NULL;
+	char *source = length < 0 ? g_strdup(text) : g_strndup(text, length);
+	jstring source_jstr = _JSTRING(source);
+	g_free(source);
+	jstring filtered = J__EditText__filterInsertion(env, this, source_jstr, position);
+	print_exception(env);
+	if (filtered) {
+		const char *str = (*env)->GetStringUTFChars(env, filtered, NULL);
+		result = g_strdup(str);
+		(*env)->ReleaseStringUTFChars(env, filtered, str);
+		(*env)->DeleteLocalRef(env, filtered);
+	}
+	(*env)->DeleteLocalRef(env, source_jstr);
+	(*env)->DeleteLocalRef(env, this);
+	return result;
+}
+
+/* GTK's text widgets take Enter (unless the input method took it). On AOSP a hardware Enter goes down and up through
+ * View.dispatchKeyEvent() of the focused EditText: the OnKeyListener, then TextView.onKeyDown() and onKeyUp(), which
+ * run the editor action or type the line break (EditText.sendEnterKey()) */
+static void on_enter(AtlEdit *edit)
+{
+	JNIEnv *env = get_jni_env();
+	jobject this = get_edit_text(env, edit);
+	if (!this)
+		return;
+	GdkDevice *keyboard = gdk_seat_get_keyboard(gdk_display_get_default_seat(gtk_widget_get_display(GTK_WIDGET(edit))));
+	/* the release of Enter still comes to a wrapper's key controller: it has been sent already */
+	atl_enter_was_sent();
+	J__EditText__sendEnterKey(env, this, keyboard ? atl_android_meta_state(gdk_device_get_modifier_state(keyboard)) : 0);
+	print_exception(env);
+	(*env)->DeleteLocalRef(env, this);
+}
+
+static const struct atl_edit_callbacks callbacks = {
+	.changed = on_changed,
+	.selection_changed = on_selection_changed,
+	.filter = on_filter,
+	.enter = on_enter,
+};
 
 JNIEXPORT jlong JNICALL Java_android_widget_EditText_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	GtkWidget *wrapper = g_object_ref_sink(wrapper_widget_new());
-	GtkWidget *gtk_text = gtk_text_new();
-	/* GTK selects the whole text when the keyboard focuses a GtkText; AOSP's Editor keeps the selection (only
-	 * setSelectAllOnFocus() selects all, ArrowKeyMovementMethod.onTakeFocus() leaves it for Tab and Down) */
-	g_object_set(gtk_widget_get_settings(gtk_text), "gtk-entry-select-on-focus", FALSE, NULL);
-	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), gtk_text);
+	GtkWidget *edit = atl_edit_new(&callbacks);
+	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), edit);
 	wrapper_widget_set_jobject(WRAPPER_WIDGET(wrapper), env, this);
-	/* InputTrace: the text the user types, whether or not the app has a TextWatcher */
-	g_signal_connect(GTK_EDITABLE(gtk_text), "changed", G_CALLBACK(changed_cb), NULL);
-	/* TextView.onSelectionChanged(): the cursor or the selection moved */
-	g_signal_connect(gtk_text, "notify::cursor-position", G_CALLBACK(selection_changed_cb), NULL);
-	g_signal_connect(gtk_text, "notify::selection-bound", G_CALLBACK(selection_changed_cb), NULL);
-	g_signal_connect(gtk_text, "activate", G_CALLBACK(on_activate), NULL);
-	g_object_set_data_full(G_OBJECT(gtk_text), "atl-focus-click", g_new0(struct focus_click, 1), g_free);
+	g_object_set_data_full(G_OBJECT(edit), "atl-focus-click", g_new0(struct focus_click, 1), g_free);
 	GtkGesture *click = gtk_gesture_click_new();
 	gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
-	g_signal_connect(click, "pressed", G_CALLBACK(click_pressed_cb), gtk_text);
-	g_signal_connect(click, "released", G_CALLBACK(click_released_cb), gtk_text);
-	gtk_widget_add_controller(gtk_text, GTK_EVENT_CONTROLLER(click));
+	g_signal_connect(click, "pressed", G_CALLBACK(click_pressed_cb), edit);
+	g_signal_connect(click, "released", G_CALLBACK(click_released_cb), edit);
+	gtk_widget_add_controller(edit, GTK_EVENT_CONTROLLER(click));
 	wrapper_widget_register_invalidation_listener(WRAPPER_WIDGET(wrapper));
-	return _INTPTR(gtk_text);
+	return _INTPTR(edit);
+}
+
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setMultiline(JNIEnv *env, jobject this, jlong widget_ptr, jboolean multiline)
+{
+	atl_edit_set_multiline(ATL_EDIT(_PTR(widget_ptr)), multiline);
 }
 
 JNIEXPORT jstring JNICALL Java_android_widget_EditText_native_1getText(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
-	const char *text = gtk_entry_buffer_get_text(gtk_text_get_buffer(gtk_text));
-	return _JSTRING(text);
-}
-
-/* Like on AOSP, the EditText keeps its TextWatchers and its OnEditorActionListener; the GtkText only
- * knows the EditText, through the weak reference of its WrapperWidget. A global reference from the
- * widget to a listener would keep the listener's view tree alive for good: the widget is released
- * only when the EditText is finalized, which that reference prevents. */
-static jobject get_edit_text(JNIEnv *env, GtkWidget *gtk_text)
-{
-	return (*env)->NewLocalRef(env, WRAPPER_WIDGET(gtk_widget_get_parent(gtk_text))->jobj);
-}
-
-static void changed_cb(GtkEditable *self, gpointer user_data)
-{
-	JNIEnv *env = get_jni_env();
-	jobject this = get_edit_text(env, GTK_WIDGET(self));
-	if (!this)
-		return;
-	J__EditText__sendTextChanged(env, this, _JSTRING(gtk_editable_get_text(self)));
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionDescribe(env);
-		(*env)->ExceptionClear(env);
-	}
-	(*env)->DeleteLocalRef(env, this);
-}
-
-static void selection_changed_cb(GObject *self, GParamSpec *pspec, gpointer user_data)
-{
-	JNIEnv *env = get_jni_env();
-	jobject this = get_edit_text(env, GTK_WIDGET(self));
-	if (!this)
-		return;
-	J__EditText__sendSelectionChanged(env, this);
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionDescribe(env);
-		(*env)->ExceptionClear(env);
-	}
-	(*env)->DeleteLocalRef(env, this);
+	char *text = atl_edit_get_text(ATL_EDIT(_PTR(widget_ptr)));
+	jstring text_jstr = _JSTRING(text);
+	g_free(text);
+	return text_jstr;
 }
 
 /* the selection as {start, end} in characters (not UTF-16 units); both are the cursor if nothing is selected */
 JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getSelectionBounds(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	GtkEditable *editable = GTK_EDITABLE(_PTR(widget_ptr));
 	int start, end;
-	if (!gtk_editable_get_selection_bounds(editable, &start, &end))
-		start = end = gtk_editable_get_position(editable);
+	atl_edit_get_selection(ATL_EDIT(_PTR(widget_ptr)), &start, &end);
 	jint bounds[2] = {start, end};
 	jintArray result = (*env)->NewIntArray(env, 2);
 	(*env)->SetIntArrayRegion(env, result, 0, 2, bounds);
@@ -130,155 +178,99 @@ JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getSelectionBou
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSelectionBounds(JNIEnv *env, jobject this, jlong widget_ptr, jint start, jint end)
 {
-	GtkEditable *editable = GTK_EDITABLE(_PTR(widget_ptr));
-	struct focus_click *click = focus_click_of(editable);
-	if (click && click->active) {
+	AtlEdit *edit = ATL_EDIT(_PTR(widget_ptr));
+	struct focus_click *click = focus_click_of(edit);
+	if (click->active) {
 		click->start = start;
 		click->end = end;
 	}
-	if (start == end)
-		gtk_editable_set_position(editable, start);
-	else
-		gtk_editable_select_region(editable, start, end);
-}
-
-JNIEXPORT void JNICALL Java_android_widget_EditText_native_1addTextChangedListener(JNIEnv *env, jobject this, jlong widget_ptr, jobject listener)
-{
-	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
-	if (!g_signal_handler_find(gtk_text, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, changed_cb, NULL))
-		g_signal_connect(GTK_EDITABLE(gtk_text), "changed", G_CALLBACK(changed_cb), NULL);
-}
-
-/* InputFilters: the EditText filters what is about to be inserted; if that changes the text, insert
- * the filtered text instead (the pattern from the GtkEditable documentation) */
-static void insert_text_cb(GtkEditable *editable, const char *text, int length, int *position, gpointer user_data)
-{
-	JNIEnv *env = get_jni_env();
-	jobject this = get_edit_text(env, GTK_WIDGET(editable));
-	if (!this)
-		return;
-	char *source = length < 0 ? g_strdup(text) : g_strndup(text, length);
-	jstring source_jstr = _JSTRING(source);
-	g_free(source);
-	jstring filtered = J__EditText__filterInsertion(env, this, source_jstr, *position);
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionDescribe(env);
-		(*env)->ExceptionClear(env);
-	}
-	if (filtered) {
-		const char *str = (*env)->GetStringUTFChars(env, filtered, NULL);
-		g_signal_handlers_block_by_func(editable, insert_text_cb, user_data);
-		gtk_editable_insert_text(editable, str, -1, position);
-		g_signal_handlers_unblock_by_func(editable, insert_text_cb, user_data);
-		g_signal_stop_emission_by_name(editable, "insert-text");
-		(*env)->ReleaseStringUTFChars(env, filtered, str);
-		(*env)->DeleteLocalRef(env, filtered);
-	}
-	(*env)->DeleteLocalRef(env, source_jstr);
-	(*env)->DeleteLocalRef(env, this);
+	atl_edit_select(edit, start, end);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setFiltered(JNIEnv *env, jobject this, jlong widget_ptr, jboolean filtered)
 {
-	GtkEditable *editable = GTK_EDITABLE(_PTR(widget_ptr));
-	gboolean connected = g_signal_handler_find(editable, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, insert_text_cb, NULL);
-	if (filtered && !connected)
-		g_signal_connect(editable, "insert-text", G_CALLBACK(insert_text_cb), NULL);
-	else if (!filtered && connected)
-		g_signal_handlers_disconnect_by_func(editable, insert_text_cb, NULL);
+	atl_edit_set_filtered(ATL_EDIT(_PTR(widget_ptr)), filtered);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setEditable(JNIEnv *env, jobject this, jlong widget_ptr, jboolean editable)
 {
-	gtk_editable_set_editable(GTK_EDITABLE(_PTR(widget_ptr)), editable);
-}
-
-/* GtkText takes Enter as its activate signal (unless the input method took it). On AOSP a hardware Enter goes down
- * and up through View.dispatchKeyEvent() of the focused EditText: the OnKeyListener, then TextView.onKeyDown() and
- * onKeyUp(), which run the editor action (EditText.sendEnterKey()) */
-static void on_activate(GtkText *gtk_text, gpointer user_data)
-{
-	JNIEnv *env = get_jni_env();
-	jobject this = get_edit_text(env, GTK_WIDGET(gtk_text));
-	if (!this)
-		return;
-	GdkDevice *keyboard = gdk_seat_get_keyboard(gdk_display_get_default_seat(gtk_widget_get_display(GTK_WIDGET(gtk_text))));
-	/* the release of Enter still comes to a wrapper's key controller: it has been sent already */
-	atl_enter_was_sent();
-	J__EditText__sendEnterKey(env, this, keyboard ? atl_android_meta_state(gdk_device_get_modifier_state(keyboard)) : 0);
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionDescribe(env);
-		(*env)->ExceptionClear(env);
-	}
-	(*env)->DeleteLocalRef(env, this);
+	atl_edit_set_editable(ATL_EDIT(_PTR(widget_ptr)), editable);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setPassword(JNIEnv *env, jobject this, jlong widget_ptr, jboolean password)
 {
-	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
-	gtk_text_set_visibility(gtk_text, !password);
-	gtk_text_set_input_purpose(gtk_text, password ? GTK_INPUT_PURPOSE_PASSWORD : GTK_INPUT_PURPOSE_FREE_FORM);
+	atl_edit_set_password(ATL_EDIT(_PTR(widget_ptr)), password);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setText(JNIEnv *env, jobject this, jlong widget_ptr, jstring text_jstr)
 {
-	const char *gtk_text = (*env)->GetStringUTFChars(env, text_jstr, NULL);
-	jsize length = (*env)->GetStringUTFLength(env, text_jstr);
-	gtk_entry_buffer_set_text(gtk_text_get_buffer(GTK_TEXT(_PTR(widget_ptr))), gtk_text, length);
-	(*env)->ReleaseStringUTFChars(env, text_jstr, gtk_text);
+	const char *text = (*env)->GetStringUTFChars(env, text_jstr, NULL);
+	atl_edit_set_text(ATL_EDIT(_PTR(widget_ptr)), text);
+	(*env)->ReleaseStringUTFChars(env, text_jstr, text);
 }
 
 /* replace the characters [start, end) by text as an edit of the user would, the cursor after it */
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1replaceText(JNIEnv *env, jobject this, jlong widget_ptr, jint start, jint end, jstring text_jstr)
 {
-	GtkEditable *editable = GTK_EDITABLE(_PTR(widget_ptr));
 	const char *text = (*env)->GetStringUTFChars(env, text_jstr, NULL);
-	int position = start;
-	gtk_editable_delete_text(editable, start, end);
-	gtk_editable_insert_text(editable, text, -1, &position);
-	gtk_editable_set_position(editable, position);
+	atl_edit_replace_text(ATL_EDIT(_PTR(widget_ptr)), start, end, text);
 	(*env)->ReleaseStringUTFChars(env, text_jstr, text);
 }
 
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setHint(JNIEnv *env, jobject this, jlong widget_ptr, jstring text_jstr)
 {
 	const char *text = (*env)->GetStringUTFChars(env, text_jstr, NULL);
-	gtk_text_set_placeholder_text(GTK_TEXT(_PTR(widget_ptr)), text);
+	atl_edit_set_hint(ATL_EDIT(_PTR(widget_ptr)), text);
 	(*env)->ReleaseStringUTFChars(env, text_jstr, text);
 }
 
 JNIEXPORT jstring JNICALL Java_android_widget_EditText_native_1getHint(JNIEnv *env, jobject this, jlong widget_ptr)
 {
-	GtkText *gtk_text = GTK_TEXT(_PTR(widget_ptr));
-	const char *text = gtk_text_get_placeholder_text(gtk_text);
+	const char *text = atl_edit_get_hint(ATL_EDIT(_PTR(widget_ptr)));
 	return _JSTRING(text);
 }
 
-/* like TextView, the size goes into the text's Pango attributes */
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setTextSize(JNIEnv *env, jobject this, jlong widget_ptr, jfloat size)
 {
-	GtkText *text = GTK_TEXT(_PTR(widget_ptr));
-	PangoAttrList *old_attrs = gtk_text_get_attributes(text);
-	PangoAttrList *attrs = old_attrs ? pango_attr_list_copy(old_attrs) : pango_attr_list_new();
-
-	pango_attr_list_change(attrs, pango_attr_size_new_absolute(size * PANGO_SCALE));
-	gtk_text_set_attributes(text, attrs);
-	pango_attr_list_unref(attrs);
+	atl_edit_set_text_size(ATL_EDIT(_PTR(widget_ptr)), size);
 }
 
-/* the placeholder is an internal label of the GtkText, which neither a style provider nor the
- * attributes of the entry reach, so the hint color and the text's attributes go to the label */
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setHintColor(JNIEnv *env, jobject this, jlong widget_ptr, jint color)
 {
-	for (GtkWidget *child = gtk_widget_get_first_child(GTK_WIDGET(_PTR(widget_ptr))); child; child = gtk_widget_get_next_sibling(child)) {
-		if (!GTK_IS_LABEL(child))
-			continue;
-		/* the text's attributes (its size) and the hint color */
-		PangoAttrList *text_attrs = gtk_text_get_attributes(GTK_TEXT(_PTR(widget_ptr)));
-		PangoAttrList *attrs = text_attrs ? pango_attr_list_copy(text_attrs) : pango_attr_list_new();
-		pango_attr_list_change(attrs, pango_attr_foreground_new(((color >> 16) & 0xff) * 257, ((color >> 8) & 0xff) * 257, (color & 0xff) * 257));
-		pango_attr_list_change(attrs, pango_attr_foreground_alpha_new(MAX(1, ((color >> 24) & 0xff) * 257)));
-		gtk_label_set_attributes(GTK_LABEL(child), attrs);
-		pango_attr_list_unref(attrs);
-	}
+	atl_edit_set_hint_color(ATL_EDIT(_PTR(widget_ptr)), color);
+}
+
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setEditAlignment(JNIEnv *env, jobject this, jlong widget_ptr, jfloat xalign, jfloat yalign)
+{
+	atl_edit_set_alignment(ATL_EDIT(_PTR(widget_ptr)), xalign, yalign);
+}
+
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setLineLimits(JNIEnv *env, jobject this, jlong widget_ptr, jint min_lines, jint max_lines)
+{
+	atl_edit_set_lines(ATL_EDIT(_PTR(widget_ptr)), min_lines, max_lines);
+}
+
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getContentHeight(JNIEnv *env, jobject this, jlong widget_ptr, jint width)
+{
+	return atl_edit_get_content_height(ATL_EDIT(_PTR(widget_ptr)), width);
+}
+
+/* the cursor's {left, top, right, bottom} in the text's area, or null */
+JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getCursor(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	graphene_rect_t rect;
+	if (!atl_edit_get_cursor(ATL_EDIT(_PTR(widget_ptr)), &rect))
+		return NULL;
+	jint bounds[4] = {rect.origin.x, rect.origin.y, rect.origin.x + rect.size.width, rect.origin.y + rect.size.height};
+	jintArray result = (*env)->NewIntArray(env, 4);
+	(*env)->SetIntArrayRegion(env, result, 0, 4, bounds);
+	return result;
+}
+
+/* the character spans as {style, start, end, value} each (enum atl_edit_style), in characters */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSpans(JNIEnv *env, jobject this, jlong widget_ptr, jintArray spans_jarr)
+{
+	jint *spans = (*env)->GetIntArrayElements(env, spans_jarr, NULL);
+	atl_edit_set_spans(ATL_EDIT(_PTR(widget_ptr)), (const struct atl_edit_span *)spans, (*env)->GetArrayLength(env, spans_jarr) / 4);
+	(*env)->ReleaseIntArrayElements(env, spans_jarr, spans, JNI_ABORT);
 }

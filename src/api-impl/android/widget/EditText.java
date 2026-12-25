@@ -4,17 +4,34 @@ import android.atl.InputTrace;
 import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.InputFilter;
+import android.text.Layout;
 import android.text.NoCopySpan;
 import android.text.Selection;
+import android.text.SpanWatcher;
+import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.SpannedString;
+import android.text.StaticLayout;
 import android.text.TextWatcher;
 import android.text.method.PasswordTransformationMethod;
 import android.text.method.TransformationMethod;
+import android.text.style.AbsoluteSizeSpan;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.CharacterStyle;
+import android.text.style.ClickableSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StrikethroughSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TextAppearanceSpan;
+import android.text.style.TypefaceSpan;
+import android.text.style.UnderlineSpan;
 import android.util.AttributeSet;
 import android.os.SystemClock;
 import android.view.InputDevice;
@@ -47,10 +64,201 @@ public class EditText extends TextView {
 	@Override
 	protected native long native_constructor(Context context, AttributeSet attrs);
 	protected native String native_getText(long widget);
-	protected native void native_addTextChangedListener(long widget, TextWatcher watcher);
 	protected native void native_setText(long widget, String text);
 	protected native void native_setHint(long widget, CharSequence s);
 	protected native CharSequence native_getHint(long widget); // gtk_entry_set_placeholder_text
+
+	/* ---- several lines: a GtkText has one line only, a GtkTextView shows the text of an EditText that is not single
+	 * line (AtlEdit has both) ---- */
+
+	private boolean mMultiline; // no initializer, TextView's constructor sets it
+
+	@Override
+	void onSingleLineChanged() {
+		updateMultiline();
+	}
+
+	private void updateMultiline() {
+		boolean multiline = !isSingleLine() && !(getTransformationMethod() instanceof PasswordTransformationMethod);
+		if (mMultiline == multiline)
+			return;
+		mMultiline = multiline;
+		gtk(() -> {
+			native_setMultiline(widget, multiline);
+			nativeSetOnLongClickListener(widget); // the other widget has its own gestures
+		});
+		showSpans();
+		requestLayout();
+	}
+	private native void native_setMultiline(long widget, boolean multiline);
+
+	@Override
+	void applyNativeAlignment(float xalign, float yalign) {
+		gtk(() -> native_setEditAlignment(widget, xalign, yalign));
+	}
+	private native void native_setEditAlignment(long widget, float xalign, float yalign);
+
+	/* the height of the text when it was measured, and whether it decides the height of the view */
+	private int mContentHeight;
+	private boolean mWrapsContent;
+
+	@Override
+	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		if (mMultiline) {
+			int minLines = getMinLines(), maxLines = getMaxLines();
+			gtk(() -> native_setLineLimits(widget, minLines, maxLines == Integer.MAX_VALUE ? -1 : maxLines));
+			mWrapsContent |= MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY;
+		}
+		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+		if (mMultiline && mWrapsContent && gtkReady())
+			mContentHeight = native_getContentHeight(widget, getMeasuredWidth() - getPaddingLeft() - getPaddingRight());
+	}
+	private native void native_setLineLimits(long widget, int minLines, int maxLines);
+	private native int native_getContentHeight(long widget, int width);
+
+	/* AOSP TextView.checkForRelayout(): the view grows and shrinks with its lines */
+	private void checkContentSize() {
+		if (!mMultiline || isLayoutRequested())
+			return;
+		android.view.ViewGroup.LayoutParams params = getLayoutParams();
+		if (params != null && params.width == android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+		    || mWrapsContent && native_getContentHeight(widget, getWidth() - getPaddingLeft() - getPaddingRight()) != mContentHeight)
+			requestLayout();
+	}
+
+	/* AOSP TextView.bringPointIntoView(): the views around it scroll to the cursor (the GtkTextView scrolls itself) */
+	private Runnable mShowCursor;
+
+	private void showCursor() {
+		if (!mMultiline || !isFocused())
+			return;
+		if (mShowCursor == null) {
+			mShowCursor = () -> {
+				int[] cursor = isFocused() ? native_getCursor(widget) : null;
+				if (cursor != null) {
+					Rect rect = new Rect(cursor[0], cursor[1], cursor[2], cursor[3]);
+					rect.offset(getPaddingLeft(), getPaddingTop());
+					requestRectangleOnScreen(rect, false, RECTANGLE_ON_SCREEN_REQUEST_SOURCE_TEXT_CURSOR);
+				}
+			};
+		}
+		removeCallbacks(mShowCursor);
+		postDelayed(mShowCursor, 30); // after the layout that a new line needs
+	}
+	private native int[] native_getCursor(long widget);
+
+	/* the lines of the text as the app sees them (an editor's line numbers); the GtkTextView breaks them itself */
+	private Layout mLayout;
+	private String mLayoutText;
+
+	@Override
+	public Layout getLayout() {
+		if (!mMultiline)
+			return super.getLayout();
+		int width = Math.max(0, getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight());
+		Editable text = getText();
+		String string = text.toString();
+		if (mLayout == null || mLayout.getWidth() != width || !string.equals(mLayoutText)) {
+			mLayout = StaticLayout.Builder.obtain(text, 0, text.length(), getPaint(), width).setIncludePad(false).build();
+			mLayoutText = string;
+		}
+		return mLayout;
+	}
+
+	@Override
+	public int getLineCount() {
+		return mMultiline ? getLayout().getLineCount() : super.getLineCount();
+	}
+
+	/* ---- the character spans of the text (syntax colours, bold ...) as the GtkTextView shows them ---- */
+
+	private static final int STYLE_FOREGROUND = 0, STYLE_BACKGROUND = 1, STYLE_WEIGHT = 2, STYLE_ITALIC = 3,
+	                         STYLE_UNDERLINE = 4, STYLE_STRIKETHROUGH = 5, STYLE_SCALE = 6, STYLE_MONOSPACE = 7;
+
+	private Runnable mShowSpans;
+	private boolean mHasSpans;
+
+	/* many spans change at once: they are shown together */
+	private void showSpans() {
+		if (!mMultiline)
+			return;
+		if (mShowSpans == null)
+			mShowSpans = this::setNativeSpans;
+		removeCallbacks(mShowSpans);
+		post(mShowSpans);
+	}
+
+	private void setNativeSpans() {
+		if (!mMultiline || !gtkReady())
+			return;
+		Editable text = getText();
+		CharacterStyle[] spans = text.getSpans(0, text.length(), CharacterStyle.class);
+		if (spans.length == 0 && !mHasSpans)
+			return;
+		mHasSpans = spans.length > 0;
+		/* Android counts UTF-16 units, GTK characters */
+		int[] characters = new int[text.length() + 1];
+		for (int i = 0; i < text.length(); i++)
+			characters[i + 1] = characters[i] + (Character.isLowSurrogate(text.charAt(i)) && i > 0 && Character.isHighSurrogate(text.charAt(i - 1)) ? 0 : 1);
+		SpanList list = new SpanList();
+		for (CharacterStyle span : spans) {
+			int start = characters[text.getSpanStart(span)], end = characters[text.getSpanEnd(span)];
+			if (start >= end)
+				continue;
+			if (span instanceof ForegroundColorSpan) {
+				list.add(STYLE_FOREGROUND, start, end, ((ForegroundColorSpan)span).getForegroundColor());
+			} else if (span instanceof BackgroundColorSpan) {
+				list.add(STYLE_BACKGROUND, start, end, ((BackgroundColorSpan)span).getBackgroundColor());
+			} else if (span instanceof ClickableSpan) {
+				list.add(STYLE_FOREGROUND, start, end, getLinkTextColors().getDefaultColor());
+				list.add(STYLE_UNDERLINE, start, end, 0);
+			} else if (span instanceof StyleSpan) {
+				list.addStyle(start, end, ((StyleSpan)span).getStyle());
+			} else if (span instanceof UnderlineSpan) {
+				list.add(STYLE_UNDERLINE, start, end, 0);
+			} else if (span instanceof StrikethroughSpan) {
+				list.add(STYLE_STRIKETHROUGH, start, end, 0);
+			} else if (span instanceof RelativeSizeSpan) {
+				list.add(STYLE_SCALE, start, end, Math.round(((RelativeSizeSpan)span).getSizeChange() * 1000));
+			} else if (span instanceof AbsoluteSizeSpan && getTextSize() > 0) {
+				AbsoluteSizeSpan size = (AbsoluteSizeSpan)span;
+				float px = size.getDip() ? size.getSize() * getResources().getDisplayMetrics().density : size.getSize();
+				list.add(STYLE_SCALE, start, end, Math.round(px * 1000 / getTextSize()));
+			} else if (span instanceof TextAppearanceSpan) {
+				TextAppearanceSpan appearance = (TextAppearanceSpan)span;
+				if (appearance.getTextColor() != null)
+					list.add(STYLE_FOREGROUND, start, end, appearance.getTextColor().getDefaultColor());
+				if (appearance.getTextSize() > 0 && getTextSize() > 0)
+					list.add(STYLE_SCALE, start, end, Math.round(appearance.getTextSize() * 1000 / getTextSize()));
+				list.addStyle(start, end, appearance.getTextStyle());
+			} else if (span instanceof TypefaceSpan && "monospace".equals(((TypefaceSpan)span).getFamily())) {
+				list.add(STYLE_MONOSPACE, start, end, 0);
+			}
+		}
+		native_setSpans(widget, java.util.Arrays.copyOf(list.values, list.length));
+	}
+	private native void native_setSpans(long widget, int[] spans);
+
+	private static class SpanList {
+		int[] values = new int[64];
+		int length;
+
+		void add(int style, int start, int end, int value) {
+			if (length + 4 > values.length)
+				values = java.util.Arrays.copyOf(values, values.length * 2);
+			values[length++] = style;
+			values[length++] = start;
+			values[length++] = end;
+			values[length++] = value;
+		}
+
+		void addStyle(int start, int end, int typefaceStyle) {
+			if ((typefaceStyle & Typeface.BOLD) != 0)
+				add(STYLE_WEIGHT, start, end, 700);
+			if ((typefaceStyle & Typeface.ITALIC) != 0)
+				add(STYLE_ITALIC, start, end, 0);
+		}
+	}
 
 	/* whether the GtkText gets the touches of the current gesture; if a view that lets them through lies over it, it
 	 * does not (see Button.onTouchEvent()): then View.onTouchEvent() focuses and clicks */
@@ -94,7 +302,7 @@ public class EditText extends TextView {
 
 	/* AOSP TextView.ChangeWatcher: what the app changes in the text it got from getText() is shown. React Native sets
 	 * the text of its inputs so */
-	private class ChangeWatcher implements TextWatcher, NoCopySpan {
+	private class ChangeWatcher implements TextWatcher, SpanWatcher, NoCopySpan {
 		private int start, before, count;
 
 		@Override
@@ -117,6 +325,22 @@ public class EditText extends TextView {
 			setNativeText(text);
 			if (text.equals(native_getText(widget)))
 				setSelection(selectionStart, selectionEnd);
+		}
+
+		@Override
+		public void onSpanAdded(Spannable text, Object what, int start, int end) {
+			if (text == mEditable && what instanceof CharacterStyle)
+				showSpans();
+		}
+
+		@Override
+		public void onSpanRemoved(Spannable text, Object what, int start, int end) {
+			onSpanAdded(text, what, start, end);
+		}
+
+		@Override
+		public void onSpanChanged(Spannable text, Object what, int ostart, int oend, int nstart, int nend) {
+			onSpanAdded(text, what, nstart, nend);
 		}
 
 		private int moved(int offset, int length) {
@@ -170,6 +394,8 @@ public class EditText extends TextView {
 			setNativeText(gtkText);
 			programmatic_text = false;
 		});
+		if (mEditable.nextSpanTransition(-1, mEditable.length() + 1, CharacterStyle.class) <= mEditable.length() || mHasSpans)
+			showSpans();
 	}
 
 	/* the typed change into the Editable: only the changed part is replaced, so spans elsewhere stay */
@@ -260,7 +486,6 @@ public class EditText extends TextView {
 		if (listeners == null)
 			listeners = new ArrayList<TextWatcher>();
 		listeners.add(watcher);
-		gtk(() -> native_addTextChangedListener(widget, watcher));
 	}
 
 	/* the text is being set by the app, not typed (InputTrace) */
@@ -292,6 +517,10 @@ public class EditText extends TextView {
 			mSelectionChangePending = false;
 			onSelectionChanged(getSelectionStart(), getSelectionEnd());
 		}
+		checkContentSize();
+		showCursor();
+		if (mHasSpans)
+			showSpans();
 		/* AOSP Editor.sendOnTextChanged(): a change of the text ends the text action mode */
 		if (mParagraphSelection != null)
 			mParagraphSelection.onTextChanged();
@@ -353,8 +582,7 @@ public class EditText extends TextView {
 	}
 
 	/* AOSP TextView.onKeyDown() -> doKeyDown() for Enter: the editor action listener may take it; a single line
-	 * editor does not take it as text. Otherwise AOSP's key listener types a new line, which the single line of the
-	 * GtkText cannot show: Enter is taken all the same. */
+	 * editor does not take it as text. Otherwise AOSP's key listener types a new line. */
 	@Override
 	public boolean onKeyDown(int keyCode, KeyEvent event) {
 		if (!isEnter(keyCode) || !isEnabled())
@@ -369,6 +597,10 @@ public class EditText extends TextView {
 					return super.onKeyDown(keyCode, event);
 				return true;
 			}
+		}
+		if (mMultiline && !event.isCtrlPressed() && !event.isAltPressed() && !event.isMetaPressed()) {
+			int start = getSelectionStart(), end = getSelectionEnd();
+			replaceText_internal(Math.min(start, end), Math.max(start, end), "\n");
 		}
 		return true;
 	}
@@ -403,6 +635,7 @@ public class EditText extends TextView {
 	@Override
 	void setTransformationMethodInternal(TransformationMethod method) {
 		super.setTransformationMethodInternal(method);
+		updateMultiline();
 		gtk(() -> native_setPassword(widget, method instanceof PasswordTransformationMethod));
 	}
 	private native void native_setPassword(long widget, boolean password);
@@ -519,6 +752,7 @@ public class EditText extends TextView {
 			return;
 		}
 		onSelectionChanged(getSelectionStart(), getSelectionEnd());
+		showCursor();
 		if (mParagraphSelection != null)
 			mParagraphSelection.onEditTextSelectionChanged();
 	}
