@@ -42,6 +42,31 @@ public class Allocation extends BaseObj {
 		return mType;
 	}
 
+	public Element getElement() {
+		return mType.getElement();
+	}
+
+	public int getBytesSize() {
+		return mData.length;
+	}
+
+	public void copyFromUnchecked(byte[] d) {
+		copyFrom(d);
+	}
+
+	/* the data is in one place only */
+	public void syncAll(int srcLocation) {
+		checkValid();
+	}
+
+	public static Allocation createSized(RenderScript rs, Element e, int count) {
+		return createSized(rs, e, count, USAGE_SCRIPT);
+	}
+
+	public static Allocation createSized(RenderScript rs, Element e, int count, int usage) {
+		return createTyped(rs, new Type.Builder(rs, e).setX(count).create(), usage);
+	}
+
 	public static Allocation createTyped(RenderScript rs, Type type, int usage) {
 		if (type.getElement() == null) {
 			throw new RSInvalidStateException("Bad Type");

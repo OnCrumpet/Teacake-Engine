@@ -4,7 +4,10 @@ package android.net.wifi.rtt;
 public class WifiRttManager {
     public android.os.Bundle getRttCharacteristics() { return null; }
     public boolean isAvailable() { return false; }
-    public void startRanging(android.net.wifi.rtt.RangingRequest arg0, java.util.concurrent.Executor arg1, android.net.wifi.rtt.RangingResultCallback arg2) {  }
+    public void startRanging(android.net.wifi.rtt.RangingRequest arg0, java.util.concurrent.Executor arg1, android.net.wifi.rtt.RangingResultCallback arg2) {
+        /* AOSP's answer when ranging is not available */
+        arg1.execute(() -> arg2.onRangingFailure(RangingResultCallback.STATUS_CODE_FAIL_RTT_NOT_AVAILABLE));
+    }
     public static final String ACTION_WIFI_RTT_STATE_CHANGED = "android.net.wifi.rtt.action.WIFI_RTT_STATE_CHANGED";
     public static final String CHARACTERISTICS_KEY_BOOLEAN_LCI = "key_lci";
     public static final String CHARACTERISTICS_KEY_BOOLEAN_LCR = "key_lcr";

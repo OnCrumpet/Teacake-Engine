@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2018 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/WifiAwareNetworkInfo.java */
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.NetworkCapabilities;
@@ -40,9 +55,31 @@ public final class WifiAwareNetworkInfo implements TransportInfo, Parcelable {
     private final int mTransportProtocol;
     private final List<WifiAwareChannelInfo> mChannelInfos;
 
-    
-    
-    
+    /** @hide */
+    public WifiAwareNetworkInfo() {
+        mIpv6Addr = null;
+        mPort = 0; // a value of 0 is considered invalid
+        mTransportProtocol = -1;  // a value of -1 is considered invalid
+        mChannelInfos = Collections.emptyList();
+    }
+
+    /** @hide */
+    public WifiAwareNetworkInfo(Inet6Address ipv6Addr) {
+        mIpv6Addr = ipv6Addr;
+        mPort = 0; // a value of 0 is considered invalid
+        mTransportProtocol = -1;  // a value of -1 is considered invalid
+        mChannelInfos = Collections.emptyList();
+    }
+
+    /** @hide */
+    public WifiAwareNetworkInfo(Inet6Address ipv6Addr, int port, int transportProtocol,
+            List<WifiAwareChannelInfo> channelInfos) {
+        mIpv6Addr = ipv6Addr;
+        mPort = port;
+        mTransportProtocol = transportProtocol;
+        mChannelInfos = channelInfos;
+    }
+
     private WifiAwareNetworkInfo(@Nullable WifiAwareNetworkInfo source) {
         mIpv6Addr = source != null ? source.mIpv6Addr : null;
         mPort = source != null ? source.mPort : 0;
@@ -150,6 +187,7 @@ public final class WifiAwareNetworkInfo implements TransportInfo, Parcelable {
                 }
             };
 
+
     // object methods
 
     @Override
@@ -161,5 +199,26 @@ public final class WifiAwareNetworkInfo implements TransportInfo, Parcelable {
                 .toString();
     }
 
-    
+    /** @hide */
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+
+        if (!(obj instanceof WifiAwareNetworkInfo)) {
+            return false;
+        }
+
+        WifiAwareNetworkInfo lhs = (WifiAwareNetworkInfo) obj;
+        return Objects.equals(mIpv6Addr, lhs.mIpv6Addr) && mPort == lhs.mPort
+                && mTransportProtocol == lhs.mTransportProtocol
+                && mChannelInfos.equals(lhs.mChannelInfos);
     }
+
+    /** @hide */
+    @Override
+    public int hashCode() {
+        return Objects.hash(mIpv6Addr, mPort, mTransportProtocol, mChannelInfos);
+    }
+}

@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2017 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.rtt;
 
-/* AOSP android/net/wifi/rtt/RangingRequest.java */
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -45,13 +60,7 @@ public final class RangingRequest implements Parcelable {
     private static final String TAG = "RangingRequest";
     private static final int MAX_PEERS = 10;
     private static final int DEFAULT_RTT_BURST_SIZE = 8;
-    /**
-     * Minimum RTT burst size that can be used to determine a average range. For IEEE 802.11mc the
-     * minimum burst size is 2 and for IEEE 802.11az NTB measurement the minimum burst size is 1.
-     * See {@link Builder#setRttBurstSize(int)} for more details on the usage of burst size for
-     * IEEE 802.11mc and IEEE 802.11az NTB measurement.
-     */
-    private static final int MIN_RTT_BURST_SIZE = 1;
+    private static final int MIN_RTT_BURST_SIZE = 2;
     private static final int MAX_RTT_BURST_SIZE = 31;
 
     /**
@@ -83,7 +92,12 @@ public final class RangingRequest implements Parcelable {
      */
     public static final int SECURITY_MODE_SECURE_AUTH = 2;
 
-    
+    /** @hide */
+    @IntDef(prefix = {"SECURITY_MODE_"}, value = {SECURITY_MODE_OPEN, SECURITY_MODE_OPPORTUNISTIC,
+            SECURITY_MODE_SECURE_AUTH})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface SecurityMode {}
+
     /**
      * Returns the maximum number of peers to range which can be specified in a single {@code
      * RangingRequest}. The limit applies no matter how the peers are added to the request, e.g.
@@ -123,16 +137,41 @@ public final class RangingRequest implements Parcelable {
         return MAX_RTT_BURST_SIZE;
     }
 
-    
-    
-    
+    /** @hide */
+    public final List<ResponderConfig> mRttPeers;
+
+    /** @hide */
+    public final int mRttBurstSize;
+
+    /** @hide */
+    public final int mSecurityMode;
+
     /**
      * List of {@link OuiKeyedData} providing vendor-specific configuration data.
      */
     private @NonNull List<OuiKeyedData> mVendorData;
 
-    
-    
+    /** @hide */
+    private RangingRequest(List<ResponderConfig> rttPeers, int rttBurstSize,
+            @SecurityMode int securityMode, @NonNull List<OuiKeyedData> vendorData) {
+        mRttPeers = rttPeers;
+        mRttBurstSize = rttBurstSize;
+        mSecurityMode = securityMode;
+        mVendorData = new ArrayList<>(vendorData);
+    }
+
+    /**
+     * Returns the list of RTT capable responding peers.
+     *
+     * @return the list of RTT capable responding peers in a common system representation
+     *
+     * @hide
+     */
+    @NonNull
+    public List<ResponderConfig> getRttResponders() {
+        return mRttPeers;
+    }
+
     /**
      * Returns the RTT burst size used to determine the average range.
      *
@@ -147,11 +186,25 @@ public final class RangingRequest implements Parcelable {
      *
      * @return security mode for the ranging request
      */
-    public int getSecurityMode() {
+    public @SecurityMode int getSecurityMode() {
         return mSecurityMode;
     }
 
-    
+    /**
+     * Return the vendor-provided configuration data, if it exists. See also {@link
+     * Builder#setVendorData(List)}
+     *
+     * @return Vendor configuration data, or empty list if it does not exist.
+     * @hide
+     */
+    @NonNull
+    public List<OuiKeyedData> getVendorData() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mVendorData;
+    }
+
     @Override
     public int describeContents() {
         return 0;
@@ -173,13 +226,43 @@ public final class RangingRequest implements Parcelable {
 
         @Override
         public RangingRequest createFromParcel(Parcel in) {
-            return new RangingRequest(in.readArrayList(null), in.readInt(), in.readInt(),
+            return new RangingRequest(in.readArrayList(ResponderConfig.class.getClassLoader(), ResponderConfig.class), in.readInt(), in.readInt(),
                 ParcelUtil.readOuiKeyedDataList(in));
         }
     };
 
-    
-    
+    /** @hide */
+    @Override
+    public String toString() {
+        StringJoiner sj = new StringJoiner(", ", "RangingRequest: mRttPeers=[", "]");
+        for (ResponderConfig rc : mRttPeers) {
+            sj.add(rc.toString());
+        }
+        sj.add("mRttBurstSize=" + mRttBurstSize);
+        sj.add("mSecurityMode=" + mSecurityMode);
+        sj.add("mVendorData=" + mVendorData);
+        return sj.toString();
+    }
+
+    /** @hide */
+    public void enforceValidity(boolean awareSupported) {
+        if (mRttPeers.size() > MAX_PEERS) {
+            throw new IllegalArgumentException(
+                    "Ranging to too many peers requested. Use getMaxPeers() API to get limit.");
+        }
+        for (ResponderConfig peer: mRttPeers) {
+            if (!peer.isValid(awareSupported)) {
+                throw new IllegalArgumentException("Invalid Responder specification");
+            }
+        }
+        if (mRttBurstSize < getMinRttBurstSize() || mRttBurstSize > getMaxRttBurstSize()) {
+            throw new IllegalArgumentException("RTT burst size is out of range");
+        }
+        if (mVendorData == null) {
+            throw new IllegalArgumentException("Vendor data must be non-null");
+        }
+    }
+
     /**
      * Builder class used to construct {@link RangingRequest} objects.
      */
@@ -187,7 +270,7 @@ public final class RangingRequest implements Parcelable {
         private List<ResponderConfig> mRttPeers = new ArrayList<>();
         private int mRttBurstSize = DEFAULT_RTT_BURST_SIZE;
         private @NonNull List<OuiKeyedData> mVendorData = Collections.emptyList();
-        private int mSecurityMode = SECURITY_MODE_OPPORTUNISTIC;
+        private @SecurityMode int mSecurityMode = SECURITY_MODE_OPPORTUNISTIC;
 
         /**
          * Set the RTT Burst size for the ranging request.
@@ -466,7 +549,26 @@ public final class RangingRequest implements Parcelable {
             return addResponder(ResponderConfig.fromWifiAwarePeerHandleWithDefaults(peerHandle));
         }
 
-        
+        /**
+         * Set additional vendor-provided configuration data.
+         *
+         * @param vendorData List of {@link OuiKeyedData} containing the vendor-provided
+         *     configuration data. Note that multiple elements with the same OUI are allowed.
+         * @return Builder for chaining.
+         * @hide
+         */
+        @NonNull
+        public Builder setVendorData(@NonNull List<OuiKeyedData> vendorData) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            if (vendorData == null) {
+                throw new IllegalArgumentException("setVendorData received a null value");
+            }
+            mVendorData = vendorData;
+            return this;
+        }
+
         /**
          * Sets the overall security mode for ranging, determining if secure ranging is attempted
          * with each responder and if fallback to unauthenticated secure ranging is permitted. The
@@ -479,10 +581,11 @@ public final class RangingRequest implements Parcelable {
          * @return The builder, to facilitate chaining {@code builder.setXXX(..).setXXX(..)}.
          */
         @NonNull
-        public Builder setSecurityMode(int securityMode) {
+        public Builder setSecurityMode(@SecurityMode int securityMode) {
             mSecurityMode = securityMode;
             return this;
         }
+
 
         /**
          * Filter the peer list for the security modes SECURITY_MODE_SECURE_AUTH and
@@ -513,6 +616,7 @@ public final class RangingRequest implements Parcelable {
                 }
             }
         }
+
 
         /**
          * Build {@link RangingRequest} given the current configurations made on the

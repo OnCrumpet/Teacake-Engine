@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 
 public class MediaMetadataRetriever implements AutoCloseable {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 
 	/* the data source for frame extraction: a path, or a region of a file descriptor */
 	private String path;

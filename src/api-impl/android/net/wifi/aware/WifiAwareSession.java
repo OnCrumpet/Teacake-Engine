@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2016 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/WifiAwareSession.java */
 
 import android.annotation.CallbackExecutor;
 import android.annotation.IntRange;
@@ -13,7 +28,6 @@ import android.os.Looper;
 import android.util.CloseGuard;
 import android.util.Log;
 
-import com.android.internal.annotations.VisibleForTesting;
 
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
@@ -36,7 +50,18 @@ public class WifiAwareSession implements AutoCloseable {
     private boolean mTerminated = true;
     private final CloseGuard mCloseGuard = new CloseGuard();
 
-    
+    /** @hide */
+    public WifiAwareSession(WifiAwareManager manager, Binder binder, int clientId) {
+        if (VDBG) Log.v(TAG, "New session created: manager=" + manager + ", clientId=" + clientId);
+
+        mMgr = new WeakReference<>(manager);
+        mBinder = binder;
+        mClientId = clientId;
+        mTerminated = false;
+
+        mCloseGuard.open("close");
+    }
+
     /**
      * Destroy the Wi-Fi Aware service session and, if no other applications are attached to Aware,
      * also disable Aware. This method destroys all outstanding operations - i.e. all publish and
@@ -61,8 +86,35 @@ public class WifiAwareSession implements AutoCloseable {
         Reference.reachabilityFence(this);
     }
 
-    
-    
+    /** @hide */
+    @Override
+    protected void finalize() throws Throwable {
+        try {
+            if (mCloseGuard != null) {
+                mCloseGuard.warnIfOpen();
+            }
+
+            if (!mTerminated) {
+                close();
+            }
+        } finally {
+            super.finalize();
+        }
+    }
+
+    /**
+     * Access the client ID of the Aware session.
+     *
+     * Note: internal visibility for testing.
+     *
+     * @return The internal client ID.
+     *
+     * @hide
+     */
+    public int getClientId() {
+        return mClientId;
+    }
+
     /**
      * Issue a request to the Aware service to create a new Aware publish discovery session, using
      * the specified {@code publishConfig} configuration. The results of the publish operation
@@ -173,8 +225,49 @@ public class WifiAwareSession implements AutoCloseable {
                 subscribeConfig, callback);
     }
 
-    
-    
+    /**
+     * Set the master preference of the current Aware session. Device will use the highest master
+     * preference among all the active sessions on the device. The permitted range is 0 (the
+     * default) to 255 with 1 and 255 excluded (reserved).
+     *
+     * @param masterPreference The requested master preference
+     * @hide
+     */
+    public void setMasterPreference(@IntRange(from = 0, to = 254) int masterPreference) {
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            Log.e(TAG, "publish: called post GC on WifiAwareManager");
+            return;
+        }
+        if (mTerminated) {
+            Log.e(TAG, "publish: called after termination");
+            return;
+        }
+        mgr.setMasterPreference(mClientId, mBinder, masterPreference);
+    }
+
+    /**
+     * Get the master preference of the current Aware session. Which configured by
+     * {@link #setMasterPreference(int)}.
+     *
+     * @param executor The executor on which callback will be invoked.
+     * @param resultsCallback An asynchronous callback that will return boolean
+     * @hide
+     */
+    public void getMasterPreference(@NonNull @CallbackExecutor Executor executor,
+            @NonNull Consumer<Integer> resultsCallback) {
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            Log.e(TAG, "publish: called post GC on WifiAwareManager");
+            return;
+        }
+        if (mTerminated) {
+            Log.e(TAG, "publish: called after termination");
+            return;
+        }
+        mgr.getMasterPreference(mClientId, mBinder, executor, resultsCallback);
+    }
+
     /**
      * Create a {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} for
      * an unencrypted WiFi Aware connection (link) to the specified peer. The
@@ -274,4 +367,57 @@ public class WifiAwareSession implements AutoCloseable {
         return mgr.createNetworkSpecifier(mClientId, role, peer, null, passphrase);
     }
 
+    /**
+     * Create a {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} for
+     * an encrypted WiFi Aware connection (link) to the specified peer. The
+     * {@link android.net.NetworkRequest.Builder#addTransportType(int)} should be set to
+     * {@link android.net.NetworkCapabilities#TRANSPORT_WIFI_AWARE}.
+     * <p>
+     *     This API is targeted for applications which can obtain the peer MAC address using OOB
+     *     (out-of-band) discovery. Aware discovery does not provide the MAC address of the peer -
+     *     when using Aware discovery use the alternative network specifier method -
+     *     {@link android.net.wifi.aware.WifiAwareNetworkSpecifier.Builder}.
+     *
+     * @deprecated Please use in-band data-path setup, refer to
+     * {@link WifiAwareNetworkSpecifier.Builder},
+     * {@link #publish(PublishConfig, DiscoverySessionCallback, Handler)} and
+     * {@link #subscribe(SubscribeConfig, DiscoverySessionCallback, Handler)}
+     *
+     * @param role  The role of this device:
+     *              {@link WifiAwareManager#WIFI_AWARE_DATA_PATH_ROLE_INITIATOR} or
+     *              {@link WifiAwareManager#WIFI_AWARE_DATA_PATH_ROLE_RESPONDER}
+     * @param peer  The MAC address of the peer's Aware discovery interface. On a RESPONDER this
+     *              value is used to gate the acceptance of a connection request from only that
+     *              peer.
+     * @param pmk A PMK (pairwise master key, see IEEE 802.11i) specifying the key to use for
+     *            encrypting the data-path. Use the
+     *            {@link #createNetworkSpecifierPassphrase(int, byte[], String)} to specify a
+     *            Passphrase or {@link #createNetworkSpecifierOpen(int, byte[])} to specify an
+     *            open (unencrypted) link.
+     *
+     * @return A {@link NetworkSpecifier} to be used to construct
+     * {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} to pass to
+     * {@link android.net.ConnectivityManager#requestNetwork(android.net.NetworkRequest,
+     * android.net.ConnectivityManager.NetworkCallback)}
+     * [or other varieties of that API].
+     *
+     * @hide
+     */
+    @Deprecated
+    public NetworkSpecifier createNetworkSpecifierPmk(
+            int role, @NonNull byte[] peer, @NonNull byte[] pmk) {
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            Log.e(TAG, "createNetworkSpecifierPmk: called post GC on WifiAwareManager");
+            return null;
+        }
+        if (mTerminated) {
+            Log.e(TAG, "createNetworkSpecifierPmk: called after termination");
+            return null;
+        }
+        if (!WifiAwareUtils.validatePmk(pmk)) {
+            throw new IllegalArgumentException("PMK must 32 bytes");
+        }
+        return mgr.createNetworkSpecifier(mClientId, role, peer, pmk, null);
     }
+}

@@ -39,6 +39,10 @@ import java.util.TreeSet;
  * and orientation) and asks the portal when the app needs the camera itself, i.e. its characteristics (the stream
  * configurations come only through the portal's PipeWire remote) or a connection (openCamera(), Camera.open()). */
 public final class ExternalCameraDevice {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 	/* ExternalCameraUtils.cpp kDefaultCameraIdOffset, kDefaultJpegBufSize, kDefaultOrientation */
 	private static final int CAMERA_ID_OFFSET = 100;
 	private static final int MAX_JPEG_BUF_SIZE = 5 << 20;

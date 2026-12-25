@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2017 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.rtt;
 
-/* AOSP android/net/wifi/rtt/ResponderConfig.java */
 import static android.net.wifi.ScanResult.InformationElement.EID_EXTENSION_PRESENT;
 import static android.net.wifi.ScanResult.InformationElement.EID_EXT_EHT_CAPABILITIES;
 import static android.net.wifi.ScanResult.InformationElement.EID_EXT_HE_CAPABILITIES;
@@ -13,7 +28,6 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.net.MacAddress;
 import android.net.wifi.ScanResult;
-import android.net.wifi.WifiAnnotations;
 import android.net.wifi.aware.PeerHandle;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -35,7 +49,12 @@ public final class ResponderConfig implements Parcelable {
     private static final String TAG = "ResponderConfig";
     private static final int AWARE_BAND_2_DISCOVERY_CHANNEL = 2437;
 
-    
+    /** @hide */
+    @IntDef({RESPONDER_AP, RESPONDER_STA, RESPONDER_P2P_GO, RESPONDER_P2P_CLIENT, RESPONDER_AWARE})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface ResponderType {
+    }
+
     /**
      * Responder is an access point(AP).
      */
@@ -47,44 +66,332 @@ public final class ResponderConfig implements Parcelable {
      */
     public static final int RESPONDER_STA = 1;
 
-    
-    
-    
-    
+    /**
+     * Responder is a Wi-Fi Direct Group Owner (GO).
+     * @hide
+     */
+    public static final int RESPONDER_P2P_GO = 2;
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    /**
+     * Responder is a Wi-Fi Direct Group Client.
+     * @hide
+     */
+    public static final int RESPONDER_P2P_CLIENT = 3;
+
+    /**
+     * Responder is a Wi-Fi Aware device.
+     * @hide
+     */
+    public static final int RESPONDER_AWARE = 4;
+
+    /** @hide */
+    @IntDef({
+            CHANNEL_WIDTH_20MHZ, CHANNEL_WIDTH_40MHZ, CHANNEL_WIDTH_80MHZ, CHANNEL_WIDTH_160MHZ,
+            CHANNEL_WIDTH_80MHZ_PLUS_MHZ, CHANNEL_WIDTH_320MHZ})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface ChannelWidth {
+    }
+
+
+    /**
+     * Channel bandwidth is 20 MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_20MHZ = 0;
+
+    /**
+     * Channel bandwidth is 40 MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_40MHZ = 1;
+
+    /**
+     * Channel bandwidth is 80 MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_80MHZ = 2;
+
+    /**
+     * Channel bandwidth is 160 MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_160MHZ = 3;
+
+    /**
+     * Channel bandwidth is 160 MHZ, but 80MHZ + 80MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_80MHZ_PLUS_MHZ = 4;
+
+    /**
+     * Channel bandwidth is 320 MHZ
+     * @hide
+     */
+    public static final int CHANNEL_WIDTH_320MHZ = 5;
+
+    /** @hide */
+    @IntDef({PREAMBLE_LEGACY, PREAMBLE_HT, PREAMBLE_VHT, PREAMBLE_HE, PREAMBLE_EHT})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PreambleType {
+    }
+
+    /**
+     * Preamble type: Legacy.
+     * @hide
+     */
+    public static final int PREAMBLE_LEGACY = 0;
+
+    /**
+     * Preamble type: HT.
+     * @hide
+     */
+    public static final int PREAMBLE_HT = 1;
+
+    /**
+     * Preamble type: VHT.
+     * @hide
+     */
+    public static final int PREAMBLE_VHT = 2;
+
+    /**
+     * Preamble type: HE.
+     * @hide
+     */
+    public static final int PREAMBLE_HE = 3;
+
+    /**
+     * Preamble type: EHT.
+     * @hide
+     */
+    public static final int PREAMBLE_EHT = 4;
+
     private static final long DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS = 250000;
     private static final long DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS = 15000000;
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    /**
+     * The MAC address of the Responder. Will be null if a Wi-Fi Aware peer identifier (the
+     * peerHandle field) ise used to identify the Responder.
+     * @hide
+     */
+    @Nullable public final MacAddress macAddress;
+
+    /**
+     * The peer identifier of a Wi-Fi Aware Responder. Will be null if a MAC Address (the macAddress
+     * field) is used to identify the Responder.
+     * @hide
+     */
+    @Nullable public final PeerHandle peerHandle;
+
+    /**
+     * The device type of the Responder.
+     * @hide
+     */
+    public final int responderType;
+
+    /**
+     * Indicates whether the Responder device supports IEEE 802.11mc.
+     * @hide
+     */
+    public final boolean supports80211mc;
+
+    /**
+     * Indicates whether the Responder device supports IEEE 802.11az non-trigger based ranging.
+     * @hide
+     */
+    public final boolean supports80211azNtb;
+
+    /**
+     * Responder channel bandwidth, specified using {@link ChannelWidth}.
+     * @hide
+     */
+    public final int channelWidth;
+
+    /**
+     * The primary 20 MHz frequency (in MHz) of the channel of the Responder.
+     * @hide
+     */
+    public final int frequency;
+
+    /**
+     * Not used if the {@link #channelWidth} is 20 MHz. If the Responder uses 40, 80, 160 or
+     * 320 MHz, this is the center frequency (in MHz), if the Responder uses 80 + 80 MHz,
+     * this is the center frequency of the first segment (in MHz).
+     * @hide
+     */
+    public final int centerFreq0;
+
+    /**
+     * Only used if the {@link #channelWidth} is 80 + 80 MHz. If the Responder uses 80 + 80 MHz,
+     * this is the center frequency of the second segment (in MHz).
+     * @hide
+     */
+    public final int centerFreq1;
+
+    /**
+     * The preamble used by the Responder, specified using {@link PreambleType}.
+     * @hide
+     */
+    public final int preamble;
+
     private long mNtbMinMeasurementTime = DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS;
     private long mNtbMaxMeasurementTime = DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS;
     private final SecureRangingConfig mSecureRangingConfig;
 
-    
-    
-    
-    
+    /**
+     * Constructs Responder configuration from the builder
+     * @param builder See {@link Builder}
+     * @hide
+     */
+    public ResponderConfig(Builder builder) {
+        if (builder.mMacAddress == null && builder.mPeerHandle == null) {
+            throw new IllegalArgumentException(
+                    "Invalid ResponderConfig - must specify a MAC address or Peer handle");
+        }
+        this.macAddress = builder.mMacAddress;
+        this.peerHandle = builder.mPeerHandle;
+        this.responderType = builder.mResponderType;
+        this.supports80211mc = builder.mSupports80211Mc;
+        this.supports80211azNtb = builder.mSupports80211azNtb;
+        this.channelWidth = builder.mChannelWidth;
+        this.frequency = builder.mFrequency;
+        this.centerFreq0 = builder.mCenterFreq0;
+        this.centerFreq1 = builder.mCenterFreq1;
+        this.preamble = builder.mPreamble;
+        this.mNtbMinMeasurementTime = builder.mNtbMinMeasurementTime;
+        this.mNtbMaxMeasurementTime = builder.mNtbMaxMeasurementTime;
+        this.mSecureRangingConfig = builder.mSecureRangingConfig;
+    }
+
+    /**
+     * Constructs Responder configuration, using a MAC address to identify the Responder.
+     *
+     * @param macAddress      The MAC address of the Responder.
+     * @param responderType   The type of the responder device, specified using
+     *                        {@link ResponderType}.
+     *                        For an access point (AP) use {@code RESPONDER_AP}.
+     * @param supports80211mc Indicates whether the responder supports IEEE 802.11mc.
+     * @param channelWidth    Responder channel bandwidth, specified using {@link ChannelWidth}.
+     * @param frequency       The primary 20 MHz frequency (in MHz) of the channel of the Responder.
+     * @param centerFreq0     Not used if the {@code channelWidth} is 20 MHz. If the Responder uses
+     *                        40, 80, 160 or 320 MHz, this is the center frequency (in MHz), if the
+     *                        Responder uses 80 + 80 MHz, this is the center frequency of the first
+     *                        segment (in MHz).
+     * @param centerFreq1     Only used if the {@code channelWidth} is 80 + 80 MHz. If the
+     *                        Responder
+     *                        uses 80 + 80 MHz, this is the center frequency of the second segment
+     *                        (in
+     *                        MHz).
+     * @param preamble        The preamble used by the Responder, specified using
+     *                        {@link PreambleType}.
+     * @hide
+     */
+    public ResponderConfig(@NonNull MacAddress macAddress, @ResponderType int responderType,
+            boolean supports80211mc, int channelWidth, int frequency, int centerFreq0,
+            int centerFreq1, @PreambleType int preamble) {
+        if (macAddress == null) {
+            throw new IllegalArgumentException(
+                    "Invalid ResponderConfig - must specify a MAC address");
+        }
+        this.macAddress = macAddress;
+        this.peerHandle = null;
+        this.responderType = responderType;
+        this.supports80211mc = supports80211mc;
+        this.channelWidth = channelWidth;
+        this.frequency = frequency;
+        this.centerFreq0 = centerFreq0;
+        this.centerFreq1 = centerFreq1;
+        this.preamble = preamble;
+        this.supports80211azNtb = false;
+        this.mNtbMinMeasurementTime = DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mNtbMaxMeasurementTime = DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mSecureRangingConfig = null;
+    }
+
+    /**
+     * Constructs Responder configuration, using a Wi-Fi Aware PeerHandle to identify the Responder.
+     *
+     * @param peerHandle      The Wi-Fi Aware peer identifier of the Responder.
+     * @param responderType   The type of the responder device, specified using
+     *                        {@link ResponderType}.
+     * @param supports80211mc Indicates whether the responder supports IEEE 802.11mc.
+     * @param channelWidth    Responder channel bandwidth, specified using {@link ChannelWidth}.
+     * @param frequency       The primary 20 MHz frequency (in MHz) of the channel of the Responder.
+     * @param centerFreq0     Not used if the {@code channelWidth} is 20 MHz. If the Responder uses
+     *                        40, 80, 160, or 320 MHz, this is the center frequency (in MHz), if the
+     *                        Responder uses 80 + 80 MHz, this is the center frequency of the first
+     *                        segment (in MHz).
+     * @param centerFreq1     Only used if the {@code channelWidth} is 80 + 80 MHz. If the
+     *                        Responder
+     *                        uses 80 + 80 MHz, this is the center frequency of the second segment
+     *                        (in
+     *                        MHz).
+     * @param preamble        The preamble used by the Responder, specified using
+     *                        {@link PreambleType}.
+     * @hide
+     */
+    public ResponderConfig(@NonNull PeerHandle peerHandle, @ResponderType int responderType,
+            boolean supports80211mc, int channelWidth, int frequency, int centerFreq0,
+            int centerFreq1, @PreambleType int preamble) {
+        this.macAddress = null;
+        this.peerHandle = peerHandle;
+        this.responderType = responderType;
+        this.supports80211mc = supports80211mc;
+        this.channelWidth = channelWidth;
+        this.frequency = frequency;
+        this.centerFreq0 = centerFreq0;
+        this.centerFreq1 = centerFreq1;
+        this.preamble = preamble;
+        this.supports80211azNtb = false;
+        this.mNtbMinMeasurementTime = DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mNtbMaxMeasurementTime = DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mSecureRangingConfig = null;
+    }
+
+    /**
+     * Constructs Responder configuration. This is a constructor which specifies both
+     * a MAC address and a Wi-Fi PeerHandle to identify the Responder. For an RTT RangingRequest
+     * the Wi-Fi Aware peer identifier can be constructed using an Identifier set to zero.
+     *
+     * @param macAddress      The MAC address of the Responder.
+     * @param peerHandle      The Wi-Fi Aware peer identifier of the Responder.
+     * @param responderType   The type of the responder device, specified using
+     *                        {@link ResponderType}.
+     * @param supports80211mc Indicates whether the responder supports IEEE 802.11mc.
+     * @param channelWidth    Responder channel bandwidth, specified using {@link ChannelWidth}.
+     * @param frequency       The primary 20 MHz frequency (in MHz) of the channel of the Responder.
+     * @param centerFreq0     Not used if the {@code channelWidth} is 20 MHz. If the Responder uses
+     *                        40, 80, 160 or 320 MHz, this is the center frequency (in MHz), if the
+     *                        Responder uses 80 + 80 MHz, this is the center frequency of the first
+     *                        segment (in MHz).
+     * @param centerFreq1     Only used if the {@code channelWidth} is 80 + 80 MHz. If the
+     *                        Responder
+     *                        uses 80 + 80 MHz, this is the center frequency of the second segment
+     *                        (in
+     *                        MHz).
+     * @param preamble        The preamble used by the Responder, specified using
+     *                        {@link PreambleType}.
+     *
+     * @hide
+     */
+    public ResponderConfig(@NonNull MacAddress macAddress, @NonNull PeerHandle peerHandle,
+            @ResponderType int responderType, boolean supports80211mc,
+            int channelWidth, int frequency, int centerFreq0, int centerFreq1,
+            @PreambleType int preamble) {
+        this.macAddress = macAddress;
+        this.peerHandle = peerHandle;
+        this.responderType = responderType;
+        this.supports80211mc = supports80211mc;
+        this.channelWidth = channelWidth;
+        this.frequency = frequency;
+        this.centerFreq0 = centerFreq0;
+        this.centerFreq1 = centerFreq1;
+        this.preamble = preamble;
+        this.supports80211azNtb = false;
+        this.mNtbMinMeasurementTime = DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mNtbMaxMeasurementTime = DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS;
+        this.mSecureRangingConfig = null;
+    }
+
     /**
      * Creates a Responder configuration from a {@link ScanResult} corresponding to an Access
      * Point (AP), which can be obtained from {@link android.net.wifi.WifiManager#getScanResults()}.
@@ -125,11 +432,7 @@ public final class ResponderConfig implements Parcelable {
 
             if (ehtCapabilitiesPresent && isHeOrEhtAllowed) {
                 preamble = ScanResult.PREAMBLE_EHT;
-            } else if (supports80211azNtbRanging || (heCapabilitiesPresent && isHeOrEhtAllowed)) {
-                // In IEEE 802.11az, ranging uses the HE preamble. An AP advertising 11az support
-                // must therefore implement HE preamble handling for ranging, even if it is not
-                // advertising HE capabilities for normal network association. Also EHT support
-                // implies HE support.
+            } else if (heCapabilitiesPresent && isHeOrEhtAllowed) {
                 preamble = ScanResult.PREAMBLE_HE;
             } else if (vhtCapabilitiesPresent) {
                 preamble = ScanResult.PREAMBLE_VHT;
@@ -188,9 +491,45 @@ public final class ResponderConfig implements Parcelable {
                 .build();
     }
 
-    
-    
-    private static boolean isResponderTypeSupported(int responderType) {
+    /**
+     * Creates a Responder configuration from a MAC address corresponding to a Wi-Fi Aware
+     * Responder. The Responder parameters are set to defaults.
+     * @hide
+     */
+    @NonNull
+    public static ResponderConfig fromWifiAwarePeerMacAddressWithDefaults(
+            @NonNull MacAddress macAddress) {
+        /* Note: the parameters are those of the Aware discovery channel (channel 6). A Responder
+         * is expected to be brought up and available to negotiate a maximum accuracy channel
+         * (i.e. Band 5 @ 80MHz). A Responder is brought up on the peer by starting an Aware
+         * Unsolicited Publisher with Ranging enabled.
+         */
+        return new ResponderConfig.Builder()
+                .setMacAddress(macAddress)
+                .setResponderType(RESPONDER_AWARE)
+                .build();
+    }
+
+    /**
+     * Creates a Responder configuration from a {@link PeerHandle} corresponding to a Wi-Fi Aware
+     * Responder. The Responder parameters are set to defaults.
+     * @hide
+     */
+    @NonNull
+    public static ResponderConfig fromWifiAwarePeerHandleWithDefaults(
+            @NonNull PeerHandle peerHandle) {
+        /* Note: the parameters are those of the Aware discovery channel (channel 6). A Responder
+         * is expected to be brought up and available to negotiate a maximum accuracy channel
+         * (i.e. Band 5 @ 80MHz). A Responder is brought up on the peer by starting an Aware
+         * Unsolicited Publisher with Ranging enabled.
+         */
+        return new ResponderConfig.Builder()
+                .setPeerHandle(peerHandle)
+                .setResponderType(RESPONDER_AWARE)
+                .build();
+    }
+
+    private static boolean isResponderTypeSupported(@ResponderType int responderType) {
         switch (responderType) {
             case RESPONDER_AP:
             case RESPONDER_STA:
@@ -204,7 +543,24 @@ public final class ResponderConfig implements Parcelable {
         return true;
     }
 
-    
+    /**
+     * Check whether the Responder configuration is valid.
+     *
+     * @return true if valid, false otherwise.
+     *
+     * @hide
+     */
+    public boolean isValid(boolean awareSupported) {
+        if (!isResponderTypeSupported(responderType)) return false;
+        if (macAddress == null && peerHandle == null || macAddress != null && peerHandle != null) {
+            return false;
+        }
+        if (!awareSupported && responderType == RESPONDER_AWARE) {
+            return false;
+        }
+        return true;
+    }
+
     /**
      * @return the MAC address of the responder
      */
@@ -214,22 +570,9 @@ public final class ResponderConfig implements Parcelable {
     }
 
     /**
-     * Returns the Wi-Fi Aware peer identifier of the responder.
-     * <p>
-     * This value is non-null if the responder is a Wi-Fi Aware peer and was configured
-     * using a {@link PeerHandle} (via {@link ResponderConfig.Builder#setPeerHandle(PeerHandle)}).
-     * The {@link PeerHandle} is an opaque identifier for a specific Aware peer discovered
-     * during Wi-Fi Aware operations, such as service discovery.
-     * <p>
-     * If the responder is not an Aware peer, or if it was configured using its
-     * MAC address (via {@link ResponderConfig.Builder#setMacAddress(MacAddress)}),
-     * this method will return {@code null}.
-     * <p>
-     * Only one of {@link #getPeerHandle()} or {@link #getMacAddress()} will return a
-     * non-null value for a valid {@link ResponderConfig}.
+     * @return the peer handle of the responder
      *
-     * @return The {@link PeerHandle} of the Wi-Fi Aware responder, or {@code null}
-     *         if the responder is not an Aware peer or is identified by its MAC address.
+     * @hide
      */
     @Nullable
     public PeerHandle getPeerHandle() {
@@ -259,7 +602,7 @@ public final class ResponderConfig implements Parcelable {
      *
      * @return the bandwidth repsentation of the Wi-Fi channel
      */
-    public @WifiAnnotations.ChannelWidth int getChannelWidth() {
+    public int getChannelWidth() {
         return translateFromLocalToScanResultChannelWidth(channelWidth);
     }
 
@@ -299,7 +642,7 @@ public final class ResponderConfig implements Parcelable {
      *
      * @return the preamble used for this channel
      */
-    public @WifiAnnotations.PreambleType int getPreamble() {
+    public int getPreamble() {
         return translateFromLocalToScanResultPreamble(preamble);
     }
 
@@ -308,14 +651,44 @@ public final class ResponderConfig implements Parcelable {
      * @see Builder#setResponderType(int)
      * @return The type of this responder
      */
-    public int getResponderType() {
+    public @ResponderType int getResponderType() {
         return responderType;
     }
 
-    
-    
-    
-    
+    /**
+     * Gets the minimum time between IEEE 802.11az non-trigger based ranging measurements in
+     * microseconds for the responder.
+     *
+     * @hide
+     */
+    public long getNtbMinTimeBetweenMeasurementsMicros() {
+        return mNtbMinMeasurementTime;
+    }
+
+    /**
+     * Gets the maximum time between IEEE 802.11az non-trigger based ranging measurements in
+     * microseconds for the responder.
+     *
+     * @hide
+     */
+    public long getNtbMaxTimeBetweenMeasurementsMicros() {
+        return mNtbMaxMeasurementTime;
+    }
+
+    /**
+     * @hide
+     */
+    public void setNtbMinTimeBetweenMeasurementsMicros(long ntbMinMeasurementTime) {
+        this.mNtbMinMeasurementTime = ntbMinMeasurementTime;
+    }
+
+    /**
+     * @hide
+     */
+    public void setNtbMaxTimeBetweenMeasurementsMicros(long ntbMaxMeasurementTime) {
+        this.mNtbMaxMeasurementTime = ntbMaxMeasurementTime;
+    }
+
     /**
      * Get secure ranging configuration.
      * @return Secure ranging configuration. Returns null for non-secure ranging configuration.
@@ -330,96 +703,42 @@ public final class ResponderConfig implements Parcelable {
     public static final class Builder {
         private MacAddress mMacAddress;
         private PeerHandle mPeerHandle;
-        private int mResponderType = RESPONDER_AP;
+        private @ResponderType int mResponderType = RESPONDER_AP;
         private boolean mSupports80211Mc = true;
         private boolean mSupports80211azNtb = false;
         private int mChannelWidth = CHANNEL_WIDTH_20MHZ;
         private int mFrequency = 0;
         private int mCenterFreq0 = 0;
         private int mCenterFreq1 = 0;
-        private int mPreamble = PREAMBLE_LEGACY;
+        private @PreambleType int mPreamble = PREAMBLE_LEGACY;
         private long mNtbMinMeasurementTime = DEFAULT_NTB_MIN_TIME_BETWEEN_MEASUREMENTS_MICROS;
         private long mNtbMaxMeasurementTime = DEFAULT_NTB_MAX_TIME_BETWEEN_MEASUREMENTS_MICROS;
         private SecureRangingConfig mSecureRangingConfig = null;
 
-        /**
-         * Default constructor for the Builder.
-         */
-        public Builder() {
-        }
-
-        /**
-         * Creates a new Builder instance, initializing it with the values from an
-         * existing {@link ResponderConfig} object. This allows for easy modification
-         * of an existing configuration.
-         *
-         * @param config The ResponderConfig instance to copy values from.
-         */
-        public Builder(@NonNull ResponderConfig config) {
-            Objects.requireNonNull(config);
-            this.mMacAddress = config.macAddress;
-            this.mPeerHandle = config.peerHandle;
-            this.mResponderType = config.responderType;
-            this.mSupports80211Mc = config.supports80211mc;
-            this.mSupports80211azNtb = config.supports80211azNtb;
-            this.mChannelWidth = config.channelWidth;
-            this.mFrequency = config.frequency;
-            this.mCenterFreq0 = config.centerFreq0;
-            this.mCenterFreq1 = config.centerFreq1;
-            this.mPreamble = config.preamble;
-            this.mNtbMinMeasurementTime = config.mNtbMinMeasurementTime;
-            this.mNtbMaxMeasurementTime = config.mNtbMaxMeasurementTime;
-            this.mSecureRangingConfig = config.mSecureRangingConfig;
-        }
 
         /**
          * Sets the Responder MAC Address.
-         * <p>
-         * A responder must be identified by <em>either</em> a {@link MacAddress}
-         * <em>or</em> a {@link PeerHandle} (for Aware peers, set via
-         * {@link #setPeerHandle(PeerHandle)}), but not both.
-         * <p>
-         * Note: This method sets the MAC address. If a {@link PeerHandle} was previously
-         * set using {@link #setPeerHandle(PeerHandle)}, both identifiers might be temporarily
-         * present within the builder. The final validation ensuring that only one of
-         * these identifiers is exclusively set occurs during the {@link #build()} operation.
-         * If {@link #build()} is called when both a MAC address and a PeerHandle are configured
-         * or when neither is set, it will result in an {@link IllegalArgumentException}.
          *
-         * @param macAddress the physical address of the responder
+         * @param macAddress the phyical address of the responder
          * @return the builder to facilitate chaining
          *         {@code builder.setXXX(..).setXXX(..)}.
          */
         @NonNull
-        public Builder setMacAddress(@Nullable MacAddress macAddress) {
+        public Builder setMacAddress(@NonNull MacAddress macAddress) {
             this.mMacAddress = macAddress;
             return this;
         }
 
         /**
-         * Sets the Responder Aware Peer handle.
-         * <p>
-         * Use this method to identify the responder when it is a Wi-Fi Aware peer.
-         * The {@link PeerHandle} is a unique identifier for an Aware peer obtained
-         * through Wi-Fi Aware discovery processes.
-         * <p>
-         * A responder must be identified by <em>either</em> a {@link PeerHandle}
-         * (for Aware peers) <em>or</em> a {@link MacAddress} (for non-Aware peers like
-         * Access Points or Wi-Fi Direct devices), but not both.
-         * <p>
-         * Note: This method sets the peer handle. If a MAC address was previously set
-         * using {@link #setMacAddress(MacAddress)}, both identifiers might be temporarily
-         * present within the builder. The final validation ensuring that only one of
-         * these identifiers is exclusively set occurs during the {@link #build()} operation.
-         * If {@link #build()} is called when both a MAC address and a PeerHandle are configured
-         * or when neither is set, it will result in an {@link IllegalArgumentException}.
+         * Sets the Responder Peer handle.
          *
-         * @param peerHandle Peer handle of the responder
+         * @param peerHandle Peer handle of the resposnde
          * @return the builder to facilitate chaining
          *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
          */
         @NonNull
-        public Builder setPeerHandle(@Nullable PeerHandle peerHandle) {
+        public Builder setPeerHandle(@NonNull PeerHandle peerHandle) {
             this.mPeerHandle = peerHandle;
             return this;
         }
@@ -462,7 +781,7 @@ public final class ResponderConfig implements Parcelable {
          *         {@code builder.setXXX(..).setXXX(..)}.
          */
         @NonNull
-        public Builder setChannelWidth(@WifiAnnotations.ChannelWidth int channelWidth) {
+        public Builder setChannelWidth(int channelWidth) {
             this.mChannelWidth = translateFromScanResultToLocalChannelWidth(channelWidth);
             return this;
         }
@@ -529,7 +848,7 @@ public final class ResponderConfig implements Parcelable {
          *         {@code builder.setXXX(..).setXXX(..)}.
          */
         @NonNull
-        public Builder setPreamble(@WifiAnnotations.PreambleType int preamble) {
+        public Builder setPreamble(int preamble) {
             this.mPreamble = translateFromScanResultToLocalPreamble(preamble);
             return this;
         }
@@ -543,7 +862,7 @@ public final class ResponderConfig implements Parcelable {
          * @return the builder to facilitate chaining {@code builder.setXXX(..).setXXX(..)}.
          */
         @NonNull
-        public Builder setResponderType(int responderType) {
+        public Builder setResponderType(@ResponderType int responderType) {
             if (!isResponderTypeSupported(responderType)) {
                 throw new IllegalArgumentException("invalid responder type " + responderType);
             }
@@ -551,8 +870,53 @@ public final class ResponderConfig implements Parcelable {
             return this;
         }
 
-        
-        
+        /**
+         * Sets the minimum time between IEEE 802.11az non-trigger based ranging measurements in
+         * microseconds for the responder.
+         *
+         * Note: This should be a multiple of 100 microseconds as per IEEE 802.11 az standard.
+         *
+         * @param ntbMinMeasurementTime Minimum time between non-trigger based IEEE 802.11az
+         *                              ranging measurements in units of  100 microseconds. Range of
+         *                              values (0, 419430400).
+         * @hide
+         */
+        public Builder setNtbMinTimeBetweenMeasurementsMicros(long ntbMinMeasurementTime) {
+            if (mNtbMinMeasurementTime == 0 || mNtbMinMeasurementTime >= 419430400) {
+                throw new IllegalArgumentException(
+                        "Should be a non-zero number less than 419430400 microseconds");
+            }
+            if (mNtbMinMeasurementTime % 100 != 0) {
+                throw new IllegalArgumentException("Should be a multiple of 100 microseconds");
+            }
+            mNtbMinMeasurementTime = ntbMinMeasurementTime;
+            return  this;
+        }
+
+        /**
+         * Sets the maximum time between IEEE 802.11az non-trigger based ranging measurements in
+         * microseconds for the responder.
+         *
+         * Note: This should be a multiple of 10000 microseconds (10 milliseconds) as per
+         * IEEE 802.11 az standard.
+         *
+         * @param ntbMaxMeasurementTime Maximum time between non-trigger based IEEE 802.11az
+         *                              ranging measurements in units of  10000 microseconds. Range
+         *                              of values (0, 5242880000).
+         * @hide
+         */
+        public Builder setNtbMaxTimeBetweenMeasurementsMicros(long ntbMaxMeasurementTime) {
+            if (mNtbMaxMeasurementTime % 10000 != 0) {
+                throw new IllegalArgumentException("Should be a multiple of 10000 microseconds");
+            }
+            if (mNtbMaxMeasurementTime == 0 || mNtbMaxMeasurementTime >= 5242880000L) {
+                throw new IllegalArgumentException(
+                        "Should be a non-zero number less than 5242880000 microseconds");
+            }
+            mNtbMaxMeasurementTime = ntbMaxMeasurementTime;
+            return  this;
+        }
+
         /**
          * Set secure ranging configuration. See {@link SecureRangingConfig} for more details.
          * <p>
@@ -592,10 +956,6 @@ public final class ResponderConfig implements Parcelable {
                         "Invalid ResponderConfig - must specify a MAC address or peer handle but "
                                 + "not both");
             }
-            if (mSupports80211azNtb && !isHeSupported(mPreamble)) {
-                throw new IllegalArgumentException(
-                        "IEEE 802.11az responder must support HE preamble");
-            }
             // For Aware, use supported default values
             if (mResponderType == RESPONDER_AWARE) {
                 mSupports80211Mc = true;
@@ -607,10 +967,6 @@ public final class ResponderConfig implements Parcelable {
         }
     }
 
-    private static boolean isHeSupported(int preamble) {
-        // EHT support implies HE support.
-        return preamble != PREAMBLE_LEGACY && preamble != PREAMBLE_HT && preamble != PREAMBLE_VHT;
-    }
     @Override
     public int describeContents() {
         return 0;
@@ -739,7 +1095,114 @@ public final class ResponderConfig implements Parcelable {
 
     }
 
-    
-    
-    
+    /**
+     * Translate an SDK channel width encoding to a local channel width encoding
+     *
+     * @param scanResultChannelWidth the {@link ScanResult} defined channel width encoding
+     * @return the translated channel width encoding
+     *
+     * @hide
+     */
+    public static int translateFromScanResultToLocalChannelWidth(
+            int scanResultChannelWidth) {
+        switch (scanResultChannelWidth) {
+            case ScanResult.CHANNEL_WIDTH_20MHZ:
+                return CHANNEL_WIDTH_20MHZ;
+            case ScanResult.CHANNEL_WIDTH_40MHZ:
+                return CHANNEL_WIDTH_40MHZ;
+            case ScanResult.CHANNEL_WIDTH_80MHZ:
+                return CHANNEL_WIDTH_80MHZ;
+            case ScanResult.CHANNEL_WIDTH_160MHZ:
+                return CHANNEL_WIDTH_160MHZ;
+            case ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ:
+                return CHANNEL_WIDTH_80MHZ_PLUS_MHZ;
+            case ScanResult.CHANNEL_WIDTH_320MHZ:
+                return CHANNEL_WIDTH_320MHZ;
+            default:
+                throw new IllegalArgumentException(
+                        "translateFromScanResultChannelWidth: bad " + scanResultChannelWidth);
+        }
     }
+
+    /**
+     * Translate the local channel width encoding to the SDK channel width encoding.
+     *
+     * @param localChannelWidth the locally defined channel width encoding
+     * @return the translated channel width encoding
+     *
+     * @hide
+     */
+    public static int translateFromLocalToScanResultChannelWidth(
+            int localChannelWidth) {
+        switch (localChannelWidth) {
+            case CHANNEL_WIDTH_20MHZ:
+                return ScanResult.CHANNEL_WIDTH_20MHZ;
+            case CHANNEL_WIDTH_40MHZ:
+                return ScanResult.CHANNEL_WIDTH_40MHZ;
+            case CHANNEL_WIDTH_80MHZ:
+                return ScanResult.CHANNEL_WIDTH_80MHZ;
+            case CHANNEL_WIDTH_160MHZ:
+                return ScanResult.CHANNEL_WIDTH_160MHZ;
+            case CHANNEL_WIDTH_80MHZ_PLUS_MHZ:
+                return ScanResult.CHANNEL_WIDTH_80MHZ_PLUS_MHZ;
+            case CHANNEL_WIDTH_320MHZ:
+                return ScanResult.CHANNEL_WIDTH_320MHZ;
+            default:
+                throw new IllegalArgumentException(
+                        "translateFromLocalChannelWidth: bad " + localChannelWidth);
+        }
+    }
+
+    /**
+     * Translate the {@link ScanResult} preamble encoding to the local preamble encoding.
+     *
+     * @param scanResultPreamble the channel width supplied
+     * @return the local encoding of the Preamble
+     *
+     * @hide
+     */
+    public static int translateFromScanResultToLocalPreamble(
+            int scanResultPreamble) {
+        switch (scanResultPreamble) {
+            case ScanResult.PREAMBLE_LEGACY:
+                return PREAMBLE_LEGACY;
+            case ScanResult.PREAMBLE_HT:
+                return PREAMBLE_HT;
+            case ScanResult.PREAMBLE_VHT:
+                return PREAMBLE_VHT;
+            case ScanResult.PREAMBLE_HE:
+                return PREAMBLE_HE;
+            case ScanResult.PREAMBLE_EHT:
+                return PREAMBLE_EHT;
+            default:
+                throw new IllegalArgumentException(
+                        "translateFromScanResultPreamble: bad " + scanResultPreamble);
+        }
+    }
+
+    /**
+     * Translate the local preamble encoding to the {@link ScanResult} preamble encoding.
+     *
+     * @param localPreamble the local preamble encoding
+     * @return the {@link ScanResult} encoding of the Preamble
+     *
+     * @hide
+     */
+    public static int translateFromLocalToScanResultPreamble(@PreambleType int localPreamble) {
+        switch (localPreamble) {
+            case PREAMBLE_LEGACY:
+                return ScanResult.PREAMBLE_LEGACY;
+            case PREAMBLE_HT:
+                return ScanResult.PREAMBLE_HT;
+            case PREAMBLE_VHT:
+                return ScanResult.PREAMBLE_VHT;
+            case PREAMBLE_HE:
+                return ScanResult.PREAMBLE_HE;
+            case PREAMBLE_EHT:
+                return ScanResult.PREAMBLE_EHT;
+            default:
+                throw new IllegalArgumentException(
+                        "translateFromLocalPreamble: bad " + localPreamble);
+        }
+    }
+}

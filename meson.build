@@ -251,7 +251,6 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/audio/android_media_AudioManager.c',
                                                                   	'src/api-impl-jni/audio/android_media_AudioRecord.c',
                                                                   	'src/api-impl-jni/audio/android_media_AudioTrack.c',
-                                                                  	'src/api-impl-jni/audio/android_media_SoundPool.c',
                                                                   	'src/api-impl-jni/audio/audio.c',
                                                                   	'src/api-impl-jni/content/android_atl_ATLMediaContentProvider.c',
                                                                   	'src/api-impl-jni/content/android_content_ClipboardManager.c',
@@ -293,19 +292,8 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/bluetooth/com_android_bluetooth_bluez_BluezBus.c',
                                                                   	'src/api-impl-jni/telephony/com_android_internal_telephony_ModemManagerPhone.c',
                                                                   	'src/api-impl-jni/hardware/android_hardware_HardwareBuffer.c',
-                                                                  	'src/api-impl-jni/hardware/android_hardware_camera2_impl_ExternalCameraDevice.c',
                                                                   	'src/api-impl-jni/media/android_media_ImageReader.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaCodec.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaExtractor.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaRecorder.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaMuxer.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaMetadataRetriever.c',
-                                                                  	'src/api-impl-jni/media/android_media_MediaPlayer.c',
                                                                   	'src/api-impl-jni/media/android_media_session_MediaSession.c',
-                                                                  	'src/api-impl-jni/media/av_input.c',
-                                                                  	'src/api-impl-jni/media/sws_cache.c',
-                                                                  	'src/api-impl-jni/media/video_rotate.c',
-                                                                  	'src/api-impl-jni/media/video_encoder.c',
                                                                   	'src/api-impl-jni/net/android_net_ConnectivityManager.c',
                                                                   	'src/api-impl-jni/os/android_atl_ATLBinderConnection.c',
                                                                   	'src/api-impl-jni/os/android_atl_GVariantBuilderParcel.c',
@@ -341,7 +329,6 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/widgets/WrapperWidget.c',
                                                                   	'src/api-impl-jni/widgets/android_view_SurfaceView.c',
                                                                   	'src/api-impl-jni/widgets/android_view_SurfaceView_remote.c',
-                                                                  	'src/api-impl-jni/widgets/android_webkit_WebView.c',
                                                                   	'src/api-impl-jni/widgets/android_widget_Button.c',
                                                                   	'src/api-impl-jni/widgets/android_widget_CompoundButton.c',
                                                                   	'src/api-impl-jni/widgets/android_widget_DatePicker.c',
@@ -368,8 +355,8 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   dependencies: [
                                                                         extra_deps,
                                                                   	dependency('gtk4', version: '>=4.14'), dependency('gl'), dependency('egl'), dependency('wayland-client'), dependency('jni'),
-                                                                  	dependency('libportal'), dependency('libpipewire-0.3'), dependency('sqlite3'), dependency('libcrypto'), dependency('icu-i18n'), dependency('icu-uc'), dependency('libavcodec', version: '>=59'), dependency('libavfilter'), dependency('libavformat'), dependency('libavutil'), dependency('libdrm'), libva_dep,
-                                                                  	dependency('gudev-1.0'), dependency('libswscale'), dependency('webkitgtk-6.0'), dependency('libsecret-1'), dependency('fontconfig'), dependency('pangoft2'), dependency('libwebp'),
+                                                                  	dependency('libportal'), dependency('libpipewire-0.3'), dependency('sqlite3'), dependency('libcrypto'), dependency('icu-i18n'), dependency('icu-uc'), dependency('libdrm'), libva_dep,
+                                                                  	dependency('gudev-1.0'), dependency('libsecret-1'), dependency('fontconfig'), dependency('pangoft2'), dependency('libwebp'),
                                                                         libart_dep, libc_bio_dep, wayland_protos_dep, upcalls_header
                                                                   ],
                                                                   link_with: [ libandroid_so ],
@@ -378,9 +365,49 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   ],
                                                                   c_args: [
                                                                   	'-D_LARGEFILE64_SOURCE',
-                                                                  	'-DATL_WEBEXT_DIR="' + webext_rel + '"',
                                                                   	'-DATL_DATADIR="' + datadir_rel + '"',
                                                                   ])
+
+# The parts that need WebKit or FFmpeg are libraries of their own, loaded by the static initializers of their Java
+# classes: most apps use neither, and loading and relocating them costs every start time and memory.
+jni_deps = [
+	extra_deps, libart_dep, libc_bio_dep, wayland_protos_dep, upcalls_header,
+	dependency('gtk4'), dependency('gl'), dependency('egl'), dependency('wayland-client'), dependency('jni'), dependency('libdrm'),
+	dependency('gio-unix-2.0'),
+]
+shared_library('atl_webview', 'src/api-impl-jni/widgets/android_webkit_WebView.c',
+               include_directories: shared_includes_dir,
+               dependencies: [ jni_deps, dependency('webkitgtk-6.0') ],
+               link_with: [ libtranslationlayer_so, libandroid_so ],
+               c_args: [ '-D_LARGEFILE64_SOURCE', '-DATL_WEBEXT_DIR="' + webext_rel + '"' ],
+               install: true,
+               install_dir: natives_dir,
+               install_rpath: '$ORIGIN/:' + get_option('prefix') / get_option('libdir') / 'art')
+shared_library('atl_media', [
+               	'src/api-impl-jni/audio/android_media_SoundPool.c',
+               	'src/api-impl-jni/hardware/android_hardware_camera2_impl_ExternalCameraDevice.c',
+               	'src/api-impl-jni/media/android_media_MediaCodec.c',
+               	'src/api-impl-jni/media/android_media_MediaExtractor.c',
+               	'src/api-impl-jni/media/android_media_MediaMetadataRetriever.c',
+               	'src/api-impl-jni/media/android_media_MediaMuxer.c',
+               	'src/api-impl-jni/media/android_media_MediaPlayer.c',
+               	'src/api-impl-jni/media/android_media_MediaRecorder.c',
+               	'src/api-impl-jni/media/av_input.c',
+               	'src/api-impl-jni/media/sws_cache.c',
+               	'src/api-impl-jni/media/video_encoder.c',
+               	'src/api-impl-jni/media/video_rotate.c',
+               ],
+               include_directories: shared_includes_dir,
+               dependencies: [
+               	jni_deps, dependency('libpipewire-0.3'), dependency('libavcodec', version: '>=59'), dependency('libavfilter'),
+               	dependency('libavformat'), dependency('libavutil'), dependency('libswscale'), libva_dep
+               ],
+               link_with: [ libtranslationlayer_so, libandroid_so ],
+               link_args: [ '-lasound' ],
+               c_args: [ '-D_LARGEFILE64_SOURCE' ],
+               install: true,
+               install_dir: natives_dir,
+               install_rpath: '$ORIGIN/:' + get_option('prefix') / get_option('libdir') / 'art')
 
 # the web process extension of WebView (shouldInterceptRequest), loaded by WebKit's web process
 shared_module('atl_webext', 'src/webext/atl_webext.c',

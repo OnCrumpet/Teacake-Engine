@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2018 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.rtt;
 
-/* AOSP android/net/wifi/rtt/ResponderLocation.java */
 import static java.lang.annotation.RetentionPolicy.SOURCE;
 
 import android.annotation.IntDef;
@@ -99,7 +114,16 @@ public final class ResponderLocation implements Parcelable {
     private static final int SUBELEMENT_LCI_DEPENDENT_STA_INDEX = 10;
     private static final int SUBELEMENT_LCI_VERSION_INDEX = 11;
 
-    
+    /**
+     * The Altitude value is interpreted based on the Altitude Type, and the selected mDatum.
+     *
+     * @hide
+     */
+    @Retention(SOURCE)
+    @IntDef({ALTITUDE_UNDEFINED, ALTITUDE_METERS, ALTITUDE_FLOORS})
+    public @interface AltitudeType {
+    }
+
     /**
      * Altitude is not defined for the Responder.
      * The altitude and altitude uncertainty should not be used: see section 2.4 of IETF RFC 6225.
@@ -110,7 +134,16 @@ public final class ResponderLocation implements Parcelable {
     /** Responder Altitude is measured in floors. */
     public static final int ALTITUDE_FLOORS = 2;
 
-    
+    /**
+     * The Datum value determines how coordinates are organized in relation to the real world.
+     *
+     * @hide
+     */
+    @Retention(SOURCE)
+    @IntDef({DATUM_UNDEFINED, DATUM_WGS84, DATUM_NAD83_NAV88, DATUM_NAD83_MLLW})
+    public @interface DatumType {
+    }
+
     /** Datum is not defined. */
     public static final int DATUM_UNDEFINED = 0;
     /** Datum used is WGS84. */
@@ -119,6 +152,7 @@ public final class ResponderLocation implements Parcelable {
     public static final int DATUM_NAD83_NAV88 = 2;
     /** Datum used is NAD83 MLLW. */
     public static final int DATUM_NAD83_MLLW = 3;
+
 
     /** Version of the LCI protocol is 1.0, the only defined protocol at this time. */
     public static final int LCI_VERSION_1 = 1;
@@ -151,7 +185,16 @@ public final class ResponderLocation implements Parcelable {
     private static final int SUBELEMENT_BSSID_LIST_INDEX = 1;
     private static final int BYTES_IN_A_BSSID = 6;
 
-    
+    /**
+     * The Expected-To-Move value determines how mobile we expect the STA to be.
+     *
+     * @hide
+     */
+    @Retention(SOURCE)
+    @IntDef({LOCATION_FIXED, LOCATION_VARIABLE, LOCATION_MOVEMENT_UNKNOWN, LOCATION_RESERVED})
+    public @interface ExpectedToMoveType {
+    }
+
     /** Location of responder is fixed (does not move) */
     public static final int LOCATION_FIXED = 0;
     /** Location of the responder is variable, and may move */
@@ -253,7 +296,48 @@ public final class ResponderLocation implements Parcelable {
     private int mMapImageType;
     private Uri mMapImageUri;
 
-    
+    /**
+     * Constructor
+     *
+     * @param lciBuffer the bytes received in the LCI Measurement Report Information Element
+     * @param lcrBuffer the bytes received in the LCR Measurement Report Information Element
+     *
+     * @hide
+     */
+    public ResponderLocation(byte[] lciBuffer, byte[] lcrBuffer) {
+        boolean isLciIeValid = false;
+        boolean isLcrIeValid = false;
+        setLciSubelementDefaults();
+        setZaxisSubelementDefaults();
+        setUsageSubelementDefaults();
+        setBssidListSubelementDefaults();
+        setCivicLocationSubelementDefaults();
+        setMapImageSubelementDefaults();
+        if (lciBuffer != null && lciBuffer.length > LEAD_LCI_ELEMENT_BYTES.length) {
+            isLciIeValid = parseInformationElementBuffer(
+                MEASUREMENT_TYPE_LCI, lciBuffer, LEAD_LCI_ELEMENT_BYTES);
+        }
+        if (lcrBuffer != null && lcrBuffer.length > LEAD_LCR_ELEMENT_BYTES.length) {
+            isLcrIeValid = parseInformationElementBuffer(
+                MEASUREMENT_TYPE_LCR, lcrBuffer, LEAD_LCR_ELEMENT_BYTES);
+        }
+
+        boolean isLciValid = isLciIeValid && mIsUsageValid
+                && (mIsLciValid || mIsZValid || mIsBssidListValid);
+
+        boolean isLcrValid = isLcrIeValid && mIsUsageValid
+                && (mIsLocationCivicValid || mIsMapImageValid);
+
+        mIsValid = isLciValid || isLcrValid;
+
+        if (!mIsValid) {
+            setLciSubelementDefaults();
+            setZaxisSubelementDefaults();
+            setCivicLocationSubelementDefaults();
+            setMapImageSubelementDefaults();
+        }
+    }
+
     private ResponderLocation(Parcel in) {
         // Object Validation
         mIsValid = in.readByte() != 0;
@@ -290,7 +374,7 @@ public final class ResponderLocation implements Parcelable {
         mUsageExtraInfoOnAssociation = in.readByte() != 0;
 
         // LCI Subelement BSSID List
-        mBssidList = in.readArrayList(MacAddress.class.getClassLoader());
+        mBssidList = in.readArrayList(MacAddress.class.getClassLoader(), MacAddress.class);
 
         // LCR Subelement Location Civic
         mCivicLocationCountryCode = in.readString();
@@ -656,6 +740,7 @@ public final class ResponderLocation implements Parcelable {
         // release of Android after 802.11REVmd is public. Here, we interpret the following
         // params as an explicit list of BSSIDs.
 
+
         int bssidOffset = SUBELEMENT_BSSID_LIST_INDEX;
         for (int i = 0; i < bssidListLength; i++) {
             byte[] bssid = Arrays.copyOfRange(buffer, bssidOffset, bssidOffset + BYTES_IN_A_BSSID);
@@ -850,7 +935,18 @@ public final class ResponderLocation implements Parcelable {
         mBssidList = new ArrayList<>();
     }
 
-    
+    /**
+     * Sets the LCR Civic Location subelement field to the default undefined value.
+     *
+     * @hide
+     */
+    public void setCivicLocationSubelementDefaults() {
+        mIsLocationCivicValid = false;
+        mCivicLocationCountryCode = "";
+        mCivicLocationString = "";
+        mCivicLocation = null;
+    }
+
     /**
      * Sets the LCR Map Image subelement field to the default values when undefined.
      */
@@ -917,7 +1013,17 @@ public final class ResponderLocation implements Parcelable {
                 mCivicLocationString, mCivicLocation, mMapImageType, mMapImageUri);
     }
 
-    
+    /**
+     * @return true if the ResponderLocation object is valid and contains useful information
+     * relevant to the location of the Responder. If this is ever false, this object will not be
+     * available to developers, and have a null value.
+     *
+     * @hide
+     */
+    public boolean isValid() {
+        return mIsValid;
+    }
+
     /**
      * @return true if the LCI subelement (containing Latitude, Longitude and Altitude) is valid.
      *
@@ -994,7 +1100,7 @@ public final class ResponderLocation implements Parcelable {
      * <p>
      * Only valid if {@link #isLciSubelementValid()} returns true, or will throw an exception.
      */
-    
+    @AltitudeType
     public int getAltitudeType() {
         if (!mIsLciValid) {
             throw new IllegalStateException(
@@ -1036,7 +1142,7 @@ public final class ResponderLocation implements Parcelable {
      * <p>
      * Only valid if {@link #isLciSubelementValid()} returns true, or will throw an exception.
      */
-    
+    @DatumType
     public int getDatum() {
         if (!mIsLciValid) {
             throw new IllegalStateException(
@@ -1061,8 +1167,42 @@ public final class ResponderLocation implements Parcelable {
         return mLciRegisteredLocationAgreement;
     }
 
-    
-    
+    /**
+     * @return true indicating this is an enabling station, enabling the operation of nearby STAs
+     * with Dynamic Station Enablement (DSE), otherwise false.
+     * (see 802.11REVmc Section 11.12.3 - Registered STA Operation).
+     * <p>
+     * Only valid if {@link #isLciSubelementValid()} returns true, or will throw an exception.
+     *
+     * @hide
+     */
+    public boolean getRegisteredLocationDseIndication() {
+        if (!mIsLciValid) {
+            throw new IllegalStateException(
+                "getRegisteredLocationDseIndication(): "
+                    + "invoked on an invalid result: mIsLciValid = false.");
+        }
+        return mLciRegisteredLocationDse;
+    }
+
+    /**
+     * @return true indicating this is a dependent station that is operating with the enablement of
+     * an enabling station whose LCI is being reported, otherwise false.
+     * (see 802.11REVmc Section 11.12.3 - Registered STA Operation).
+     * <p>
+     * Only valid if {@link #isLciSubelementValid()} returns true, or will throw an exception.
+     *
+     * @hide
+     */
+    public boolean getDependentStationIndication() {
+        if (!mIsLciValid) {
+            throw new IllegalStateException(
+                "getDependentStationIndication(): "
+                    + "invoked on an invalid result: mIsLciValid = false.");
+        }
+        return mLciDependentStation;
+    }
+
     /**
      * @return a value greater or equal to 1, indicating the current version number
      * of the LCI protocol.
@@ -1112,7 +1252,7 @@ public final class ResponderLocation implements Parcelable {
      * <p>
      * Only valid if {@link #isZaxisSubelementValid()} returns true, or will throw an exception.
      */
-    
+    @ExpectedToMoveType
     public int getExpectedToMove() {
         if (!mIsZValid) {
             throw new IllegalStateException(
@@ -1168,9 +1308,35 @@ public final class ResponderLocation implements Parcelable {
         return mHeightAboveFloorUncertaintyMeters;
     }
 
-    
-    
-    
+    /**
+     * @return true if the location information received from the responder can be
+     * retransmitted to another device, physically separate from the one that received it.
+     *
+     * @hide
+     */
+    public boolean getRetransmitPolicyIndication() {
+        return mUsageRetransmit;
+    }
+
+    /**
+     * @return true if location-data received should expire (and be deleted)
+     * by the time provided in the getRelativeExpirationTimeHours() method.
+     *
+     * @hide
+     */
+    public boolean getRetentionExpiresIndication() {
+        return mUsageRetentionExpires;
+    }
+
+    /**
+     * @return true if there is extra location info available on association.
+     *
+     * @hide
+     */
+    public boolean getExtraInfoOnAssociationIndication() {
+        return mUsageExtraInfoOnAssociation;
+    }
+
     /**
      * @return the Immutable list of colocated BSSIDs at the responder.
      *
@@ -1212,8 +1378,32 @@ public final class ResponderLocation implements Parcelable {
         }
     }
 
-    
-    
+    /**
+     * @return the civic location two upper-case ASCII character country code defined in ISO 3166.
+     *
+     * <p> Will return a {@code null} when there is no country code defined.
+     *
+     * @hide
+     */
+    @Nullable
+    public String getCivicLocationCountryCode() {
+        return mCivicLocationCountryCode;
+    }
+
+    /**
+     * @return the value of the Civic Location String associated with a key.
+     *
+     * <p> Will return a {@code null} when there is no value associated with the key provided.
+     *
+     * @param key used to find a corresponding value in the Civic Location Tuple list
+     *
+     * @hide
+     */
+    @Nullable
+    public String getCivicLocationElementValue(@CivicLocationKeysType int key) {
+        return mCivicLocation.getCivicElementValue(key);
+    }
+
     /**
      * @return the Map Image file Mime type, referred to by getMapImageUrl().
      */

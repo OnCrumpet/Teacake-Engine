@@ -13,6 +13,10 @@ import java.nio.ByteBuffer;
 /* AOSP frameworks/base/media/java/android/media/MediaMuxer.java: the argument checks and the states; the container is
  * written by FFmpeg (android_media_MediaMuxer.c) instead of libstagefright. */
 public final class MediaMuxer {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
     public static final class OutputFormat {
         private OutputFormat() {}
         public static final int MUXER_OUTPUT_FIRST   = 0;

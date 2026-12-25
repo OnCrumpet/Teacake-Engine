@@ -77,7 +77,13 @@ public class Build {
 	/**
 	 * A build ID string meant for displaying to the user
 	 */
-	public static final String DISPLAY = getString("ro.build.display.id");
+	public static final String DISPLAY = computeDisplay();
+
+	/* the build ID, as in AOSP's release builds */
+	private static String computeDisplay() {
+		String display = getString("ro.build.display.id");
+		return UNKNOWN.equals(display) ? ID : display;
+	}
 
 	/**
 	 * The name of the overall product.
@@ -285,6 +291,9 @@ public class Build {
 		 * hand it the values this class reports. */
 		static {
 			SystemProperties.publishToNative("ro.build.version.sdk", String.valueOf(SDK_INT));
+			/* Dart's Platform.operatingSystemVersion throws without it */
+			SystemProperties.publishToNative("ro.build.display.id", computeId());
+			SystemProperties.publishToNative("ro.build.id", computeId());
 			SystemProperties.publishToNative("ro.build.version.sdk_full", (SDK_INT_FULL / 100000) + "." + (SDK_INT_FULL % 100000));
 			SystemProperties.publishToNative("ro.build.version.release", RELEASE);
 			SystemProperties.publishToNative("ro.build.version.codename", CODENAME);

@@ -3038,6 +3038,10 @@ public class PackageManager {
 				features.add(info);
 			}
 		}
+		/* AOSP PackageManagerService: the OpenGL ES version is an entry without a name */
+		FeatureInfo gles = new FeatureInfo();
+		gles.reqGlEsVersion = new ConfigurationInfo().reqGlEsVersion;
+		features.add(gles);
 		return features.toArray(new FeatureInfo[0]);
 	}
 

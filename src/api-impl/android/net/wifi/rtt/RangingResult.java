@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2017 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.rtt;
 
-/* AOSP android/net/wifi/rtt/RangingResult.java */
 import android.annotation.ElapsedRealtimeLong;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
@@ -11,7 +26,6 @@ import android.net.MacAddress;
 import android.net.wifi.OuiKeyedData;
 import android.net.wifi.ParcelUtil;
 import android.net.wifi.ScanResult;
-import android.net.wifi.WifiAnnotations.ChannelWidth;
 import android.net.wifi.aware.PeerHandle;
 import android.os.Build;
 import android.os.Parcel;
@@ -40,7 +54,12 @@ public final class RangingResult implements Parcelable {
     private static final String TAG = "RangingResult";
     private static final byte[] EMPTY_BYTE_ARRAY = new byte[0];
 
-    
+    /** @hide */
+    @IntDef({STATUS_SUCCESS, STATUS_FAIL, STATUS_RESPONDER_DOES_NOT_SUPPORT_IEEE80211MC})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface RangeResultStatus {
+    }
+
     /**
      * Individual range request status, {@link #getStatus()}. Indicates ranging operation was
      * successful and distance value is valid.
@@ -69,7 +88,7 @@ public final class RangingResult implements Parcelable {
      */
     public static final int UNSPECIFIED = -1;
 
-    private final int mStatus;
+    private final @RangeResultStatus int mStatus;
     private final MacAddress mMac;
     private final PeerHandle mPeerHandle;
     private final int mDistanceMm;
@@ -103,7 +122,7 @@ public final class RangingResult implements Parcelable {
      * Builder class used to construct {@link RangingResult} objects.
      */
     public static final class Builder {
-        private int mStatus = STATUS_FAIL;
+        private @RangeResultStatus int mStatus = STATUS_FAIL;
         private MacAddress mMac = null;
         private PeerHandle mPeerHandle = null;
         private int mDistanceMm = 0;
@@ -138,7 +157,50 @@ public final class RangingResult implements Parcelable {
          */
         public Builder() {}
 
-        
+        /**
+         * Constructs a Builder initialized from an existing {@link RangingResult} instance.
+         *
+         * @hide
+         */
+        public Builder(@NonNull RangingResult other) {
+            if (other == null) {
+                Log.e(TAG, "Cannot provide a null RangingResult");
+                return;
+            }
+
+            mStatus = other.mStatus;
+            mMac = other.mMac;
+            mPeerHandle = other.mPeerHandle;
+            mDistanceMm = other.mDistanceMm;
+            mDistanceStdDevMm = other.mDistanceStdDevMm;
+            mRssi = other.mRssi;
+            mNumAttemptedMeasurements = other.mNumAttemptedMeasurements;
+            mNumSuccessfulMeasurements = other.mNumSuccessfulMeasurements;
+            if (other.mLci != null) mLci = other.mLci.clone();
+            if (other.mLcr != null) mLcr = other.mLcr.clone();
+            mResponderLocation = new ResponderLocation(mLci, mLcr);
+            mTimestamp = other.mTimestamp;
+            mIs80211mcMeasurement = other.mIs80211mcMeasurement;
+            mFrequencyMHz = other.mFrequencyMHz;
+            mPacketBw = other.mPacketBw;
+            mIs80211azNtbMeasurement = other.mIs80211azNtbMeasurement;
+            mNtbMinMeasurementTime = other.mNtbMinMeasurementTime;
+            mNtbMaxMeasurementTime = other.mNtbMaxMeasurementTime;
+            mI2rTxLtfRepetitions = other.mI2rTxLtfRepetitions;
+            mR2iTxLtfRepetitions = other.mR2iTxLtfRepetitions;
+            mNumTxSpatialStreams = other.mNumTxSpatialStreams;
+            mNumRxSpatialStreams = other.mNumRxSpatialStreams;
+            mIsRangingAuthenticated = other.mIsRangingAuthenticated;
+            mIsRangingFrameProtected = other.mIsRangingFrameProtected;
+            mIsSecureHeLtfEnabled = other.mIsSecureHeLtfEnabled;
+            mSecureHeLtfProtocolVersion = other.mSecureHeLtfProtocolVersion;
+            if (other.mPasnComebackCookie != null) {
+                mPasnComebackCookie = other.mPasnComebackCookie.clone();
+                mPasnComebackAfterMillis = other.mPasnComebackAfterMillis;
+            }
+            mVendorData = new ArrayList<>(other.mVendorData);
+        }
+
         /**
          * Sets the Range result status.
          *
@@ -147,7 +209,7 @@ public final class RangingResult implements Parcelable {
          * @return The builder to facilitate chaining.
          */
         @NonNull
-        public Builder setStatus(int status) {
+        public Builder setStatus(@RangeResultStatus int status) {
             mStatus = status;
             return this;
         }
@@ -163,6 +225,7 @@ public final class RangingResult implements Parcelable {
             mMac = macAddress;
             return this;
         }
+
 
         /**
          * Sets the peer handle. Applicable only for NAN Ranging.
@@ -307,6 +370,7 @@ public final class RangingResult implements Parcelable {
             return this;
         }
 
+
         /**
          * Sets whether the ranging measurement was performed using IEEE 802.11mc ranging method.
          * If {@link #set80211mcMeasurement(boolean)} is set as false and
@@ -344,7 +408,7 @@ public final class RangingResult implements Parcelable {
          * @return The builder to facilitate chaining.
          */
         @NonNull
-        public Builder setMeasurementBandwidth(@ChannelWidth int measurementBandwidth) {
+        public Builder setMeasurementBandwidth(int measurementBandwidth) {
             mPacketBw = measurementBandwidth;
             return this;
         }
@@ -443,7 +507,26 @@ public final class RangingResult implements Parcelable {
             return this;
         }
 
-        
+        /**
+         * Set additional vendor-provided configuration data.
+         *
+         * @param vendorData List of {@link android.net.wifi.OuiKeyedData} containing the
+         *                   vendor-provided configuration data. Note that multiple elements with
+         *                   the same OUI are allowed.
+         * @hide
+         */
+        @NonNull
+        public Builder setVendorData(@NonNull List<OuiKeyedData> vendorData) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            if (vendorData == null) {
+                throw new IllegalArgumentException("setVendorData received a null value");
+            }
+            mVendorData = vendorData;
+            return this;
+        }
+
         /**
          * Set whether mutual authentication is done for the ranging. Authentication of ranging
          * enables frame protection also. See {@link #setRangingFrameProtected(boolean)}.
@@ -546,12 +629,44 @@ public final class RangingResult implements Parcelable {
         }
     }
 
-    
+    /** @hide */
+    private RangingResult(Builder builder) {
+        mStatus = builder.mStatus;
+        mMac = builder.mMac;
+        mPeerHandle = builder.mPeerHandle;
+        mDistanceMm = builder.mDistanceMm;
+        mDistanceStdDevMm = builder.mDistanceStdDevMm;
+        mRssi = builder.mRssi;
+        mNumAttemptedMeasurements = builder.mNumAttemptedMeasurements;
+        mNumSuccessfulMeasurements = builder.mNumSuccessfulMeasurements;
+        mLci = (builder.mLci == null) ? EMPTY_BYTE_ARRAY : builder.mLci;
+        mLcr = (builder.mLcr == null) ? EMPTY_BYTE_ARRAY : builder.mLcr;
+        mResponderLocation = builder.mResponderLocation;
+        mTimestamp = builder.mTimestamp;
+        mIs80211mcMeasurement = builder.mIs80211mcMeasurement;
+        mFrequencyMHz = builder.mFrequencyMHz;
+        mPacketBw = builder.mPacketBw;
+        mIs80211azNtbMeasurement = builder.mIs80211azNtbMeasurement;
+        mNtbMinMeasurementTime = builder.mNtbMinMeasurementTime;
+        mNtbMaxMeasurementTime = builder.mNtbMaxMeasurementTime;
+        mI2rTxLtfRepetitions = builder.mI2rTxLtfRepetitions;
+        mR2iTxLtfRepetitions = builder.mR2iTxLtfRepetitions;
+        mNumRxSpatialStreams = builder.mNumRxSpatialStreams;
+        mNumTxSpatialStreams = builder.mNumTxSpatialStreams;
+        mVendorData = builder.mVendorData;
+        mIsRangingAuthenticated = builder.mIsRangingAuthenticated;
+        mIsRangingFrameProtected = builder.mIsRangingFrameProtected;
+        mIsSecureHeLtfEnabled = builder.mIsSecureHeLtfEnabled;
+        mSecureHeLtfProtocolVersion = builder.mSecureHeLtfProtocolVersion;
+        mPasnComebackCookie = builder.mPasnComebackCookie;
+        mPasnComebackAfterMillis = builder.mPasnComebackAfterMillis;
+    }
+
     /**
      * @return The status of ranging measurement: {@link #STATUS_SUCCESS} in case of success, and
      * {@link #STATUS_FAIL} in case of failure.
      */
-    
+    @RangeResultStatus
     public int getStatus() {
         return mStatus;
     }
@@ -698,7 +813,7 @@ public final class RangingResult implements Parcelable {
      * Note: the information is NOT validated - use with caution. Consider validating it with
      * other sources of information before using it.
      */
-    @SuppressLint("UnflaggedApi") // Flagging API promotion from @SystemApi to public not supported
+    @SuppressLint("UnflaggedApi") // Flagging API promotion from to public not supported
     @NonNull
     public byte[] getLci() {
         if (mStatus != STATUS_SUCCESS) {
@@ -715,7 +830,7 @@ public final class RangingResult implements Parcelable {
      * Note: the information is NOT validated - use with caution. Consider validating it with
      * other sources of information before using it.
      */
-    @SuppressLint("UnflaggedApi") // Flagging API promotion from @SystemApi to public not supported
+    @SuppressLint("UnflaggedApi") // Flagging API promotion from to public not supported
     @NonNull
     public byte[] getLcr() {
         if (mStatus != STATUS_SUCCESS) {
@@ -877,7 +992,7 @@ public final class RangingResult implements Parcelable {
      * @throws IllegalStateException if {@link #getStatus()} does not return
      * {@link #STATUS_SUCCESS}.
      */
-    public @ChannelWidth int getMeasurementBandwidth() {
+    public int getMeasurementBandwidth() {
         if (mStatus != STATUS_SUCCESS) {
             throw new IllegalStateException(
                     "getMeasurementBandwidth(): invoked on an invalid result: getStatus()="
@@ -886,7 +1001,20 @@ public final class RangingResult implements Parcelable {
         return mPacketBw;
     }
 
-    
+    /**
+     * Get the vendor-provided configuration data, if it exists.
+     *
+     * @return Vendor configuration data, or empty list if it does not exist.
+     * @hide
+     */
+    @NonNull
+    public List<OuiKeyedData> getVendorData() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mVendorData;
+    }
+
     /**
      * @return whether the ranging is authenticated or not.
      *
@@ -1049,7 +1177,41 @@ public final class RangingResult implements Parcelable {
                 }
             };
 
-    
+    /** @hide */
+    @Override
+    public String toString() {
+        return new StringBuilder("RangingResult: [status=").append(mStatus)
+                .append(", mac=").append(mMac)
+                .append(", peerHandle=").append(
+                        mPeerHandle == null ? "<null>" : mPeerHandle.peerId)
+                .append(", distanceMm=").append(mDistanceMm)
+                .append(", distanceStdDevMm=").append(mDistanceStdDevMm)
+                .append(", rssi=").append(mRssi)
+                .append(", numAttemptedMeasurements=").append(mNumAttemptedMeasurements)
+                .append(", numSuccessfulMeasurements=").append(mNumSuccessfulMeasurements)
+                .append(", lci=").append(Arrays.toString(mLci))
+                .append(", lcr=").append(Arrays.toString(mLcr))
+                .append(", responderLocation=").append(mResponderLocation)
+                .append(", timestamp=").append(mTimestamp).append(", is80211mcMeasurement=")
+                .append(mIs80211mcMeasurement)
+                .append(", frequencyMHz=").append(mFrequencyMHz)
+                .append(", packetBw=").append(mPacketBw)
+                .append(", is80211azNtbMeasurement=").append(mIs80211azNtbMeasurement)
+                .append(", ntbMinMeasurementTimeMicros=").append(mNtbMinMeasurementTime)
+                .append(", ntbMaxMeasurementTimeMicros=").append(mNtbMaxMeasurementTime)
+                .append(", i2rTxLtfRepetitions=").append(mI2rTxLtfRepetitions)
+                .append(", r2iTxLtfRepetitions=").append(mR2iTxLtfRepetitions)
+                .append(", numTxSpatialStreams=").append(mNumTxSpatialStreams)
+                .append(", numRxSpatialStreams=").append(mNumRxSpatialStreams)
+                .append(", vendorData=").append(mVendorData)
+                .append(", isRangingAuthenticated=").append(mIsRangingAuthenticated)
+                .append(", isRangingFrameProtected=").append(mIsRangingFrameProtected)
+                .append(", isSecureHeLtfEnabled=").append(mIsSecureHeLtfEnabled)
+                .append(", pasnComebackCookie=").append(Arrays.toString(mPasnComebackCookie))
+                .append(", pasnComebackAfterMillis=").append(mPasnComebackAfterMillis)
+                .append("]").toString();
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {

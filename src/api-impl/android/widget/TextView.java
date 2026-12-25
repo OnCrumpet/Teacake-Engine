@@ -173,7 +173,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			CharSequence digits = a.getText(com.android.internal.R.styleable.TextView_digits);
 			if (digits != null) {
 				KeyListener listener = DigitsKeyListener.getInstance(digits.toString());
-				setKeyListener(listener);
+				applyKeyListener(listener); // not a subclass' setKeyListener(), whose fields are not set yet
 				setRawInputType(inputType != EditorInfo.TYPE_NULL ? inputType : EditorInfo.TYPE_CLASS_TEXT);
 				singleLine |= inputType != EditorInfo.TYPE_NULL && !isMultilineInputType(inputType);
 			} else if (inputType != EditorInfo.TYPE_NULL) {
@@ -3695,6 +3695,10 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	/* AOSP TextView.setKeyListener(): without a key listener the text cannot be edited, else it decides the input type
 	 * and, as a filter, which characters can be typed */
 	public void setKeyListener(KeyListener input) {
+		applyKeyListener(input);
+	}
+
+	private void applyKeyListener(KeyListener input) {
 		mKeyListener = input;
 		if (input != null)
 			setRawInputType(input.getInputType());

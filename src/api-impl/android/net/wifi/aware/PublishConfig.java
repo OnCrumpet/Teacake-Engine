@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2016 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/PublishConfig.java */
 
 
 import android.annotation.IntDef;
@@ -33,7 +48,13 @@ import java.util.Objects;
  * {@link PublishDiscoverySession#updatePublish(PublishConfig)}.
  */
 public final class PublishConfig implements Parcelable {
-    
+    /** @hide */
+    @IntDef({
+            PUBLISH_TYPE_UNSOLICITED, PUBLISH_TYPE_SOLICITED })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PublishTypes {
+    }
+
     /**
      * Defines an unsolicited publish session - a publish session where the publisher is
      * advertising itself by broadcasting on-the-air. An unsolicited publish session is paired
@@ -51,13 +72,27 @@ public final class PublishConfig implements Parcelable {
      */
     public static final int PUBLISH_TYPE_SOLICITED = 1;
 
-    
-    
-    
-    
-    
-    
-    
+    /** @hide */
+    public final byte[] mServiceName;
+
+    /** @hide */
+    public final byte[] mServiceSpecificInfo;
+
+    /** @hide */
+    public final byte[] mMatchFilter;
+
+    /** @hide */
+    public final int mPublishType;
+
+    /** @hide */
+    public final int mTtlSec;
+
+    /** @hide */
+    public final boolean mEnableTerminateNotification;
+
+    /** @hide */
+    public final boolean mEnableRanging;
+
     private final boolean mEnableInstantMode;
 
     private final int mBand;
@@ -70,8 +105,32 @@ public final class PublishConfig implements Parcelable {
 
     private final List<OuiKeyedData> mVendorData;
 
-    
-    
+    /** @hide */
+    public final boolean mEnablePeriodicRangingResults;
+
+    /** @hide */
+    public PublishConfig(byte[] serviceName, byte[] serviceSpecificInfo, byte[] matchFilter,
+            int publishType, int ttlSec, boolean enableTerminateNotification,
+            boolean enableRanging, boolean enableInstantMode, @WifiScanner.WifiBand int
+            band, WifiAwareDataPathSecurityConfig securityConfig,
+            AwarePairingConfig pairingConfig, boolean isSuspendable,
+            @NonNull List<OuiKeyedData> vendorData, boolean enablePeriodicRangingResults) {
+        mServiceName = serviceName;
+        mServiceSpecificInfo = serviceSpecificInfo;
+        mMatchFilter = matchFilter;
+        mPublishType = publishType;
+        mTtlSec = ttlSec;
+        mEnableTerminateNotification = enableTerminateNotification;
+        mEnableRanging = enableRanging;
+        mEnableInstantMode = enableInstantMode;
+        mBand = band;
+        mSecurityConfig = securityConfig;
+        mPairingConfig = pairingConfig;
+        mIsSuspendable = isSuspendable;
+        mVendorData = vendorData;
+        mEnablePeriodicRangingResults = enablePeriodicRangingResults;
+    }
+
     @Override
     public String toString() {
         return "PublishConfig [mServiceName='" + (mServiceName == null ? "<null>" : String.valueOf(
@@ -186,7 +245,81 @@ public final class PublishConfig implements Parcelable {
                 mIsSuspendable, mVendorData, mEnablePeriodicRangingResults);
     }
 
-    
+    /**
+     * Verifies that the contents of the PublishConfig are valid. Otherwise
+     * throws an IllegalArgumentException.
+     *
+     * @hide
+     */
+    public void assertValid(Characteristics characteristics, boolean rttSupported)
+            throws IllegalArgumentException {
+        WifiAwareUtils.validateServiceName(mServiceName);
+
+        if (!TlvBufferUtils.isValid(mMatchFilter, 0, 1)) {
+            throw new IllegalArgumentException(
+                    "Invalid txFilter configuration - LV fields do not match up to length");
+        }
+        if (mPublishType < PUBLISH_TYPE_UNSOLICITED || mPublishType > PUBLISH_TYPE_SOLICITED) {
+            throw new IllegalArgumentException("Invalid publishType - " + mPublishType);
+        }
+        if (mTtlSec < 0) {
+            throw new IllegalArgumentException("Invalid ttlSec - must be non-negative");
+        }
+        if (mSecurityConfig != null && !mSecurityConfig.isValid()) {
+            throw new IllegalArgumentException("WifiAwareDataPathSecurityConfig is invalid");
+        }
+
+        if (characteristics != null) {
+            int maxServiceNameLength = characteristics.getMaxServiceNameLength();
+            if (maxServiceNameLength != 0 && mServiceName.length > maxServiceNameLength) {
+                throw new IllegalArgumentException(
+                        "Service name longer than supported by device characteristics");
+            }
+            int maxServiceSpecificInfoLength = characteristics.getMaxServiceSpecificInfoLength();
+            if (maxServiceSpecificInfoLength != 0 && mServiceSpecificInfo != null
+                    && mServiceSpecificInfo.length > maxServiceSpecificInfoLength) {
+                throw new IllegalArgumentException(
+                        "Service specific info longer than supported by device characteristics");
+            }
+            int maxMatchFilterLength = characteristics.getMaxMatchFilterLength();
+            if (maxMatchFilterLength != 0 && mMatchFilter != null
+                    && mMatchFilter.length > maxMatchFilterLength) {
+                throw new IllegalArgumentException(
+                        "Match filter longer than supported by device characteristics");
+            }
+            if (mEnableInstantMode) {
+                if (true
+                        && characteristics.isInstantCommunicationModeSupported()) {
+                    // Valid to use instant communication mode
+                } else {
+                    throw new IllegalArgumentException("instant mode is not supported");
+                }
+            }
+            if (mIsSuspendable && !characteristics.isSuspensionSupported()) {
+                throw new IllegalArgumentException("Aware Suspension is not supported");
+            }
+            if (mSecurityConfig != null && (characteristics.getSupportedCipherSuites()
+                    & mSecurityConfig.getCipherSuite()) == 0) {
+                throw new IllegalArgumentException("Unsupported cipher suite");
+            }
+            if (mPairingConfig != null && !characteristics.isAwarePairingSupported()) {
+                throw new IllegalArgumentException("Aware Pairing is not supported");
+            }
+            if (mPairingConfig != null && !mPairingConfig.assertValid(characteristics)) {
+                throw new IllegalArgumentException("Unsupported pairing config");
+            }
+        }
+
+        if (!rttSupported && mEnableRanging) {
+            throw new IllegalArgumentException("Ranging is not supported");
+        }
+
+        if ((!rttSupported || !characteristics.isPeriodicRangingSupported())
+                && mEnablePeriodicRangingResults) {
+            throw new IllegalArgumentException("Periodic Ranging is not supported");
+        }
+    }
+
     /**
      * Check if instant communication mode is enabled for this publish session.
      * @see Builder#setInstantCommunicationModeEnabled(boolean, int)
@@ -228,9 +361,44 @@ public final class PublishConfig implements Parcelable {
         return mPairingConfig;
     }
 
-    
-    
-    
+    /**
+     * Check if suspension is supported for this publish session.
+     * @see Builder#setSuspendable(boolean)
+     * @return true for supported, false otherwise.
+     * @hide
+     */
+    public boolean isSuspendable() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mIsSuspendable;
+    }
+
+    /**
+     * Return the vendor-provided configuration data, if it exists. See also {@link
+     * Builder#setVendorData(List)}
+     *
+     * @return Vendor configuration data, or empty list if it does not exist.
+     * @hide
+     */
+    @NonNull
+    public List<OuiKeyedData> getVendorData() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mVendorData != null ? mVendorData : Collections.emptyList();
+    }
+
+    /**
+     * Check if periodic ranging reporting is enabled for publish session
+     * @see Builder#setPeriodicRangingResultsEnabled(boolean)
+     * @return true for enabled, false otherwise.
+     * @hide
+     */
+    public boolean isPeriodicRangingResultsEnabled() {
+        return mEnablePeriodicRangingResults;
+    }
+
     /**
      * Builder used to build {@link PublishConfig} objects.
      */
@@ -328,7 +496,7 @@ public final class PublishConfig implements Parcelable {
          * @return The builder to facilitate chaining
          *         {@code builder.setXXX(..).setXXX(..)}.
          */
-        public Builder setPublishType(int publishType) {
+        public Builder setPublishType(@PublishTypes int publishType) {
             if (publishType < PUBLISH_TYPE_UNSOLICITED || publishType > PUBLISH_TYPE_SOLICITED) {
                 throw new IllegalArgumentException("Invalid publishType - " + publishType);
             }
@@ -400,7 +568,31 @@ public final class PublishConfig implements Parcelable {
             return this;
         }
 
-        
+        /**
+         * Configure whether periodic ranging results need to be notified to Publisher
+         * <p>
+         * Optional. Disabled by default - i.e. any ranging result will not be notified to
+         * the Publisher.
+         * <p>
+         * The device must support Periodic Ranging for this feature to be used.
+         * Feature support check is determined by
+         * {@link Characteristics#isPeriodicRangingSupported()}.
+         * <p>
+         * The ranging result will be notified to Publisher via
+         * {@link DiscoverySessionCallback#onRangingResultsReceived(RangingResults)}.
+         *
+         * @param enable If true, ranging result will be notified to Publisher.
+         *
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setPeriodicRangingResultsEnabled(boolean enable) {
+            mEnablePeriodicRangingResults = enable;
+            return this;
+        }
+
         /**
          * Configure whether to enable and use instant communication for this publish session.
          * Instant communication will speed up service discovery and any data-path set up as part of
@@ -419,7 +611,7 @@ public final class PublishConfig implements Parcelable {
         @NonNull
         public Builder setInstantCommunicationModeEnabled(
                 boolean enabled, int band) {
-            if (!true) {
+            if (false) {
                 throw new UnsupportedOperationException();
             }
             if (band != ScanResult.WIFI_BAND_24_GHZ && band != ScanResult.WIFI_BAND_5_GHZ) {
@@ -471,15 +663,61 @@ public final class PublishConfig implements Parcelable {
          * @return the current {@link Builder} builder, enabling chaining of builder methods.
          */
         @NonNull public Builder setPairingConfig(@Nullable AwarePairingConfig config) {
-            if (!true) {
+            if (false) {
                 throw new UnsupportedOperationException();
             }
             mPairingConfig = config;
             return this;
         }
 
-        
-        
+        /**
+         * Specify whether to configure the publish discovery session to be suspendable. This API
+         * doesn't suspend the session, it allows it to be suspended and resumed in the future using
+         * {@link DiscoverySession#suspend()} and {@link DiscoverySession#resume()} respectively.
+         * <p>
+         * Optional. Not suspendable by default.
+         * <p>
+         * The device must support Wi-Fi Aware suspension for a publish session to be
+         * suspendable. Feature support check is determined by
+         * {@link Characteristics#isSuspensionSupported()}.
+         *
+         * @param isSuspendable If true, then this publish session can be suspended.
+         *
+         * @return the current {@link Builder} builder, enabling chaining of builder methods.
+         *
+         * @see DiscoverySession#suspend()
+         * @see DiscoverySession#resume()
+         * @hide
+         */
+        @NonNull
+        public Builder setSuspendable(boolean isSuspendable) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            mIsSuspendable = isSuspendable;
+            return this;
+        }
+
+        /**
+         * Set additional vendor-provided configuration data.
+         *
+         * @param vendorData List of {@link OuiKeyedData} containing the vendor-provided
+         *     configuration data. Note that multiple elements with the same OUI are allowed.
+         * @return Builder for chaining.
+         * @hide
+         */
+        @NonNull
+        public Builder setVendorData(@NonNull List<OuiKeyedData> vendorData) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            if (vendorData == null) {
+                throw new IllegalArgumentException("setVendorData received a null value");
+            }
+            mVendorData = vendorData;
+            return this;
+        }
+
         /**
          * Build {@link PublishConfig} given the current requests made on the
          * builder.

@@ -27,6 +27,10 @@ import java.util.concurrent.Executors;
 /* AOSP frameworks/base core/java/android/webkit/WebView.java: WebView extends AbsoluteLayout (a ViewGroup); the
  * WebKitGTK widget still comes from WebView.native_constructor(), AbsoluteLayout has no native part */
 public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.OnHierarchyChangeListener, android.view.ViewTreeObserver.OnGlobalFocusChangeListener {
+	static {
+		System.loadLibrary("atl_webview");
+	}
+
 	/* AOSP WebView.onChildViewAdded()/onChildViewRemoved()/onGlobalFocusChanged(): deprecated, empty */
 	@Deprecated
 	public void onChildViewAdded(android.view.View parent, android.view.View child) {}

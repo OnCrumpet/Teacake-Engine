@@ -11,6 +11,10 @@ import java.util.ArrayDeque;
 import java.util.Queue;
 
 public class MediaCodec {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 	public static final int BUFFER_FLAG_SYNC_FRAME = 1;
 	public static final int BUFFER_FLAG_KEY_FRAME = 1;
 	public static final int BUFFER_FLAG_CODEC_CONFIG = 2;

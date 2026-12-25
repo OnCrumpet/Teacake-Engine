@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2022 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/AwarePairingConfig.java */
 import static android.net.wifi.aware.Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_PK_PASN_128;
 
 import android.annotation.IntDef;
@@ -61,9 +76,30 @@ public final class AwarePairingConfig implements Parcelable {
      * Aware Pairing bootstrapping method NFC reader
      */
     public static final int PAIRING_BOOTSTRAPPING_NFC_READER = 1 << 8;
-    
+    /**
+     * This is used for the boundary check and should be the max value of the bitmap + 1.
+     * @hide
+     */
+    public static final int PAIRING_BOOTSTRAPPING_MAX = 1 << 9;
 
-    
+
+    /** @hide */
+    @IntDef(flag = true, prefix = {"PAIRING_BOOTSTRAPPING_"}, value = {
+            PAIRING_BOOTSTRAPPING_OPPORTUNISTIC,
+            PAIRING_BOOTSTRAPPING_PIN_CODE_DISPLAY,
+            PAIRING_BOOTSTRAPPING_PASSPHRASE_DISPLAY,
+            PAIRING_BOOTSTRAPPING_QR_DISPLAY,
+            PAIRING_BOOTSTRAPPING_NFC_TAG,
+            PAIRING_BOOTSTRAPPING_PIN_CODE_KEYPAD,
+            PAIRING_BOOTSTRAPPING_PASSPHRASE_KEYPAD,
+            PAIRING_BOOTSTRAPPING_QR_SCAN,
+            PAIRING_BOOTSTRAPPING_NFC_READER
+
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface BootstrappingMethod {
+    }
+
     private final boolean mPairingSetup;
     private final boolean mPairingCache;
     private final boolean mPairingVerification;
@@ -95,9 +131,9 @@ public final class AwarePairingConfig implements Parcelable {
 
     /**
      * Get the supported bootstrapping methods in this config. Set of the
-     * PAIRING_BOOTSTRAPPING_ values.
+     * STATUS_NETWORK_SUGGESTIONS_ values.
      */
-    
+    @BootstrappingMethod
     public int getBootstrappingMethods() {
         return mBootstrappingMethods;
     }
@@ -105,12 +141,25 @@ public final class AwarePairingConfig implements Parcelable {
     /**
      * Get the supported cipher suites in this config.
      */
-    
+    @Characteristics.WifiAwarePairingCipherSuites
     public int getSupportedCipherSuites() {
         return mCipherSuites;
     }
 
-    
+    /**
+     * Verifies that the contents of the AwarePairingConfig are valid
+     * @hide
+     */
+    public boolean assertValid(Characteristics characteristics) {
+        if (mBootstrappingMethods < 0 || mBootstrappingMethods >= PAIRING_BOOTSTRAPPING_MAX) {
+            return false;
+        }
+        if ((characteristics.getSupportedPairingCipherSuites() & mCipherSuites) == 0) {
+            return false;
+        }
+        return true;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
@@ -128,8 +177,25 @@ public final class AwarePairingConfig implements Parcelable {
                 mBootstrappingMethods, mCipherSuites);
     }
 
-    
-    
+    /** @hide */
+    public AwarePairingConfig(boolean setup, boolean cache, boolean verification, int method,
+            int cipherSuites) {
+        mPairingSetup = setup;
+        mPairingCache = cache;
+        mPairingVerification = verification;
+        mBootstrappingMethods = method;
+        mCipherSuites = cipherSuites;
+    }
+
+    /** @hide */
+    protected AwarePairingConfig(@NonNull Parcel in) {
+        mPairingSetup = in.readBoolean();
+        mPairingCache = in.readBoolean();
+        mPairingVerification = in.readBoolean();
+        mBootstrappingMethods = in.readInt();
+        mCipherSuites = in.readInt();
+    }
+
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         dest.writeBoolean(mPairingSetup);
@@ -203,7 +269,7 @@ public final class AwarePairingConfig implements Parcelable {
          * @param methods methods supported, set of PAIRING_BOOTSTRAPPING_ values
          * @return the current {@link Builder} builder, enabling chaining of builder methods.
          */
-        @NonNull public Builder setBootstrappingMethods(int methods) {
+        @NonNull public Builder setBootstrappingMethods(@BootstrappingMethod int methods) {
             mBootStrappingMethods = methods;
             return this;
         }
@@ -215,7 +281,7 @@ public final class AwarePairingConfig implements Parcelable {
          * @return the current {@link Builder} builder, enabling chaining of builder methods.
          */
         @NonNull public Builder setSupportedCipherSuites(
-                int cipherSuites) {
+                @Characteristics.WifiAwarePairingCipherSuites int cipherSuites) {
             mCipherSuites = cipherSuites;
             return this;
         }

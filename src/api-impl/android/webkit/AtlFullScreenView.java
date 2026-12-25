@@ -11,6 +11,10 @@ import android.view.View;
  * as in the WebView; Back ends the fullscreen (FullScreenView.dispatchKeyEvent(): ACTION_UP of KEYCODE_BACK ->
  * AwContents.requestExitFullscreen()). */
 final class AtlFullScreenView extends View {
+	static {
+		System.loadLibrary("atl_webview");
+	}
+
 	private final WebView webView;
 
 	AtlFullScreenView(Context context, WebView webView) {

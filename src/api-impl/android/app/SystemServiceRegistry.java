@@ -686,6 +686,13 @@ public final class SystemServiceRegistry {
                 return new NsdManager();
             }});
 
+        registerService(Context.APP_FUNCTION_SERVICE, android.app.appfunctions.AppFunctionManager.class,
+                new CachedServiceFetcher<android.app.appfunctions.AppFunctionManager>() {
+            @Override
+            public android.app.appfunctions.AppFunctionManager createService(ContextImpl ctx) {
+                return new android.app.appfunctions.AppFunctionManager();
+            }});
+
         registerService(Context.WIFI_P2P_SERVICE, WifiP2pManager.class,
                 new CachedServiceFetcher<WifiP2pManager>() {
             @Override

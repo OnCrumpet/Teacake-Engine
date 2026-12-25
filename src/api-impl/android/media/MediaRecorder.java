@@ -11,6 +11,10 @@ import java.io.IOException;
  * by FFmpeg (android_media_MediaRecorder.c). Video sources are not recorded yet.
  */
 public class MediaRecorder {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 	// constants of API 36 that native code and reflection look up by name
 	public static final int MEDIA_ERROR_SERVER_DIED = 100;
 	public static final int MEDIA_RECORDER_ERROR_UNKNOWN = 1;

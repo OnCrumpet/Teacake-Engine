@@ -7,6 +7,10 @@ import android.webkit.WebView;
 import java.util.Objects;
 
 public class CookieManager {
+	static {
+		System.loadLibrary("atl_webview");
+	}
+
 	private static final String TAG = "CookieManager";
 	/* AwCookieManager / AwSettings: cookies are accepted, third-party cookies only where a WebView allows them
 	 * (default off for apps since Android 5). WebKit has one policy for all views: third-party cookies are

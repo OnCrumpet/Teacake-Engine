@@ -21,6 +21,10 @@ import java.util.UUID;
  * IllegalStateException as AOSP does once the context is cleared.
  * Java wrappers are taken from AOSP media/java/android/media/MediaExtractor.java. */
 public final class MediaExtractor {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 
 	public static final int SEEK_TO_PREVIOUS_SYNC = 0;
 	public static final int SEEK_TO_NEXT_SYNC = 1;

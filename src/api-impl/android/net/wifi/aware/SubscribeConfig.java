@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2016 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/SubscribeConfig.java */
 
 
 import android.annotation.IntDef;
@@ -10,7 +25,6 @@ import android.annotation.Nullable;
 import android.net.wifi.OuiKeyedData;
 import android.net.wifi.ParcelUtil;
 import android.net.wifi.ScanResult;
-import android.net.wifi.WifiAnnotations;
 import android.net.wifi.WifiScanner;
 import android.net.wifi.rtt.RangingRequest;
 import android.net.wifi.rtt.ResponderConfig;
@@ -37,7 +51,13 @@ import java.util.Objects;
  * {@link SubscribeDiscoverySession#updateSubscribe(SubscribeConfig)}.
  */
 public final class SubscribeConfig implements Parcelable {
-    
+    /** @hide */
+    @IntDef({
+            SUBSCRIBE_TYPE_PASSIVE, SUBSCRIBE_TYPE_ACTIVE })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface SubscribeTypes {
+    }
+
     /**
      * Defines a passive subscribe session - a subscribe session where
      * subscribe packets are not transmitted over-the-air and the device listens
@@ -57,25 +77,107 @@ public final class SubscribeConfig implements Parcelable {
     private static final int MIN_RTT_BURST_SIZE = RangingRequest.getMinRttBurstSize();
     private static final int MAX_RTT_BURST_SIZE = RangingRequest.getMaxRttBurstSize();
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    /**
+     * Ranging Interval's are in binary Time Unit (TU). As per IEEE 802.11-1999 1 TU equals
+     * 1024 microseconds.
+     *
+     * @hide
+     */
+    @IntDef({
+            PERIODIC_RANGING_INTERVAL_NONE, PERIODIC_RANGING_INTERVAL_128TU,
+            PERIODIC_RANGING_INTERVAL_256TU, PERIODIC_RANGING_INTERVAL_512TU,
+            PERIODIC_RANGING_INTERVAL_1024TU, PERIODIC_RANGING_INTERVAL_2048TU,
+            PERIODIC_RANGING_INTERVAL_4096TU, PERIODIC_RANGING_INTERVAL_8192TU})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PeriodicRangingInterval {
+    }
+
+    /**
+     * Ranging is not repeated
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_NONE = 0;
+
+    /**
+     * Ranging interval is 128TU [= (128 * 1024) / 1000 = 131.072 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_128TU = 128;
+
+    /**
+     * Ranging interval is 256TU [= (256 * 1024) / 1000 = 262.144 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_256TU = 256;
+
+    /**
+     * Ranging interval is 512TU [= (512 * 1024) / 1000 = 524.288 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_512TU = 512;
+
+    /**
+     * Ranging interval is 1024TU [= (1024 * 1024) / 1000 = 1048.576 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_1024TU = 1024;
+
+    /**
+     * Ranging interval is 2048TU [= (2048 * 1024) / 1000 = 2097.152 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_2048TU = 2048;
+
+    /**
+     * Ranging interval is 4096TU [= (4096 * 1024) / 1000 = 4194.304 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_4096TU = 4096;
+
+    /**
+     * Ranging interval is 8192TU [= (8192 * 1024) / 1000 = 8388.608 ms]
+     *
+     * @hide
+     */
+    public static final int PERIODIC_RANGING_INTERVAL_8192TU = 8192;
+
+    /** @hide */
+    public final byte[] mServiceName;
+
+    /** @hide */
+    public final byte[] mServiceSpecificInfo;
+
+    /** @hide */
+    public final byte[] mMatchFilter;
+
+    /** @hide */
+    public final int mSubscribeType;
+
+    /** @hide */
+    public final int mTtlSec;
+
+    /** @hide */
+    public final boolean mEnableTerminateNotification;
+
+    /** @hide */
+    public final boolean mMinDistanceMmSet;
+
+    /** @hide */
+    public final int mMinDistanceMm;
+
+    /** @hide */
+    public final boolean mMaxDistanceMmSet;
+
+    /** @hide */
+    public final int mMaxDistanceMm;
+
     private final boolean mEnableInstantMode;
 
     private final int mBand;
@@ -85,15 +187,65 @@ public final class SubscribeConfig implements Parcelable {
     private final boolean mIsSuspendable;
     private final List<OuiKeyedData> mVendorData;
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    /** @hide */
+    public final int mPeriodicRangingInterval;
+
+    /** @hide */
+    public final boolean mPeriodicRangingEnabled;
+
+    /** @hide */
+    public final int mRttBurstSize;
+
+    /** @hide */
+    public final int mFrequencyMhz;
+
+    /** @hide */
+    public final int mCenterFrequency0Mhz;
+
+    /** @hide */
+    public final int mCenterFrequency1Mhz;
+
+    /** @hide */
+    public final int mPreamble;
+
+    /** @hide */
+    public final int mChannelWidth;
+
+    /** @hide */
+    public SubscribeConfig(byte[] serviceName, byte[] serviceSpecificInfo, byte[] matchFilter,
+            int subscribeType, int ttlSec, boolean enableTerminateNotification,
+            boolean minDistanceMmSet, int minDistanceMm, boolean maxDistanceMmSet,
+            int maxDistanceMm, boolean enableInstantMode, @WifiScanner.WifiBand int band,
+            AwarePairingConfig pairingConfig, boolean isSuspendable,
+            @NonNull List<OuiKeyedData> vendorData, int rangingInterval,
+            boolean enablePeriodicRanging, int rttBurstSize, int frequencyMhz,
+            int centerFrequency0Mhz, int centerFrequency1Mhz, int preamble,
+            int channelWidth) {
+        mServiceName = serviceName;
+        mServiceSpecificInfo = serviceSpecificInfo;
+        mMatchFilter = matchFilter;
+        mSubscribeType = subscribeType;
+        mTtlSec = ttlSec;
+        mEnableTerminateNotification = enableTerminateNotification;
+        mMinDistanceMm = minDistanceMm;
+        mMinDistanceMmSet = minDistanceMmSet;
+        mMaxDistanceMm = maxDistanceMm;
+        mMaxDistanceMmSet = maxDistanceMmSet;
+        mEnableInstantMode = enableInstantMode;
+        mBand = band;
+        mPairingConfig = pairingConfig;
+        mIsSuspendable = isSuspendable;
+        mVendorData = vendorData;
+        mPeriodicRangingInterval = rangingInterval;
+        mPeriodicRangingEnabled = enablePeriodicRanging;
+        mRttBurstSize = rttBurstSize;
+        mFrequencyMhz = frequencyMhz;
+        mCenterFrequency0Mhz = centerFrequency0Mhz;
+        mCenterFrequency1Mhz = centerFrequency1Mhz;
+        mPreamble = preamble;
+        mChannelWidth = channelWidth;
+    }
+
     @Override
     public String toString() {
         return "SubscribeConfig [mServiceName='" + (mServiceName == null ? "<null>"
@@ -269,7 +421,103 @@ public final class SubscribeConfig implements Parcelable {
         return result;
     }
 
-    
+    /**
+     * Verifies that the contents of the SubscribeConfig are valid. Otherwise
+     * throws an IllegalArgumentException.
+     *
+     * @hide
+     */
+    public void assertValid(Characteristics characteristics, boolean rttSupported)
+            throws IllegalArgumentException {
+        WifiAwareUtils.validateServiceName(mServiceName);
+
+        if (!TlvBufferUtils.isValid(mMatchFilter, 0, 1)) {
+            throw new IllegalArgumentException(
+                    "Invalid matchFilter configuration - LV fields do not match up to length");
+        }
+        if (mSubscribeType < SUBSCRIBE_TYPE_PASSIVE || mSubscribeType > SUBSCRIBE_TYPE_ACTIVE) {
+            throw new IllegalArgumentException("Invalid subscribeType - " + mSubscribeType);
+        }
+        if (mTtlSec < 0) {
+            throw new IllegalArgumentException("Invalid ttlSec - must be non-negative");
+        }
+
+        if (characteristics != null) {
+            int maxServiceNameLength = characteristics.getMaxServiceNameLength();
+            if (maxServiceNameLength != 0 && mServiceName.length > maxServiceNameLength) {
+                throw new IllegalArgumentException(
+                        "Service name longer than supported by device characteristics");
+            }
+            int maxServiceSpecificInfoLength = characteristics.getMaxServiceSpecificInfoLength();
+            if (maxServiceSpecificInfoLength != 0 && mServiceSpecificInfo != null
+                    && mServiceSpecificInfo.length > maxServiceSpecificInfoLength) {
+                throw new IllegalArgumentException(
+                        "Service specific info longer than supported by device characteristics");
+            }
+            int maxMatchFilterLength = characteristics.getMaxMatchFilterLength();
+            if (maxMatchFilterLength != 0 && mMatchFilter != null
+                    && mMatchFilter.length > maxMatchFilterLength) {
+                throw new IllegalArgumentException(
+                        "Match filter longer than supported by device characteristics");
+            }
+            if (mEnableInstantMode) {
+                if (true
+                        && characteristics.isInstantCommunicationModeSupported()) {
+                    // Valid to use instant communication mode
+                } else {
+                    throw new IllegalArgumentException("instant mode is not supported");
+                }
+            }
+            if (mIsSuspendable && !characteristics.isSuspensionSupported()) {
+                throw new IllegalArgumentException("Aware Suspension is not supported");
+            }
+            if (mPairingConfig != null && !characteristics.isAwarePairingSupported()) {
+                throw new IllegalArgumentException("Aware Pairing is not supported");
+            }
+        }
+
+        if (mMinDistanceMmSet && mMinDistanceMm < 0) {
+            throw new IllegalArgumentException("Minimum distance must be non-negative");
+        }
+        if (mMaxDistanceMmSet && mMaxDistanceMm < 0) {
+            throw new IllegalArgumentException("Maximum distance must be non-negative");
+        }
+
+        if (mPeriodicRangingEnabled && (mMinDistanceMmSet || mMaxDistanceMmSet)) {
+            throw new IllegalArgumentException(
+                    "Either Periodic Ranging or Min/Max distance is allowed. Not both.");
+        }
+
+        if (!rttSupported && (mMinDistanceMmSet || mMaxDistanceMmSet)) {
+            throw new IllegalArgumentException("Ranging is not supported");
+        }
+        if ((!rttSupported || !characteristics.isPeriodicRangingSupported())
+                && mPeriodicRangingEnabled) {
+            throw new IllegalArgumentException("Periodic ranging is not supported");
+        }
+        if (mPeriodicRangingEnabled && mPeriodicRangingInterval < 0) {
+            throw new IllegalArgumentException("Periodic ranging interval must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mRttBurstSize < 0) {
+            throw new IllegalArgumentException("Rtt Burst size must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mFrequencyMhz < 0) {
+            throw new IllegalArgumentException(" Frequency must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mCenterFrequency0Mhz < 0) {
+            throw new IllegalArgumentException("Center Frequency0 must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mCenterFrequency1Mhz < 0) {
+            throw new IllegalArgumentException("Center Frequency1 must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mPreamble < 0) {
+            throw new IllegalArgumentException("Preamble must be non-negative");
+        }
+        if (mPeriodicRangingEnabled && mChannelWidth < 0) {
+            throw new IllegalArgumentException("Channel width must be non-negative");
+        }
+    }
+
     /**
      * Check if instant mode is enabled for this subscribe session.
      * @see Builder#setInstantCommunicationModeEnabled(boolean, int)
@@ -301,16 +549,120 @@ public final class SubscribeConfig implements Parcelable {
         return mPairingConfig;
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
+    /**
+     * Check if suspension is supported for this subscribe session.
+     * @see Builder#setSuspendable(boolean)
+     * @return true for supported, false otherwise.
+     * @hide
+     */
+    public boolean isSuspendable() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mIsSuspendable;
+    }
+
+    /**
+     * Return the vendor-provided configuration data, if it exists. See also {@link
+     * Builder#setVendorData(List)}
+     *
+     * @return Vendor configuration data, or empty list if it does not exist.
+     * @hide
+     */
+    @NonNull
+    public List<OuiKeyedData> getVendorData() {
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+        return mVendorData != null ? mVendorData : Collections.emptyList();
+    }
+
+    /**
+     * Check if periodic range reporting is enabled for subscribe session
+     * @see Builder#setPeriodicRangingEnabled(boolean)
+     * @return true for enabled, false otherwise.
+     * @hide
+     */
+    public boolean isPeriodicRangingEnabled() {
+        return mPeriodicRangingEnabled;
+    }
+
+    /**
+     * Get periodic range reporting interval for subscribe session
+     * @see Builder#setPeriodicRangingInterval(int)
+     * @return interval of reporting.
+     * @hide
+     */
+    public @PeriodicRangingInterval int getPeriodicRangingInterval() {
+        return mPeriodicRangingInterval;
+    }
+
+    /**
+     * Get the RTT burst size used to determine the average range.
+     * @see Builder#setRttBurstSize(int)
+     * @return the RTT burst size.
+     * @hide
+     */
+    public int getRttBurstSize() {
+        return mRttBurstSize;
+    }
+
+    /**
+     * Get the frequency in MHz of the Wi-Fi channel
+     * @see Builder#setFrequencyMhz(int)
+     * @return frequency in MHz.
+     * @hide
+     */
+    @IntRange(from = 0)
+    public int getFrequencyMhz() {
+        return mFrequencyMhz;
+    }
+
+    /**
+     * Get the center frequency in MHz of the first channel segment
+     * @see Builder#setCenterFreq0Mhz(int)
+     * @return the center frequency in MHz of the first channel segment.
+     * @hide
+     */
+    @IntRange(from = 0)
+    public int getCenterFreq0Mhz() {
+        return mCenterFrequency0Mhz;
+    }
+
+    /**
+     * Get the center frequency in MHz of the second channel segment (if used)
+     * @see Builder#setCenterFreq1Mhz(int)
+     * @return the center frequency in MHz of the second channel segment
+     * @hide
+     */
+    @IntRange(from = 0)
+    public int getCenterFreq1Mhz() {
+        return mCenterFrequency1Mhz;
+    }
+
+    /**
+     * Get the preamble type of the channel.
+     * @see Builder#setPreamble(int)
+     * @return the preamble used for this channel.
+     * @hide
+     */
+    public int getPreamble() {
+        return ResponderConfig.translateFromLocalToScanResultPreamble(mPreamble);
+    }
+
+    /**
+     * Channel bandwidth; one of {@link ScanResult#CHANNEL_WIDTH_20MHZ},
+     * {@link ScanResult#CHANNEL_WIDTH_40MHZ},
+     * {@link ScanResult#CHANNEL_WIDTH_80MHZ}, {@link ScanResult#CHANNEL_WIDTH_160MHZ},
+     * {@link ScanResult #CHANNEL_WIDTH_80MHZ_PLUS_MHZ} or {@link ScanResult#CHANNEL_WIDTH_320MHZ}.
+     * @see Builder#setChannelWidth(int)
+     * @return the bandwidth repsentation of the Wi-Fi channel
+     * @hide
+     */
+    public int getChannelWidth() {
+        return ResponderConfig.translateFromLocalToScanResultChannelWidth(mChannelWidth);
+    }
+
     /**
      * Builder used to build {@link SubscribeConfig} objects.
      */
@@ -414,7 +766,7 @@ public final class SubscribeConfig implements Parcelable {
          * @return The builder to facilitate chaining
          *         {@code builder.setXXX(..).setXXX(..)}.
          */
-        public Builder setSubscribeType(int subscribeType) {
+        public Builder setSubscribeType(@SubscribeTypes int subscribeType) {
             if (subscribeType < SUBSCRIBE_TYPE_PASSIVE || subscribeType > SUBSCRIBE_TYPE_ACTIVE) {
                 throw new IllegalArgumentException("Invalid subscribeType - " + subscribeType);
             }
@@ -558,7 +910,7 @@ public final class SubscribeConfig implements Parcelable {
         @NonNull
         public Builder setInstantCommunicationModeEnabled(
                 boolean enabled, int band) {
-            if (!true) {
+            if (false) {
                 throw new UnsupportedOperationException();
             }
             if (band != ScanResult.WIFI_BAND_24_GHZ && band != ScanResult.WIFI_BAND_5_GHZ) {
@@ -579,23 +931,233 @@ public final class SubscribeConfig implements Parcelable {
          * @return the current {@link Builder} builder, enabling chaining of builder methods.
          */
         @NonNull public Builder setPairingConfig(@Nullable AwarePairingConfig config) {
-            if (!true) {
+            if (false) {
                 throw new UnsupportedOperationException();
             }
             mPairingConfig = config;
             return this;
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+        /**
+         * Specify whether to configure the subscribe discovery session to be suspendable. This API
+         * doesn't suspend the session, it allows it to be suspended and resumed in the future using
+         * {@link DiscoverySession#suspend()} and {@link DiscoverySession#resume()} respectively.
+         * <p>
+         * Optional. Not suspendable by default.
+         * <p>
+         * The device must support Wi-Fi Aware suspension for a subscribe session to be
+         * suspendable. Feature support check is determined by
+         * {@link Characteristics#isSuspensionSupported()}.
+         *
+         * @param isSuspendable If true, then this subscribe session can be suspended.
+         *
+         * @return the current {@link Builder} builder, enabling chaining of builder methods.
+         *
+         * @see DiscoverySession#suspend()
+         * @see DiscoverySession#resume()
+         * @hide
+         */
+        @NonNull
+        public Builder setSuspendable(boolean isSuspendable) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            mIsSuspendable = isSuspendable;
+            return this;
+        }
+
+        /**
+         * Set additional vendor-provided configuration data.
+         *
+         * @param vendorData List of {@link OuiKeyedData} containing the vendor-provided
+         *     configuration data. Note that multiple elements with the same OUI are allowed.
+         * @return Builder for chaining.
+         * @hide
+         */
+        @NonNull
+        public Builder setVendorData(@NonNull List<OuiKeyedData> vendorData) {
+            if (false) {
+                throw new UnsupportedOperationException();
+            }
+            if (vendorData == null) {
+                throw new IllegalArgumentException("setVendorData received a null value");
+            }
+            mVendorData = vendorData;
+            return this;
+        }
+
+        /**
+         * Configure the interval for Wifi Aware periodic ranging.
+         * <p>
+         * To get the periodic ranging support use
+         * {@link Characteristics#isPeriodicRangingSupported()}
+         * When interval is not configured, default interval {@link PERIODIC_RANGING_INTERVAL_512TU}
+         * is used.
+         * </p>
+         *
+         * @param interval Ranging interval as described in {@link PeriodicRangingInterval}
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setPeriodicRangingInterval(@PeriodicRangingInterval int interval) {
+            if (interval != PERIODIC_RANGING_INTERVAL_NONE
+                    && interval != PERIODIC_RANGING_INTERVAL_128TU
+                    && interval != PERIODIC_RANGING_INTERVAL_256TU
+                    && interval != PERIODIC_RANGING_INTERVAL_512TU
+                    && interval != PERIODIC_RANGING_INTERVAL_1024TU
+                    && interval != PERIODIC_RANGING_INTERVAL_2048TU
+                    && interval != PERIODIC_RANGING_INTERVAL_4096TU
+                    && interval != PERIODIC_RANGING_INTERVAL_8192TU) {
+                throw new IllegalArgumentException("Invalid Ranging interval - " + interval);
+            }
+            mPeriodicRangingInterval = interval;
+            return this;
+        }
+
+        /**
+         * Enable Wifi Aware periodic ranging.
+         * <p>
+         * To get the periodic ranging support use
+         * {@link Characteristics#isPeriodicRangingSupported()}
+         *
+         * Wifi aware based periodic ranging allows continuous ranging report based on configured
+         * interval through {@link #setPeriodicRangingInterval()}. To stop continuous ranging
+         * results, reset the {@link #setPeriodicRangingEnabled()} and reconfigure using updated
+         * {@link SubscribeDiscoverySession#updateSubscribe(SubscribeConfig)}
+         * </p>
+         *
+         * @param enable Enable or disable periodic ranging report
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setPeriodicRangingEnabled(boolean enable) {
+            mPeriodicRangingEnabled = enable;
+            return this;
+        }
+
+        /**
+         * Set the RTT Burst size for the Aware Periodic Ranging.
+         * <p>
+         * If not set, the default RTT burst size given by
+         * {@link RangingRequest#getDefaultRttBurstSize()} is used to determine the default value.
+         * If set, the value must be in the range {@link RangingRequest#getMinRttBurstSize()} and
+         * {@link RangingRequest#getMaxRttBurstSize()} inclusively, or a
+         * {@link java.lang.IllegalArgumentException} will be thrown.
+         * </p>
+         *
+         * @param burstSize The number of FTM packets used to estimate a range
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setRttBurstSize(int burstSize) {
+            if (burstSize < MIN_RTT_BURST_SIZE || burstSize > MAX_RTT_BURST_SIZE) {
+                throw new IllegalArgumentException("RTT burst size out of range.");
+            }
+            mRttBurstSize = burstSize;
+            return this;
+        }
+
+        /**
+         * Sets the frequency of the channel in MHz.
+         * <p>
+         * Note: The frequency is used as a hint, and the underlying WiFi subsystem may use it, or
+         * select an alternate if its own connectivity scans have determined the frequency of the
+         * Peer/Publisher has changed.
+         * </p>
+         *
+         * @param frequency the frequency of the channel in MHz
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setFrequencyMhz(@IntRange(from = 0) int frequency) {
+            mFrequencyMhz = frequency;
+            return this;
+        }
+
+        /**
+         * Sets the center frequency in MHz of the first segment of the channel.
+         * <p>
+         * Note: The frequency is used as a hint, and the underlying WiFi subsystem may use it, or
+         * select an alternate if its own connectivity scans have determined the frequency of the
+         * Peer/Publisher has changed.
+         * </p>
+         *
+         * @param centerFreq0 the center frequency in MHz of first channel segment
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setCenterFreq0Mhz(@IntRange(from = 0) int centerFreq0) {
+            mCenterFrequency0Mhz = centerFreq0;
+            return this;
+        }
+
+        /**
+         * Sets the center frequency in MHz of the second segment of the channel, if used.
+         * <p>
+         * Note: The frequency is used as a hint, and the underlying WiFi subsystem may use it, or
+         * select an alternate if its own connectivity scans have determined the frequency of the
+         * Peer/Publisher has changed.
+         * </p>
+         *
+         * @param centerFreq1 the center frequency in MHz of second channel segment
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setCenterFreq1Mhz(@IntRange(from = 0) int centerFreq1) {
+            mCenterFrequency1Mhz = centerFreq1;
+            return this;
+        }
+
+        /**
+         * Sets the preamble encoding for the protocol.
+         * <p>
+         * Note: The preamble is used as a hint, and the underlying WiFi subsystem may use it, or
+         * select an alternate based on negotiation of Peer capability or concurrency management.
+         * </p>
+         *
+         * @param preamble the preamble encoding
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setPreamble(int preamble) {
+            mPreamble = ResponderConfig.translateFromScanResultToLocalPreamble(preamble);
+            return this;
+        }
+
+        /**
+         * Sets the channel bandwidth.
+         * <p>
+         * Note: The channel bandwidth is used as a hint, and the underlying WiFi subsystem may use
+         * it, or select an alternate based on negotiation of Peer capability or concurrency
+         * management.
+         * </p>
+         *
+         * @param channelWidth the bandwidth of the channel in MHz
+         * @return The builder to facilitate chaining
+         *         {@code builder.setXXX(..).setXXX(..)}.
+         * @hide
+         */
+        @NonNull
+        public Builder setChannelWidth(int channelWidth) {
+            mChannelWidth =
+                    ResponderConfig.translateFromScanResultToLocalChannelWidth(channelWidth);
+            return this;
+        }
+
         /**
          * Build {@link SubscribeConfig} given the current requests made on the
          * builder.

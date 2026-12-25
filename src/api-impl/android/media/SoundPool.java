@@ -18,6 +18,10 @@ import java.util.ArrayDeque;
  * streams with priority, loop, rate and volume. The native side (libavformat/libavcodec like MediaPlayer)
  * mixes the streams of a pool into one stream of the audio device. */
 public class SoundPool {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 
 	private long nativePool;
 	private int nextSampleId;

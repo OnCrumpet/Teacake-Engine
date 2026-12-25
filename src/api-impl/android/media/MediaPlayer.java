@@ -28,6 +28,10 @@ import java.util.UUID;
  * more than 40 ms late is dropped, like NuPlayer's renderer does. The listeners are called on the
  * looper of the thread that created the player, like AOSP's. */
 public class MediaPlayer implements AudioRouting {
+	static {
+		System.loadLibrary("atl_media");
+	}
+
 	// constants of API 36 that native code and reflection look up by name
 	public static final int MEDIA_ERROR_NOT_VALID_FOR_PROGRESSIVE_PLAYBACK = 200;
 	public static final int MEDIA_INFO_AUDIO_NOT_PLAYING = 804;

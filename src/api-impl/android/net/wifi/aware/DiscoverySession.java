@@ -1,6 +1,21 @@
+/*
+ * Copyright (C) 2016 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package android.net.wifi.aware;
 
-/* AOSP android/net/wifi/aware/DiscoverySession.java */
 import static android.net.wifi.aware.Characteristics.WIFI_AWARE_CIPHER_SUITE_NCS_PK_PASN_128;
 
 import android.annotation.NonNull;
@@ -11,7 +26,6 @@ import android.util.CloseGuard;
 import android.util.Log;
 
 
-import com.android.internal.annotations.VisibleForTesting;
 
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
@@ -37,11 +51,43 @@ public class DiscoverySession implements AutoCloseable {
 
     private static final int MAX_SEND_RETRY_COUNT = 5;
 
-                
+    /** @hide */
+    protected WeakReference<WifiAwareManager> mMgr;
+    /** @hide */
+    protected final int mClientId;
+    /** @hide */
+    protected final int mSessionId;
+    /** @hide */
+    protected boolean mTerminated = false;
+
     private final CloseGuard mCloseGuard = new CloseGuard();
 
-    
-    
+    /**
+     * Return the maximum permitted retry count when sending messages using
+     * {@link #sendMessage(PeerHandle, int, byte[], int)}.
+     *
+     * @return Maximum retry count when sending messages.
+     *
+     * @hide
+     */
+    public static int getMaxSendRetryCount() {
+        return MAX_SEND_RETRY_COUNT;
+    }
+
+    /** @hide */
+    public DiscoverySession(WifiAwareManager manager, int clientId, int sessionId) {
+        if (VDBG) {
+            Log.v(TAG, "New discovery session created: manager=" + manager + ", clientId="
+                    + clientId + ", sessionId=" + sessionId);
+        }
+
+        mMgr = new WeakReference<>(manager);
+        mClientId = clientId;
+        mSessionId = sessionId;
+
+        mCloseGuard.open("close");
+    }
+
     /**
      * Destroy the publish or subscribe session - free any resources, and stop
      * transmitting packets on-air (for an active session) or listening for
@@ -67,11 +113,114 @@ public class DiscoverySession implements AutoCloseable {
         Reference.reachabilityFence(this);
     }
 
-    
-    
-    
-    
-    
+    /**
+     * Sets the status of the session to terminated - i.e. an indication that
+     * already terminated rather than executing a termination.
+     *
+     * @hide
+     */
+    public void setTerminated() {
+        if (mTerminated) {
+            Log.w(TAG, "terminate: already terminated.");
+            return;
+        }
+
+        mTerminated = true;
+        mMgr.clear();
+        mCloseGuard.close();
+    }
+
+    /** @hide */
+    @Override
+    protected void finalize() throws Throwable {
+        try {
+            if (mCloseGuard != null) {
+                mCloseGuard.warnIfOpen();
+            }
+
+            if (!mTerminated) {
+                close();
+            }
+        } finally {
+            super.finalize();
+        }
+    }
+
+    /**
+     * Access the client ID of the Aware session.
+     *
+     * Note: internal visibility for testing.
+     *
+     * @return The internal client ID.
+     *
+     * @hide
+     */
+    public int getClientId() {
+        return mClientId;
+    }
+
+    /**
+     * Access the discovery session ID of the Aware session.
+     *
+     * Note: internal visibility for testing.
+     *
+     * @return The internal discovery session ID.
+     *
+     * @hide
+     */
+    public int getSessionId() {
+        return mSessionId;
+    }
+
+    /**
+     * Sends a message to the specified destination. Aware messages are transmitted in the context
+     * of a discovery session - executed subsequent to a publish/subscribe
+     * {@link DiscoverySessionCallback#onServiceDiscovered(PeerHandle,
+     * byte[], java.util.List)} event.
+     * <p>
+     *     Aware messages are not guaranteed delivery. Callbacks on
+     *     {@link DiscoverySessionCallback} indicate message was transmitted successfully,
+     *     {@link DiscoverySessionCallback#onMessageSendSucceeded(int)}, or transmission
+     *     failed (possibly after several retries) -
+     *     {@link DiscoverySessionCallback#onMessageSendFailed(int)}.
+     * <p>
+     *     The peer will get a callback indicating a message was received using
+     *     {@link DiscoverySessionCallback#onMessageReceived(PeerHandle,
+     *     byte[])}.
+     *
+     * @param peerHandle The peer's handle for the message. Must be a result of an
+     * {@link DiscoverySessionCallback#onServiceDiscovered(PeerHandle,
+     * byte[], java.util.List)} or
+     * {@link DiscoverySessionCallback#onMessageReceived(PeerHandle,
+     * byte[])} events.
+     * @param messageId An arbitrary integer used by the caller to identify the message. The same
+     *            integer ID will be returned in the callbacks indicating message send success or
+     *            failure. The {@code messageId} is not used internally by the Aware service - it
+     *                  can be arbitrary and non-unique.
+     * @param message The message to be transmitted.
+     * @param retryCount An integer specifying how many additional service-level (as opposed to PHY
+     *            or MAC level) retries should be attempted if there is no ACK from the receiver
+     *            (note: no retransmissions are attempted in other failure cases). A value of 0
+     *            indicates no retries. Max permitted value is {@link #getMaxSendRetryCount()}.
+     *
+     * @hide
+     */
+    public void sendMessage(@NonNull PeerHandle peerHandle, int messageId,
+            @Nullable byte[] message, int retryCount) {
+        if (mTerminated) {
+            Log.w(TAG, "sendMessage: called on terminated session");
+            return;
+        }
+
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            Log.w(TAG, "sendMessage: called post GC on WifiAwareManager");
+            return;
+        }
+
+        mgr.sendMessage(mClientId, mSessionId, peerHandle, message, messageId, retryCount);
+    }
+
     /**
      * Sends a message to the specified destination. Aware messages are transmitted in the context
      * of a discovery session - executed subsequent to a publish/subscribe
@@ -128,9 +277,9 @@ public class DiscoverySession implements AutoCloseable {
      */
     public void initiatePairingRequest(@NonNull PeerHandle peerHandle,
             @NonNull String peerDeviceAlias,
-            int cipherSuite,
+            @Characteristics.WifiAwarePairingCipherSuites int cipherSuite,
             @Nullable String password) {
-        if (!true) {
+        if (false) {
             throw new UnsupportedOperationException();
         }
         WifiAwareManager mgr = mMgr.get();
@@ -167,9 +316,9 @@ public class DiscoverySession implements AutoCloseable {
      */
     public void acceptPairingRequest(int requestId, @NonNull PeerHandle peerHandle,
             @NonNull String peerDeviceAlias,
-            int cipherSuite,
+            @Characteristics.WifiAwarePairingCipherSuites int cipherSuite,
             @Nullable String password) {
-        if (!true) {
+        if (false) {
             throw new UnsupportedOperationException();
         }
         WifiAwareManager mgr = mMgr.get();
@@ -198,7 +347,7 @@ public class DiscoverySession implements AutoCloseable {
      *                        events.
      */
     public void rejectPairingRequest(int requestId, @NonNull PeerHandle peerHandle) {
-        if (!true) {
+        if (false) {
             throw new UnsupportedOperationException();
         }
         WifiAwareManager mgr = mMgr.get();
@@ -222,13 +371,13 @@ public class DiscoverySession implements AutoCloseable {
      * @param peerHandle The peer's handle for the pairing request. Must be a result of an
      * {@link DiscoverySessionCallback#onServiceDiscovered(ServiceDiscoveryInfo)} or
      * {@link DiscoverySessionCallback#onMessageReceived(PeerHandle, byte[])} events.
-     * @param method one of the AwarePairingConfig#PAIRING_BOOTSTRAPPING_ values, should match one
-     *               of the methods received from {@link ServiceDiscoveryInfo#getPairingConfig()}
+     * @param method one of the AwarePairingConfig#PAIRING_BOOTSTRAPPING_ values, should be one of
+     *               the methods received from {@link ServiceDiscoveryInfo#getPairingConfig()}
      *               {@link AwarePairingConfig#getBootstrappingMethods()}
      */
     public void initiateBootstrappingRequest(@NonNull PeerHandle peerHandle,
-            int method) {
-        if (!true) {
+            @AwarePairingConfig.BootstrappingMethod int method) {
+        if (false) {
             throw new UnsupportedOperationException();
         }
         WifiAwareManager mgr = mMgr.get();
@@ -239,8 +388,64 @@ public class DiscoverySession implements AutoCloseable {
         mgr.initiateBootStrappingSetupRequest(mClientId, mSessionId, peerHandle, method);
     }
 
-    
-    
+    /**
+     * Put Aware connection into suspension mode to save power. Suspend mode pauses all Wi-Fi Aware
+     * activities for this discovery session including any active NDPs.
+     * <p>
+     * This method would work only for a {@link DiscoverySession} which has been created using
+     * a suspendable {@link PublishConfig} or {@link SubscribeConfig}.
+     *
+     * @see PublishConfig#isSuspendable()
+     * @see SubscribeConfig#isSuspendable()
+     * @hide
+     */
+    public void suspend() {
+        if (mTerminated) {
+            throw new IllegalStateException("Suspend called on a terminated session.");
+        }
+
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            throw new IllegalStateException("Failed to get WifiAwareManager.");
+        }
+
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+
+        mgr.suspend(mClientId, mSessionId);
+    }
+
+    /**
+     * Wake up Aware connection from suspension mode to transmit data. Resumes all paused
+     * Wi-Fi Aware activities and any associated NDPs to a state before they were suspended. Resume
+     * operation will be faster than recreating the corresponding discovery session and NDPs with
+     * the same benefit of power.
+     * <p>
+     * This method would work only for a {@link DiscoverySession} which has been created using
+     * a suspendable {@link PublishConfig} or {@link SubscribeConfig}.
+     *
+     * @see PublishConfig#isSuspendable()
+     * @see SubscribeConfig#isSuspendable()
+     * @hide
+     */
+    public void resume() {
+        if (mTerminated) {
+            throw new IllegalStateException("Resume called on a terminated session.");
+        }
+
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            throw new IllegalStateException("Failed to get WifiAwareManager.");
+        }
+
+        if (false) {
+            throw new UnsupportedOperationException();
+        }
+
+        mgr.resume(mClientId, mSessionId);
+    }
+
     /**
      * Create a {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} for
      * an unencrypted WiFi Aware connection (link) to the specified peer. The
@@ -354,4 +559,65 @@ public class DiscoverySession implements AutoCloseable {
                 passphrase);
     }
 
+    /**
+     * Create a {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} for
+     * an encrypted WiFi Aware connection (link) to the specified peer. The
+     * {@link android.net.NetworkRequest.Builder#addTransportType(int)} should be set to
+     * {@link android.net.NetworkCapabilities#TRANSPORT_WIFI_AWARE}.
+     * <p>
+     * This method should be used when setting up a connection with a peer discovered through Aware
+     * discovery or communication (in such scenarios the MAC address of the peer is shielded by
+     * an opaque peer ID handle). If an Aware connection is needed to a peer discovered using other
+     * OOB (out-of-band) mechanism then use the alternative
+     * {@link WifiAwareSession#createNetworkSpecifierPmk(int, byte[], byte[])} method - which uses
+     * the peer's MAC address.
+     * <p>
+     * Note: per the Wi-Fi Aware specification the roles are fixed - a Subscriber is an INITIATOR
+     * and a Publisher is a RESPONDER.
+     * @deprecated Use the replacement {@link WifiAwareNetworkSpecifier.Builder}.
+     *
+     * @param peerHandle The peer's handle obtained through
+     * {@link DiscoverySessionCallback#onServiceDiscovered(PeerHandle,
+     * byte[], java.util.List)} or
+     * {@link DiscoverySessionCallback#onMessageReceived(PeerHandle,
+     * byte[])}. On a RESPONDER this value is used to gate the acceptance of a connection request
+     *                   from only that peer.
+     * @param pmk A PMK (pairwise master key, see IEEE 802.11i) specifying the key to use for
+     *            encrypting the data-path. Use the
+     *            {@link #createNetworkSpecifierPassphrase(PeerHandle, String)} to specify a
+     *            Passphrase or {@link #createNetworkSpecifierOpen(PeerHandle)} to specify an
+     *            open (unencrypted) link.
+     *
+     * @return A {@link NetworkSpecifier} to be used to construct
+     * {@link android.net.NetworkRequest.Builder#setNetworkSpecifier(NetworkSpecifier)} to pass to
+     * {@link android.net.ConnectivityManager#requestNetwork(android.net.NetworkRequest,
+     * android.net.ConnectivityManager.NetworkCallback)}
+     * [or other varieties of that API].
+     *
+     * @hide
+     */
+    @Deprecated
+    public NetworkSpecifier createNetworkSpecifierPmk(@NonNull PeerHandle peerHandle,
+            @NonNull byte[] pmk) {
+        if (!WifiAwareUtils.validatePmk(pmk)) {
+            throw new IllegalArgumentException("PMK must 32 bytes");
+        }
+
+        if (mTerminated) {
+            Log.w(TAG, "createNetworkSpecifierPmk: called on terminated session");
+            return null;
+        }
+
+        WifiAwareManager mgr = mMgr.get();
+        if (mgr == null) {
+            Log.w(TAG, "createNetworkSpecifierPmk: called post GC on WifiAwareManager");
+            return null;
+        }
+
+        int role = this instanceof SubscribeDiscoverySession
+                ? WifiAwareManager.WIFI_AWARE_DATA_PATH_ROLE_INITIATOR
+                : WifiAwareManager.WIFI_AWARE_DATA_PATH_ROLE_RESPONDER;
+
+        return mgr.createNetworkSpecifier(mClientId, role, mSessionId, peerHandle, pmk, null);
     }
+}
