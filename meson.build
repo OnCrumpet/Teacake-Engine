@@ -427,6 +427,12 @@ shared_module('atl_webext', 'src/webext/atl_webext.c',
               install: true,
               install_dir: webext_dir)
 
+# the sounds and videos of an app's file:///android_asset/ pages; GStreamer finds its plugins in this directory
+shared_module('gstatlasset', 'src/webext/atl_gst_asset.c',
+              dependencies: [ dependency('gstreamer-base-1.0'), dependency('gio-unix-2.0') ],
+              install: true,
+              install_dir: get_option('libdir') / 'gstreamer-1.0')
+
 # atl.gresources.xml
 resources = gnome.compile_resources('com.gitlab.android_translation_layer.android_translation_layer', files('src/main-executable/atl.gresource.xml'))
 

@@ -1588,6 +1588,12 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		return ev;
 	}
 
+	/* AOSP's validatePointerIndex(); apps catch this when a finger has left */
+	private void checkPointerIndex(int pointerIndex) {
+		if (pointerIndex < 0 || pointerIndex >= ids.length)
+			throw new IllegalArgumentException("pointerIndex out of range");
+	}
+
 	private static final int MAX_POINTERS = 16;
 	private static final int MAX_SAMPLES = 0xFFFF; // UINT16_MAX, Input.h
 
@@ -1701,6 +1707,9 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	                                 PointerCoords[] pointerCoords, int metaState, int buttonState,
 	                                 float xPrecision, float yPrecision, int deviceId,
 	                                 int edgeFlags, int source, int flags) {
+		// as AOSP's nativeInitialize(); React Native's gestures catch this
+		if (pointerCount < 1 || pointerCount > MAX_POINTERS)
+			throw new IllegalArgumentException("pointerCount must be 1.." + MAX_POINTERS);
 		MotionEvent ev = obtain();
 		// ev.mNativePtr = nativeInitialize(ev.mNativePtr,
 		//                                  deviceId, source, action, flags, edgeFlags, metaState, buttonState,
@@ -2352,6 +2361,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	@Export
 	public final int getPointerId(int pointerIndex) {
+		checkPointerIndex(pointerIndex);
 		return ids[pointerIndex];
 	}
 
@@ -2403,6 +2413,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	@Export("getXAt")
 	public final float getX(int pointerIndex) {
+		checkPointerIndex(pointerIndex);
 		return coords[4 * pointerIndex + X_OFFSET];
 	}
 
@@ -2419,14 +2430,17 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	@Export("getYAt")
 	public final float getY(int pointerIndex) {
+		checkPointerIndex(pointerIndex);
 		return coords[4 * pointerIndex + Y_OFFSET];
 	}
 
 	public final float getRawX(int pointerIndex) {
+		checkPointerIndex(pointerIndex);
 		return coords[4 * pointerIndex + RAW_X_OFFSET];
 	}
 
 	public final float getRawY(int pointerIndex) {
+		checkPointerIndex(pointerIndex);
 		return coords[4 * pointerIndex + RAW_Y_OFFSET];
 	}
 

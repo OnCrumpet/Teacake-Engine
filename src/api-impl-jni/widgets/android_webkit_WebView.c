@@ -38,31 +38,48 @@ static GtkWidget *web_view_wrapper(GtkWidget *web_view)
 	return wrapper ? wrapper : gtk_widget_get_parent(web_view);
 }
 
+/* What an android-asset: URL's path names; its length goes to *size. android-asset:/// stands in for file:/// (see
+ * WebView.loadUrl()). Only file:///android_asset/ is backed by the APK. Anything else, e.g. an absolute path resolved
+ * against an asset base URL, is a local file, as on Android. A page names its assets with that absolute path too
+ * (<link href="/android_asset/style.css">). */
+static GInputStream *asset_open(JNIEnv *env, jobject this, const char *path, goffset *size, gboolean *is_asset, GError **error)
+{
+	g_autofree gchar *asset_path = g_str_has_prefix(path, "/android_asset/") ? g_strconcat("/assets/", path + strlen("/android_asset/"), NULL) : NULL;
+	if (asset_path)
+		path = asset_path;
+	*is_asset = g_str_has_prefix(path, "/assets/");
+	if (!*is_asset) {
+		g_autofree gchar *file_uri = g_strconcat("file://", path, NULL);
+		g_autoptr(GFile) file = g_file_new_for_uri(file_uri);
+		g_autoptr(GFileInputStream) stream = g_file_read(file, NULL, error);
+		g_autoptr(GFileInfo) info = stream ? g_file_input_stream_query_info(stream, G_FILE_ATTRIBUTE_STANDARD_SIZE, NULL, error) : NULL;
+		if (!info)
+			return NULL;
+		*size = g_file_info_get_size(info);
+		return G_INPUT_STREAM(g_steal_pointer(&stream));
+	}
+	path += 1; // remove the leading '/'
+	jobject asset_manager_obj = J__WebView__internalGetAssetManager(env, this);
+	struct AssetManager *asset_manager = _PTR(_GET_LONG_FIELD(asset_manager_obj, "mObject"));
+	(*env)->DeleteLocalRef(env, asset_manager_obj);
+	AssetManager_lock(asset_manager);
+	struct Asset *asset = AssetManager_openNonAsset(asset_manager, path, ACCESS_STREAMING);
+	AssetManager_unlock(asset_manager);
+	if (asset == NULL) {
+		// like the Android WebView: a missing asset is a failed load, not a crash
+		android_log_printf(ANDROID_LOG_WARN, "WebView", "asset not found: %s\n", path);
+		g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "asset not found: %s", path);
+		return NULL;
+	}
+	*size = Asset_getLength(asset);
+	return asset_input_stream_new(asset);
+}
+
 static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
 {
 	const gchar *path = webkit_uri_scheme_request_get_path(request);
 	if (path == NULL)
 		return;
-	/* android-asset:/// stands in for file:/// (see WebView.loadUrl()). Only file:///android_asset/
-	 * is backed by the APK. Anything else, e.g. an absolute path resolved against an asset base URL,
-	 * is a local file, as on Android. A page names its assets with that absolute path too
-	 * (<link href="/android_asset/style.css">). */
-	g_autofree gchar *asset_path = g_str_has_prefix(path, "/android_asset/") ? g_strconcat("/assets/", path + strlen("/android_asset/"), NULL) : NULL;
-	if (asset_path)
-		path = asset_path;
-	if (!g_str_has_prefix(path, "/assets/")) {
-		g_autofree gchar *file_uri = g_strconcat("file://", path, NULL);
-		g_autoptr(GFile) file = g_file_new_for_uri(file_uri);
-		g_autoptr(GError) error = NULL;
-		g_autoptr(GFileInputStream) stream = g_file_read(file, NULL, &error);
-		g_autoptr(GFileInfo) info = stream ? g_file_input_stream_query_info(stream, G_FILE_ATTRIBUTE_STANDARD_SIZE, NULL, &error) : NULL;
-		if (info)
-			webkit_uri_scheme_request_finish(request, G_INPUT_STREAM(stream), g_file_info_get_size(info), NULL);
-		else
-			webkit_uri_scheme_request_finish_error(request, error);
-		return;
-	}
-	path += 1; // remove the leading '/'
 	GtkWidget *parent = web_view_wrapper(GTK_WIDGET(webkit_uri_scheme_request_get_web_view(request)));
 	if (!WRAPPER_IS_WIDGET(parent)) { // the WebView was destroyed
 		GError *error = g_error_new(G_IO_ERROR, G_IO_ERROR_CANCELLED, "WebView destroyed");
@@ -78,23 +95,27 @@ static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointe
 		g_error_free(error);
 		return;
 	}
-	jobject asset_manager_obj = J__WebView__internalGetAssetManager(env, this);
+	goffset size;
+	gboolean is_asset;
+	g_autoptr(GError) error = NULL;
+	g_autoptr(GInputStream) stream = asset_open(env, this, path, &size, &is_asset, &error);
 	(*env)->DeleteLocalRef(env, this);
-	struct AssetManager *asset_manager = _PTR(_GET_LONG_FIELD(asset_manager_obj, "mObject"));
-	AssetManager_lock(asset_manager);
-	struct Asset *asset = AssetManager_openNonAsset(asset_manager, path, ACCESS_STREAMING);
-	AssetManager_unlock(asset_manager);
-	if (asset == NULL) {
-		// like the Android WebView: a missing asset is a failed load, not a crash
-		android_log_printf(ANDROID_LOG_WARN, "WebView", "asset not found: %s\n", path);
-		GError *error = g_error_new(G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "asset not found: %s", path);
+	if (!stream) {
 		webkit_uri_scheme_request_finish_error(request, error);
-		g_error_free(error);
 		return;
 	}
-	GInputStream *stream = asset_input_stream_new(asset);
-	webkit_uri_scheme_request_finish(request, stream, Asset_getLength(asset), NULL);
-	g_object_unref(stream);
+	if (!is_asset) {
+		webkit_uri_scheme_request_finish(request, stream, size, NULL);
+		return;
+	}
+	/* A script may read the app's own assets. Android refuses that to file: pages by default, but these look at
+	 * location.protocol and take another way then, which they do not for android-asset: (JClic). Files other than
+	 * assets go without this header, so they keep to setAllowFileAccessFromFileURLs(). */
+	g_autoptr(WebKitURISchemeResponse) response = webkit_uri_scheme_response_new(stream, size);
+	SoupMessageHeaders *headers = soup_message_headers_new(SOUP_MESSAGE_HEADERS_RESPONSE);
+	soup_message_headers_append(headers, "Access-Control-Allow-Origin", "*");
+	webkit_uri_scheme_response_set_http_headers(response, headers);
+	webkit_uri_scheme_request_finish_with_response(request, response);
 }
 
 /* The Java bridge (addJavascriptInterface()): a call from the page is a synchronous XMLHttpRequest to this
@@ -296,6 +317,8 @@ static gboolean frame_scripts_reply(JNIEnv *env, const char *request, GOutputStr
 	return g_output_stream_write_all(out, reply->str, reply->len, NULL, NULL, NULL);
 }
 
+static gboolean media_reply(JNIEnv *env, const char *uri, GOutputStream *out);
+
 static gboolean intercept_connection_cb(GThreadedSocketService *service, GSocketConnection *connection, GObject *source, gpointer user_data)
 {
 	JNIEnv *env;
@@ -308,6 +331,13 @@ static gboolean intercept_connection_cb(GThreadedSocketService *service, GSocket
 		 * "<count>\n" and count times "<length>\n<bytes>" */
 		if (g_str_has_prefix(line, "S\t")) {
 			gboolean ok = frame_scripts_reply(env, line + 2, out);
+			g_free(line);
+			if (!ok)
+				break;
+			continue;
+		}
+		if (g_str_has_prefix(line, "A\t")) {
+			gboolean ok = media_reply(env, line + 2, out);
 			g_free(line);
 			if (!ok)
 				break;
@@ -354,6 +384,60 @@ static char **intercept_parse(GBytes *bytes, GBytes **body)
 	g_autofree char *head = g_strndup(data, head_length);
 	*body = g_bytes_new_from_bytes(bytes, end ? head_length + 2 : size, end ? size - head_length - 2 : 0);
 	return g_strsplit(head, "\n", -1);
+}
+
+/* "A\t<URL>\n": a sound or video file of a page with an android-asset: or atl-intercept: URL (atl_gst_asset.c), answered
+ * by "<length>\n<bytes>", or by "-1\n" */
+static gboolean media_reply(JNIEnv *env, const char *uri, GOutputStream *out)
+{
+	goffset size = -1;
+	g_autoptr(GInputStream) stream = NULL;
+	g_autofree guint64 *pages = NULL;
+	guint count = 0;
+	g_mutex_lock(&intercept_lock);
+	GBytes *bytes = NULL; // the answer that send_request_cb() of atl_webext.c just asked for
+	g_autofree gpointer key = NULL;
+	if (!g_hash_table_contains(intercept_main, uri))
+		g_hash_table_steal_extended(intercept_responses, uri, &key, (gpointer *)&bytes);
+	pages = g_new(guint64, g_hash_table_size(intercept_pages) + 1);
+	GHashTableIter iter;
+	gpointer id;
+	g_hash_table_iter_init(&iter, intercept_pages);
+	while (g_hash_table_iter_next(&iter, &id, NULL))
+		pages[count++] = GPOINTER_TO_UINT(id);
+	g_mutex_unlock(&intercept_lock);
+	g_autofree char *original = intercept_original_uri(uri);
+	if (original) {
+		for (guint i = 0; !bytes && i < count; i++)
+			bytes = intercept_ask(env, pages[i], original, "GET", "", FALSE);
+		if (bytes) {
+			g_autoptr(GBytes) body = NULL;
+			g_auto(GStrv) head = intercept_parse(bytes, &body);
+			if (head[0] && atoi(head[0]) < 400) {
+				size = g_bytes_get_size(body);
+				stream = g_memory_input_stream_new_from_bytes(body);
+			}
+		}
+	} else {
+		g_autoptr(GUri) parsed = g_uri_parse(uri, G_URI_FLAGS_NONE, NULL);
+		(*env)->PushLocalFrame(env, 16);
+		jobject this = NULL; // the app has one set of assets, so any of its WebViews will do
+		g_mutex_lock(&intercept_lock);
+		for (guint i = 0; !this && i < count; i++) {
+			jweak weak = g_hash_table_lookup(intercept_pages, GUINT_TO_POINTER(pages[i]));
+			this = weak ? (*env)->NewLocalRef(env, weak) : NULL;
+		}
+		g_mutex_unlock(&intercept_lock);
+		gboolean is_asset;
+		if (parsed && this)
+			stream = asset_open(env, this, g_uri_get_path(parsed), &size, &is_asset, NULL);
+		(*env)->PopLocalFrame(env, NULL);
+	}
+	g_clear_pointer(&bytes, g_bytes_unref);
+	g_autofree char *length = g_strdup_printf("%" G_GOFFSET_FORMAT "\n", stream ? size : -1);
+	if (!g_output_stream_write_all(out, length, strlen(length), NULL, NULL, NULL))
+		return FALSE;
+	return !stream || g_output_stream_splice(out, stream, G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE, NULL, NULL) == size;
 }
 
 /* The relative URLs in an intercepted response: WebKit would resolve them against the atl-intercept: URL the response
@@ -1912,6 +1996,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 		webkit_web_context_register_uri_scheme(webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview)), "android-asset", asset_uri_scheme_request_cb, NULL, NULL);
 		webkit_security_manager_register_uri_scheme_as_local(webkit_web_context_get_security_manager(webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview))), "android-asset");
 		WebKitWebContext *web_context = webkit_web_view_get_context(WEBKIT_WEB_VIEW(webview));
+		webkit_security_manager_register_uri_scheme_as_cors_enabled(webkit_web_context_get_security_manager(web_context), "android-asset");
 		webkit_web_context_register_uri_scheme(web_context, JAVA_BRIDGE_SCHEME, java_bridge_request_cb, NULL, NULL);
 		webkit_security_manager_register_uri_scheme_as_cors_enabled(webkit_web_context_get_security_manager(web_context), JAVA_BRIDGE_SCHEME);
 		webkit_security_manager_register_uri_scheme_as_secure(webkit_web_context_get_security_manager(web_context), JAVA_BRIDGE_SCHEME);

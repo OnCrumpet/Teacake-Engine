@@ -212,6 +212,9 @@ G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebK
 		lost_connection(error);
 		return;
 	}
+	// for atl_gst_asset.c, and WebKit's permission to give these URLs to GStreamer
+	g_setenv("ATL_WEBEXT_SOCKET", g_variant_get_string(user_data, NULL), TRUE);
+	g_setenv("WEBKIT_GST_ALLOWED_URI_PROTOCOLS", "android-asset,atl-intercept", TRUE);
 	/* a page waits for each answer: an app that does not answer at all costs it this long once */
 	g_socket_set_timeout(g_socket_connection_get_socket(connection), 10);
 	replies = g_data_input_stream_new(g_io_stream_get_input_stream(G_IO_STREAM(connection)));

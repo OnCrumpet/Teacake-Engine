@@ -2014,6 +2014,23 @@ public class Window {
 		dispatchWindowAttributesChanged(attrs);
 	}
 
+	/* AOSP Window: hints to the display's frame rate chooser */
+	public void setFrameRateBoostOnTouchEnabled(boolean enabled) {
+		getAttributes().setFrameRateBoostOnTouchEnabled(enabled);
+	}
+
+	public boolean getFrameRateBoostOnTouchEnabled() {
+		return getAttributes().getFrameRateBoostOnTouchEnabled();
+	}
+
+	public void setFrameRatePowerSavingsBalanced(boolean enabled) {
+		getAttributes().setFrameRatePowerSavingsBalanced(enabled);
+	}
+
+	public boolean isFrameRatePowerSavingsBalanced() {
+		return getAttributes().isFrameRatePowerSavingsBalanced();
+	}
+
 	public void setWindowAnimations(int resId) {
 		params.windowAnimations = resId;
 		dispatchWindowAttributesChanged(params);
