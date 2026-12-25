@@ -1407,7 +1407,9 @@ public final class System {
             throw new NullPointerException("name == null");
         }
 
-        return Libcore.os.getenv(name);
+        String value = Libcore.os.getenv(name);
+        // ATL: ART itself must not see it, it would look for its own files there
+        return value == null && name.equals("ANDROID_ROOT") ? "/system" : value;
     }
 
 

@@ -143,6 +143,11 @@ class UnixFileSystem extends FileSystem {
     private ExpiringCache javaHomePrefixCache = new ExpiringCache();
 
     public String canonicalize(String path) throws IOException {
+        // ATL: /system leads to files of this computer by links; on Android its files are where their names say, and
+        // apps check that (Godot reads fonts only below ANDROID_ROOT)
+        if (path.startsWith("/system/") && !path.contains("/.") && !path.contains("//") && !path.endsWith("/")) {
+            return path;
+        }
         if (!useCanonCaches) {
             return canonicalize0(path);
         } else {
