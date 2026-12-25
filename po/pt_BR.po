@@ -1031,6 +1031,23 @@ msgstr "nenhuma tela para perguntar se {app} deve ser desinstalado"
 msgid "Uninstalling {app} cancelled"
 msgstr "Desinstalação de {app} cancelada"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use your files?"
+msgstr "Permitir que {app} use seus arquivos?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see your pictures, videos, music and documents, and change what is in Downloads."
+msgstr "Ele poderá ver suas imagens, vídeos, músicas e documentos, e alterar o que está em Downloads."
+
+#: src/apk_starter/install_request.py
+msgid "Don't allow"
+msgstr "Não permitir"
+
+#: src/apk_starter/install_request.py
+msgid "Allow"
+msgstr "Permitir"
+
 #: src/apk_starter/launch.py:31
 #, python-brace-format
 msgid "invalid --size, expected WxH: {value}"

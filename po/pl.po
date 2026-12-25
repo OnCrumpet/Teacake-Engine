@@ -1032,6 +1032,23 @@ msgstr "brak ekranu, aby zapytać o odinstalowanie {app}"
 msgid "Uninstalling {app} cancelled"
 msgstr "Odinstalowanie {app} anulowane"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use your files?"
+msgstr "Zezwolić aplikacji {app} na używanie twoich plików?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see your pictures, videos, music and documents, and change what is in Downloads."
+msgstr "Będzie ona mogła zobaczyć twoje obrazy, filmy, muzykę i dokumenty oraz zmieniać zawartość folderu Pobrane."
+
+#: src/apk_starter/install_request.py
+msgid "Don't allow"
+msgstr "Nie zezwalaj"
+
+#: src/apk_starter/install_request.py
+msgid "Allow"
+msgstr "Zezwól"
+
 #: src/apk_starter/launch.py:31
 #, python-brace-format
 msgid "invalid --size, expected WxH: {value}"

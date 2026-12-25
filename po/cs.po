@@ -1025,6 +1025,23 @@ msgstr "žádná obrazovka pro dotaz na odinstalaci {app}"
 msgid "Uninstalling {app} cancelled"
 msgstr "Odinstalace {app} zrušena"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use your files?"
+msgstr "Povolit aplikaci {app} používat vaše soubory?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see your pictures, videos, music and documents, and change what is in Downloads."
+msgstr "Uvidí pak vaše obrázky, videa, hudbu a dokumenty a bude moci měnit obsah složky Stažené."
+
+#: src/apk_starter/install_request.py
+msgid "Don't allow"
+msgstr "Nepovolit"
+
+#: src/apk_starter/install_request.py
+msgid "Allow"
+msgstr "Povolit"
+
 #: src/apk_starter/launch.py:31
 #, python-brace-format
 msgid "invalid --size, expected WxH: {value}"

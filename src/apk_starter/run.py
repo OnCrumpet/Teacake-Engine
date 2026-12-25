@@ -94,10 +94,12 @@ def _emit_stderr(chunk: bytes) -> None:
 
 
 def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[str, str],
-            ended: dict | None = None, confine: Callable[[], None] | None = None) -> int:
+            ended: dict | None = None, confine: Callable[[], None] | None = None,
+            renew: Callable[[], tuple[dict[str, str], Callable[[], None] | None]] | None = None) -> int:
     """ATL's exit status (128+N for signal N, also when ART reported a fatal signal N and then hard-exited);
     `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU;
-    `confine` runs in the new process before ATL (confine.py)."""
+    `confine` runs in the new process before ATL (confine.py);
+    `renew` gives the environment and `confine` anew when the app starts again: the user may have allowed more."""
     logf = None
     if log is not None:
         try:
@@ -116,6 +118,8 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
         if rc != EXIT_RESTART or restarts == MAX_RESTARTS:
             break
         restarts += 1
+        if renew is not None:
+            env, confine = renew()
         if logf:
             logf.write(("" if last == b"\n" else "\n").encode() + f"{HEADER_PREFIX}restart\n".encode())
             logf.flush()

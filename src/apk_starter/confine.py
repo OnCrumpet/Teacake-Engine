@@ -9,7 +9,7 @@ An app can use:
 - its data folder and XDG folders of its own; ART's code and the installed APKs read only, as on Android;
 - microG's data (Play Services run in the app's own process) and the keyring of ATL's accounts;
 - the user's Pictures, Videos, Music and Documents (read only) and Downloads, if its manifest names the permission for
-  them and it is not switched off in the window. Without it, it gets a folder of its own in Downloads, where also goes
+  them and the user allows it when the app asks. Without it, it gets a folder of its own in Downloads, where also goes
   what an app saves in Music, Pictures, ... (ATL's saved_files.c);
 - the internet, if its manifest asks for android.permission.INTERNET.
 
@@ -30,7 +30,9 @@ import secrets
 import shutil
 import socket
 import struct
+import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
@@ -159,6 +161,7 @@ class Confined(isolation.Sandbox):
         self.relay, self.bus = self.sockets / f"{name}.relay", self.sockets / f"{name}.bus"
         self.saved: Path | None = None          # the app's folder in Downloads
         self.apply: Callable[[], None] | None = None
+        self._asking = threading.Lock()
 
     def open(self) -> None:
         self.sockets.mkdir(parents=True, exist_ok=True)
@@ -178,6 +181,23 @@ class Confined(isolation.Sandbox):
             self._start_proxy()
         self._start_relay()
         self.apply = self._prepare(self._rules())
+
+    def renew(self, denied: Iterable[str]) -> None:
+        """The app starts again, and the user may have allowed more than at its first start."""
+        os.close(self._ruleset_fd)
+        self.apply = None
+        self.denied = tuple(denied)
+        self._prepare_home(self._desktop_config())
+        self.apply = self._prepare(self._rules())
+
+    def run_request(self, request: dict, fds: list[int]) -> int:
+        argv = request.get("argv")
+        if isinstance(argv, list) and len(argv) == 2 and argv[0] == "--allow-files" and isinstance(argv[1], str) \
+                and argv[1].partition("@")[0] == self.pkg and len(fds) == 2:
+            with self._asking:                                  # out here, where the app cannot answer for the user
+                return subprocess.run([str(self.paths.program()), *argv], env=dict(self.env),
+                                      stdin=subprocess.DEVNULL, stdout=fds[0], stderr=fds[1]).returncode
+        return super().run_request(request, fds)
 
     def bus_rules(self) -> list[str]:
         """What the Flatpak may do on the session bus (its manifest and what Flatpak always allows), without

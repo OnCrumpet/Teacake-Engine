@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import aurora, dexopt, diag, microg, permissions, splits, theme
+from . import aurora, confine, dexopt, diag, microg, permissions, splits, theme
 from .cli import (APP_ID, ENTRY_PREFIX, add_menu_entry, clear_data, has_menu_entry, install_files, lang_from_env,
                   microg_hint, native_notice, prepare_all, remove_app, remove_menu_entry, setup_microg, VERSION)
 from .apkinfo import read_apk_info
@@ -823,13 +823,21 @@ class Window(Gtk.ApplicationWindow):
             box.append(label(_("Permissions"), "section-title"))
 
         def switched(sw: Gtk.Switch, _param, pkg=r.package, key="") -> None:
-            denied = set(load_settings(self.paths.settings()).app(pkg).denied)
-            denied = denied - {key} if sw.get_active() else denied | {key}
-            self.save_app_setting(pkg, denied=tuple(k for k, _l, _p in permissions.GROUPS if k in denied))
+            mine = load_settings(self.paths.settings()).app(pkg)
+            denied, allowed = set(mine.denied) - {key}, set(mine.allowed) - {key}
+            if not sw.get_active():
+                denied.add(key)
+            elif key == permissions.FILES:
+                allowed.add(key)
+            self.save_app_setting(pkg, denied=tuple(k for k, _l, _p in permissions.GROUPS if k in denied),
+                                  allowed=tuple(allowed), refused=tuple(k for k in mine.refused if k != key))
         for key in keys:
             row = Gtk.Box(spacing=12)
             row.append(label(_(permissions.LABELS[key]), hexpand=True))
-            sw = Gtk.Switch(active=key not in app.denied, valign=Gtk.Align.CENTER)
+            on = key not in app.denied
+            if key == permissions.FILES and confine.enabled(self.env):      # until the user allows it
+                on = key in app.allowed
+            sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
             sw.connect("notify::active", switched, r.package, key)
             row.append(sw)
             box.append(row)

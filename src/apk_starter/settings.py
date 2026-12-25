@@ -16,6 +16,8 @@ class AppSettings:
     debug: bool = False                 # «Debug» ticked: every start of the app is recorded (archive cleaned)
     debug_full: bool = False            # «Debug full» ticked: likewise, the archive keeps everything (it wins over debug)
     denied: tuple[str, ...] = ()        # permission groups switched off (permissions.GROUPS)
+    allowed: tuple[str, ...] = ()       # permission groups the user allowed when the app asked (permissions.FILES)
+    refused: tuple[str, ...] = ()       # refused once: asked once more, as Android does, then `denied`
     sdk: int | None = None              # Android version pinned for the app; None = its targetSdk (launch.sdk_for)
     mouse_as_touch: bool = False        # «Mouse as touch»: ATL_MOUSE_AS_TOUCH, the left button is a finger
 
@@ -37,10 +39,12 @@ def _app(d: object, default_titlebar: str) -> AppSettings:
     if not isinstance(d, dict):
         return AppSettings(titlebar=default_titlebar)
     titlebar = d.get("titlebar") if d.get("titlebar") in TITLEBARS else default_titlebar
-    denied = d.get("denied") if isinstance(d.get("denied"), list) else []
+
+    def names(key: str) -> tuple[str, ...]:
+        return tuple(x for x in d[key] if isinstance(x, str)) if isinstance(d.get(key), list) else ()
     return AppSettings(titlebar=titlebar, debug=d.get("debug") is True,
                        debug_full=d.get("debug_full") is True,
-                       denied=tuple(x for x in denied if isinstance(x, str)),
+                       denied=names("denied"), allowed=names("allowed"), refused=names("refused"),
                        sdk=d["sdk"] if type(d.get("sdk")) is int and d["sdk"] in SDK_CHOICES else None,
                        mouse_as_touch=d.get("mouse_as_touch") is True)
 
@@ -62,7 +66,8 @@ def load_settings(path: Path) -> Settings:
 def save_settings(path: Path, settings: Settings) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     d = {"apps": {k: {"titlebar": v.titlebar, "debug": v.debug, **({"debug_full": True} if v.debug_full else {}),
-                     **({"denied": list(v.denied)} if v.denied else {}),
+                     **{key: list(value) for key, value in (("denied", v.denied), ("allowed", v.allowed),
+                                                            ("refused", v.refused)) if value},
                      **({"sdk": v.sdk} if v.sdk is not None else {}),
                      **({"mouse_as_touch": True} if v.mouse_as_touch else {})}
                   for k, v in settings.apps.items()}}

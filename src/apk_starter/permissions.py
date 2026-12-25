@@ -1,6 +1,7 @@
 """Permissions per app (Spec 18, Phase 3): Android's dangerous permissions by group, as the system's settings show
 them. A group switched off in the window is remembered per app (settings.json) and reaches ATL as the permissions it
-answers «denied» (ATL_DENIED_PERMISSIONS); the default is as before: all allowed."""
+answers «denied» (ATL_DENIED_PERMISSIONS); the default is as before: all allowed, except for the user's files: where
+each app has an area of its own (confine.py), the user is asked first (settings.AppSettings.allowed)."""
 from collections.abc import Iterable
 
 from .i18n import N_
@@ -18,13 +19,14 @@ GROUPS = (
                             "WRITE_CALL_LOG", "ANSWER_PHONE_CALLS")),
     ("sms", N_("SMS"), ("SEND_SMS", "RECEIVE_SMS", "READ_SMS")),
     ("storage", N_("Files and media"), ("READ_EXTERNAL_STORAGE", "WRITE_EXTERNAL_STORAGE", "READ_MEDIA_IMAGES",
-                                        "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO")),
+                                        "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "MANAGE_EXTERNAL_STORAGE")),
     ("nearby", N_("Nearby devices"), ("BLUETOOTH_SCAN", "BLUETOOTH_CONNECT", "BLUETOOTH_ADVERTISE",
                                       "NEARBY_WIFI_DEVICES")),
     ("sensors", N_("Body sensors"), ("BODY_SENSORS",)),
     ("activity", N_("Physical activity"), ("ACTIVITY_RECOGNITION",)),
     ("notifications", N_("Notifications"), ("POST_NOTIFICATIONS",)),
 )
+FILES = "storage"                       # the group that the Starter asks for
 LABELS = {key: label for key, label, _p in GROUPS}
 
 
@@ -37,3 +39,8 @@ def groups(requested: Iterable[str]) -> list[str]:
 def denied_permissions(denied: Iterable[str]) -> list[str]:
     off = set(denied)
     return sorted(P + p for key, _label, perms in GROUPS if key in off for p in perms)
+
+
+def files_open(requested: Iterable[str], allowed: Iterable[str], denied: Iterable[str]) -> bool:
+    """Does the app want the user's files, and has the user neither allowed nor refused them?"""
+    return FILES in groups(requested) and FILES not in {*allowed, *denied}

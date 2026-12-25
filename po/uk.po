@@ -1029,6 +1029,23 @@ msgstr "немає екрана, щоб запитати про видаленн
 msgid "Uninstalling {app} cancelled"
 msgstr "Видалення {app} скасовано"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use your files?"
+msgstr "Дозволити {app} використовувати ваші файли?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see your pictures, videos, music and documents, and change what is in Downloads."
+msgstr "Застосунок зможе бачити ваші зображення, відео, музику й документи та змінювати вміст теки «Завантаження»."
+
+#: src/apk_starter/install_request.py
+msgid "Don't allow"
+msgstr "Не дозволяти"
+
+#: src/apk_starter/install_request.py
+msgid "Allow"
+msgstr "Дозволити"
+
 #: src/apk_starter/launch.py:31
 #, python-brace-format
 msgid "invalid --size, expected WxH: {value}"

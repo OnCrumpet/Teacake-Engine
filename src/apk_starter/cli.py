@@ -21,11 +21,11 @@ from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
 from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
-from .permissions import denied_permissions
+from .permissions import FILES, denied_permissions, files_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
-from .settings import load_settings
+from .settings import load_settings, save_settings
 from .run import (read_build_info, run_atl)
 
 VERSION = "0.9.7"
@@ -46,7 +46,8 @@ RUN_REF = f"{APP_ID}//{_PROFILE}" if PROFILE_RE.fullmatch(_PROFILE) else APP_ID 
 # its own window.
 # Another launcher that makes the entries itself says so with APK_STARTER_MENU_ENTRIES=0.
 MENU_ENTRIES = RUN_REF == APP_ID and os.environ.get("APK_STARTER_MENU_ENTRIES") != "0"
-VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details", "--alarm")
+VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details", "--allow-files",
+                 "--alarm")
 DISPLAY_VARS = ("WAYLAND_DISPLAY", "DISPLAY")
 
 
@@ -452,6 +453,9 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
             _delete_data(paths, pkg)
             code.append(paths.data(pkg))
         dexopt.remove_code(paths, *code)   # often larger than the app
+        settings = load_settings(paths.settings())
+        if settings.app(pkg).allowed or settings.app(pkg).refused:      # installed again, it asks again, as on Android
+            save_settings(paths.settings(), settings.with_app(pkg, allowed=(), refused=()))
     return warnings
 
 
@@ -499,6 +503,7 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--install-request", metavar="APK", help=argparse.SUPPRESS)  # from an app store, via ATL
     g.add_argument("--uninstall-request", metavar="PACKAGE", help=argparse.SUPPRESS)  # likewise
     g.add_argument("--details", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app's settings: the window
+    g.add_argument("--allow-files", metavar="PACKAGE", help=argparse.SUPPRESS)  # an app wants the user's files
     g.add_argument("--alarm", metavar="PACKAGE", help=argparse.SUPPRESS)  # an alarm of the app is due (alarms.py)
     g.add_argument("--setup-microg-window", action="store_true", help=argparse.SUPPRESS)  # microG offered: the window
     g.add_argument("--setup-aurora", action="store_true",
@@ -598,6 +603,9 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if args.uninstall_request:
         from . import install_request
         return install_request.run_uninstall(paths, env, args.uninstall_request)
+    if args.allow_files:
+        from . import install_request
+        return install_request.allow_files(paths, env, args.allow_files)
     if args.details:
         from . import gui
         return gui.run(paths, env, show=args.details)
@@ -754,9 +762,14 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
                 rc = run_atl(sandbox.command(cmd, child_env), dict(env), None, {}, ended)
         elif confine.enabled(env):                 # in this sandbox, but only with its own files
             opened = [Path(unquote(urlsplit(a[6:]).path)) for a in atl_args if a.startswith("--uri=file:")]
-            with confine.Confined(paths, info, app_id, env, denied_permissions(mine.denied), opened,
-                                  child_env) as confined:
-                rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply)
+            if not args.alarm and info.target_sdk is not None and info.target_sdk < 23:
+                _allow_files_first(paths, info, env)
+            denied = _files_and_denied(paths, info, child_env)
+            with confine.Confined(paths, info, app_id, env, denied, opened, child_env) as confined:
+                def renew() -> tuple[dict[str, str], Callable[[], None] | None]:
+                    confined.renew(_files_and_denied(paths, info, child_env))
+                    return confined.child_env(child_env), confined.apply
+                rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply, renew)
         else:
             rc = run_atl(cmd, child_env, None, {}, ended)
         _tell_crash(env, info.label, rc, ended.get("gpu_lost", False))
@@ -773,6 +786,30 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         # that closing the last window always ends the Starter
         ending.set()
         background.join(COMPILE_GRACE_S)
+
+
+def _files_and_denied(paths: Paths, info: ApkInfo, child_env: dict[str, str]) -> list[str]:
+    """What the user switched off for the app, and the files until the user allows them: ATL then asks through
+    ATL_ALLOW_FILES_COMMAND and starts the app again, since a running process cannot get more than it began with."""
+    app = load_settings(paths.settings()).app(info.package)
+    denied = denied_permissions(app.denied)
+    for name in ("ATL_ASK_PERMISSIONS", "ATL_REFUSED_ONCE"):
+        child_env.pop(name, None)
+    if files_open(info.permissions, app.allowed, app.denied):
+        files = denied_permissions([FILES])
+        child_env["ATL_ASK_PERMISSIONS"] = ",".join(files)
+        if FILES in app.refused:
+            child_env["ATL_REFUSED_ONCE"] = "1"
+        denied += files
+    return denied
+
+
+def _allow_files_first(paths: Paths, info: ApkInfo, env: Mapping[str, str]) -> None:
+    """An app from before Android 6 does not ask; Android then does it when the app is opened for the first time."""
+    app = load_settings(paths.settings()).app(info.package)
+    if files_open(info.permissions, app.allowed, app.denied):
+        from . import install_request
+        install_request.allow_files(paths, env, info.package)
 
 
 def _prepare_start(paths: Paths, env: Mapping[str, str], pkg: str, apk: Path) -> list[str]:

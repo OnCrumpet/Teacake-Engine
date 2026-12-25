@@ -35,3 +35,63 @@ def test_switch_is_remembered_per_app_and_reaches_atl(tmp_path):
         "android.permission.ACCESS_BACKGROUND_LOCATION", "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION", "android.permission.CAMERA"]
     assert "ATL_DENIED_PERMISSIONS" not in build_env(p, "org.b", {"ATL_DENIED_PERMISSIONS": "x"})
+
+
+STORAGE = "android.permission.READ_MEDIA_IMAGES"
+
+
+def installed(tmp_path, monkeypatch, answers):
+    """An app that wants the user's files, and what the user will say."""
+    from types import SimpleNamespace
+    from apk_starter import cli, install_request
+    p = Paths(tmp_path / "d", tmp_path / "c", Path("/app"))
+    p.meta("org.a").parent.mkdir(parents=True)
+    p.meta("org.a").write_text("{}")
+    info = SimpleNamespace(package="org.a", label="A", permissions=[STORAGE], target_sdk=36)
+    monkeypatch.setattr(cli, "cached_apk_info", lambda *a: info)
+    monkeypatch.setattr(install_request, "_dialog", lambda *a: answers.pop(0))
+    return p, info, install_request.allow_files
+
+
+def test_the_users_files_are_asked_for(tmp_path, monkeypatch):
+    from apk_starter.cli import _files_and_denied
+    answers = ["no", "yes"]
+    p, info, allow = installed(tmp_path, monkeypatch, answers)
+    env = {}
+    assert STORAGE in _files_and_denied(p, info, env) and STORAGE in env["ATL_ASK_PERMISSIONS"].split(",")
+    assert "ATL_REFUSED_ONCE" not in env
+    assert allow(p, {}, "org.a") == 3
+    assert STORAGE in _files_and_denied(p, info, env) and env["ATL_REFUSED_ONCE"] == "1"
+    assert allow(p, {}, "org.a@x11:1") == 0
+    assert _files_and_denied(p, info, env) == [] and env == {}
+    assert allow(p, {}, "org.a") == 0 and answers == []             # not asked again
+
+
+def test_a_second_no_is_final(tmp_path, monkeypatch):
+    from apk_starter.cli import _files_and_denied
+    p, info, allow = installed(tmp_path, monkeypatch, ["no", "no"])
+    assert [allow(p, {}, "org.a") for _ in range(3)] == [3, 3, 3]
+    env = {}
+    assert STORAGE in _files_and_denied(p, info, env) and env == {}     # refused, and ATL has nothing to ask
+
+
+def test_only_apps_that_want_files_are_asked_about():
+    assert permissions.files_open([STORAGE], (), ())
+    assert permissions.files_open(["android.permission.MANAGE_EXTERNAL_STORAGE"], (), ())
+    assert not permissions.files_open(ASKED, (), ())
+    assert not permissions.files_open([STORAGE], ("storage",), ()) and not permissions.files_open([STORAGE], (), ("storage",))
+
+
+def test_an_app_asks_for_itself_only(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    import pytest
+    from apk_starter import confine
+    p = Paths(tmp_path / "d", tmp_path / "c", Path("/app"))
+    box = confine.Confined(p, SimpleNamespace(package="org.a", permissions=[]), "id", {}, ())
+    ran = []
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_k: ran.append(argv) or SimpleNamespace(returncode=0))
+    assert box.run_request({"argv": ["--allow-files", "org.a@x11:12"]}, [1, 2]) == 0
+    assert ran == [[str(p.program()), "--allow-files", "org.a@x11:12"]]
+    with pytest.raises(ValueError):
+        box.run_request({"argv": ["--allow-files", "org.b"]}, [1, 2])

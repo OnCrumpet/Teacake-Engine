@@ -10,7 +10,7 @@ import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-from .apkinfo import ApkInfo
+from .apkinfo import PACKAGE_RE, ApkInfo
 from .errors import ApkError, SignatureConflict, StarterError, describe_error
 from .i18n import _
 from .paths import Paths
@@ -56,7 +56,35 @@ def ask(info: ApkInfo, installer: str, update: bool, env: Mapping[str, str]) -> 
     return bool(answer and answer[0])
 
 
-def _dialog(env: Mapping[str, str], heading: str, body: str, buttons: list[tuple[str, str]]) -> str | None:
+def _stay_above(dialog, parent: str) -> None:
+    """Above the window of an app, another process: "x11:ID" or "wayland:HANDLE" (xdg-foreign), as portals name it."""
+    kind, _colon, handle = parent.partition(":")
+    import importlib
+    import gi
+    try:                                        # adds the calls below to the surface
+        backend = {"wayland": "GdkWayland", "x11": "GdkX11"}[kind]
+        gi.require_version(backend, "4.0")
+        importlib.import_module(f"gi.repository.{backend}")
+    except (KeyError, ValueError, ImportError):
+        return
+    dialog.set_transient_for(None)              # the hidden window
+    dialog.realize()
+    surface = dialog.get_surface()
+    if kind == "wayland" and hasattr(surface, "set_transient_for_exported"):
+        surface.set_transient_for_exported(handle)
+    elif kind == "x11" and hasattr(surface, "get_xid") and re.fullmatch("[0-9a-f]{1,8}", handle):
+        import ctypes
+        x11 = ctypes.CDLL("libX11.so.6")
+        x11.XOpenDisplay.restype = ctypes.c_void_p
+        display = ctypes.c_void_p(x11.XOpenDisplay(None))
+        if display:
+            surface.get_display().sync()        # the server knows the new window
+            x11.XSetTransientForHint(display, ctypes.c_ulong(surface.get_xid()), ctypes.c_ulong(int(handle, 16)))
+            x11.XCloseDisplay(display)
+
+
+def _dialog(env: Mapping[str, str], heading: str, body: str, buttons: list[tuple[str, str]],
+            parent: str = "") -> str | None:
     """A message or question in a small window of its own, like ask(); the button chosen, None without a display."""
     if not any(env.get(v) for v in ("WAYLAND_DISPLAY", "DISPLAY")):
         return None
@@ -73,6 +101,8 @@ def _dialog(env: Mapping[str, str], heading: str, body: str, buttons: list[tuple
         owner = Gtk.ApplicationWindow(application=a, title="APK Starter")
         d = Dialog(owner, heading, body, buttons, then=lambda rid: (answer.append(rid), a.quit()))
         d.set_application(a)
+        if parent:
+            _stay_above(d, parent)
         d.present()
     app.connect("activate", activate)
     app.run([sys.argv[0]])
@@ -197,3 +227,35 @@ def run_uninstall(paths: Paths, env: Mapping[str, str], pkg: str) -> int:
     except (StarterError, OSError) as e:
         _say(describe_error(e))
         return STATUS_FAILURE
+
+
+def allow_files(paths: Paths, env: Mapping[str, str], request: str) -> int:
+    """The app wants the user's files (permissions.FILES). Exit status 0: allowed, 3: not. As on Android, a second
+    «no» is final; the window of APK Starter has the switch."""
+    from .cli import cached_apk_info, lang_from_env, read_apk_info
+    from .permissions import FILES, files_open
+    from .settings import load_settings, save_settings
+    pkg, _at, window = request.partition("@")       # the package, and the app's window to stay above
+    if not PACKAGE_RE.fullmatch(pkg) or not paths.meta(pkg).is_file():
+        return STATUS_FAILURE
+    info = cached_apk_info(paths, paths.apk(pkg), lang_from_env(env), read_apk_info)
+    app = load_settings(paths.settings()).app(pkg)
+    if FILES in app.allowed:
+        return STATUS_SUCCESS
+    if not files_open(info.permissions, app.allowed, app.denied):
+        return STATUS_ABORTED
+    answer = _dialog(env, _("Allow {app} to use your files?").format(app=info.label),
+                     _("It can then see your pictures, videos, music and documents, and change what is in Downloads."),
+                     [("no", _("Don't allow")), ("yes", _("Allow"))], window)
+    if answer is None:
+        return STATUS_FAILURE
+    settings = load_settings(paths.settings())              # another window may have changed them meanwhile
+    app = settings.app(pkg)
+    if answer == "yes":
+        change = {"allowed": (*app.allowed, FILES), "refused": tuple(k for k in app.refused if k != FILES)}
+    elif FILES in app.refused:
+        change = {"denied": (*app.denied, FILES), "refused": tuple(k for k in app.refused if k != FILES)}
+    else:
+        change = {"refused": (*app.refused, FILES)}
+    save_settings(paths.settings(), settings.with_app(pkg, **change))
+    return STATUS_SUCCESS if answer == "yes" else STATUS_ABORTED

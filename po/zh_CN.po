@@ -994,6 +994,23 @@ msgstr "没有可用于询问是否卸载 {app} 的显示器"
 msgid "Uninstalling {app} cancelled"
 msgstr "已取消卸载 {app}"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use your files?"
+msgstr "允许 {app} 使用您的文件吗？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see your pictures, videos, music and documents, and change what is in Downloads."
+msgstr "该应用将能查看您的图片、视频、音乐和文档，并能更改“下载”中的内容。"
+
+#: src/apk_starter/install_request.py
+msgid "Don't allow"
+msgstr "不允许"
+
+#: src/apk_starter/install_request.py
+msgid "Allow"
+msgstr "允许"
+
 #: src/apk_starter/launch.py:31
 #, python-brace-format
 msgid "invalid --size, expected WxH: {value}"
