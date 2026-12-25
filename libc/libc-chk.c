@@ -142,6 +142,18 @@ void bionic___FD_SET_chk(int fd, fd_set *set)
 	FD_SET(fd, set);
 }
 
+/* glibc's __fread_chk() has the size of the buffer as its second argument */
+size_t bionic___fread_chk(void *__restrict buf, size_t size, size_t count, FILE *__restrict stream, size_t buf_size)
+{
+	size_t total;
+	if (!__builtin_mul_overflow(size, count, &total) && __builtin_expect(total > buf_size, 0)) {
+		fprintf(stderr, "*** fread write overflow detected ***\n");
+		abort();
+	}
+
+	return fread(buf, size, count, bionic_file_to_glibc_file(stream));
+}
+
 size_t bionic___fwrite_chk(const void *__restrict buf, size_t size, size_t count, FILE *__restrict stream, size_t buf_size)
 {
 	size_t total;

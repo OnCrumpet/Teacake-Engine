@@ -2,6 +2,8 @@
  * Functions whose constants or structures differ between bionic and glibc: an app passes bionic's (the values here
  * are those of the NDK's headers), glibc would misread them, or write past the end of a smaller structure.
  */
+#include <malloc.h>
+#include <threads.h>
 #include <errno.h>
 #include <fnmatch.h>
 #include <ftw.h>
@@ -780,5 +782,19 @@ int bionic_sigaction(int signal, const void *action, void *before);
 int bionic_sigaction64(int signal, const void *action, void *before)
 {
 	return bionic_sigaction(signal, action, before);
+}
+#endif
+
+#ifdef __GLIBC__
+/* bionic's struct mallinfo has the fields of glibc's as size_t, like glibc's mallinfo2 */
+struct mallinfo2 bionic_mallinfo(void)
+{
+	return mallinfo2();
+}
+
+/* bionic: mtx_plain 1, mtx_recursive 2, mtx_timed 4; glibc: 0, 1, 2 */
+int bionic_mtx_init(mtx_t *mutex, int type)
+{
+	return mtx_init(mutex, (type & 2 ? mtx_recursive : mtx_plain) | (type & 4 ? mtx_timed : mtx_plain));
 }
 #endif

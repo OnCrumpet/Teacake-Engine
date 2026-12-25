@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+#include <sched.h>
 #include "../wrapper/verbose.h"
 #include <assert.h>
 #include <dirent.h>
@@ -10,6 +12,8 @@
 #include <resolv.h> // res_init
 #include <setjmp.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -275,6 +279,34 @@ int bionic_sigismember(const bionic_sigset_t *set, int sig)
  * implicit null check becomes a crash. Without ART in the process (no sigchain_sigaction), glibc's sigaction(). */
 static int (*chained_sigaction)(int, const struct sigaction *, struct sigaction *);
 
+/* A child of clone() with the memory of its parent, but signal actions of its own (Go starts programs this way): it
+ * sets all signals to SIG_DFL before it executes the program, which must not reach the table of ART's signal chain,
+ * as the parent would have no handler for SIGSEGV any more. Digitalis calls clone() and sigaction() for the arm64
+ * libraries; those for x86_64 use system calls of their own. */
+static _Atomic int memory_sharing_children;
+static _Atomic pid_t memory_owner;
+
+int bionic_clone(int (*fn)(void *), void *stack, int flags, void *arg, ...)
+{
+	va_list ap;
+	va_start(ap, arg);
+	pid_t *parent_tid = va_arg(ap, pid_t *);
+	void *tls = va_arg(ap, void *);
+	pid_t *child_tid = va_arg(ap, pid_t *);
+	va_end(ap);
+	const bool shares = (flags & CLONE_VM) && !(flags & CLONE_SIGHAND);
+	if (shares) {
+		memory_owner = getpid();
+		memory_sharing_children++;
+	}
+	const int ret = clone(fn, stack, flags, arg, parent_tid, tls, child_tid);
+	const int err = errno;
+	if (shares && (ret < 0 || (flags & CLONE_VFORK))) /* the child has executed its program or ended */
+		memory_sharing_children--;
+	errno = err;
+	return ret;
+}
+
 int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struct bionic_sigaction *restrict oact)
 {
 	verbose("%d, %p, %p", sig, (void *)act, (void *)oact);
@@ -306,7 +338,8 @@ int bionic_sigaction(int sig, const struct bionic_sigaction *restrict act, struc
 		if (!chained_sigaction)
 			chained_sigaction = sigaction;
 	}
-	const int ret = chained_sigaction(sig, (act ? &gact : NULL), (oact ? &goact : NULL));
+	const bool in_child = memory_sharing_children && getpid() != memory_owner;
+	const int ret = (in_child ? sigaction : chained_sigaction)(sig, (act ? &gact : NULL), (oact ? &goact : NULL));
 
 	if (oact) {
 		*oact = (struct bionic_sigaction){0};
