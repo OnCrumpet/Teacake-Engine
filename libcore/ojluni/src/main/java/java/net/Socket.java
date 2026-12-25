@@ -1775,4 +1775,67 @@ class Socket implements java.io.Closeable {
     public FileDescriptor getFileDescriptor$() {
         return impl.getFileDescriptor();
     }
+
+    // Android-added (OpenJDK 9): setOption(), getOption() and supportedOptions().
+    private static java.util.Set<SocketOption<?>> options;
+
+    private static void checkOption(SocketOption<?> name) {
+        if (name == null) {
+            throw new NullPointerException();
+        }
+        if (!options().contains(name)) {
+            throw new UnsupportedOperationException("'" + name + "' not supported");
+        }
+    }
+
+    private static synchronized java.util.Set<SocketOption<?>> options() {
+        if (options == null) {
+            java.util.Set<SocketOption<?>> set = new java.util.HashSet<>();
+            set.add(StandardSocketOptions.SO_RCVBUF);
+            set.add(StandardSocketOptions.SO_REUSEADDR);
+            set.add(StandardSocketOptions.SO_SNDBUF);
+            set.add(StandardSocketOptions.SO_KEEPALIVE);
+            set.add(StandardSocketOptions.SO_LINGER);
+            set.add(StandardSocketOptions.TCP_NODELAY);
+            set.add(StandardSocketOptions.IP_TOS);
+            options = java.util.Collections.unmodifiableSet(set);
+        }
+        return options;
+    }
+
+    /**
+     * Sets the value of a socket option.
+     *
+     * @since 9
+     */
+    public <T> Socket setOption(SocketOption<T> name, T value) throws IOException {
+        checkOption(name);
+        if (isClosed()) {
+            throw new SocketException("Socket is closed");
+        }
+        getImpl().setOption(name, value);
+        return this;
+    }
+
+    /**
+     * Returns the value of a socket option.
+     *
+     * @since 9
+     */
+    public <T> T getOption(SocketOption<T> name) throws IOException {
+        checkOption(name);
+        if (isClosed()) {
+            throw new SocketException("Socket is closed");
+        }
+        return getImpl().getOption(name);
+    }
+
+    /**
+     * Returns a set of the socket options supported by this socket.
+     *
+     * @since 9
+     */
+    public java.util.Set<SocketOption<?>> supportedOptions() {
+        return options();
+    }
 }

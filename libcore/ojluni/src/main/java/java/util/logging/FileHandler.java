@@ -364,6 +364,17 @@ public class FileHandler extends StreamHandler {
     }
 
     /**
+     * As {@link #FileHandler(String, int, int, boolean)}; a file never gets larger than 2 GB here.
+     *
+     * @since 9
+     */
+    // Android-added (OpenJDK 9)
+    public FileHandler(String pattern, long limit, int count, boolean append)
+            throws IOException {
+        this(pattern, (int)Math.max(Math.min(limit, Integer.MAX_VALUE), limit < 0 ? -1 : 0), count, append);
+    }
+
+    /**
      * Initialize a <tt>FileHandler</tt> to write to a set of files
      * with optional append.  When (approximately) the given limit has
      * been written to one file, another file will be opened.  The

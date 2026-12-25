@@ -107,5 +107,19 @@ public enum ElementType {
      *
      * @since 1.8
      */
-    TYPE_USE
+    TYPE_USE,
+
+    /**
+     * Module declaration.
+     *
+     * @since 9
+     */
+    MODULE,
+
+    /**
+     * Record component
+     *
+     * @since 16
+     */
+    RECORD_COMPONENT
 }

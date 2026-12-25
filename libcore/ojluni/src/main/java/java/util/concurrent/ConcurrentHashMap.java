@@ -1241,8 +1241,9 @@ public class ConcurrentHashMap<K,V> extends AbstractMap<K,V>
      *
      * @return the set view
      */
-    // NOTE: The upstream version of this function returns KeySetView (See http://b/28099367).
-    public Set<K> keySet() {
+    // Apps built for Android 9 and newer call the one that returns KeySetView (AOSP: CovariantReturnType,
+    // presentAfter 28), others the Set<K> keySet() that javac makes for the interface (http://b/28099367).
+    public KeySetView<K,V> keySet() {
         KeySetView<K,V> ks;
         return (ks = keySet) != null ? ks : (keySet = new KeySetView<K,V>(this, null));
     }
