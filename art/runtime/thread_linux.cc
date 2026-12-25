@@ -25,6 +25,8 @@ namespace art {
 
 // The alternate signal stack SetUpAlternateSignalStack() allocated for the calling thread.
 static thread_local uint8_t* gAllocatedSignalStack = nullptr;
+// The one that the thread had before.
+static thread_local stack_t gPreviousSignalStack;
 
 static void SigAltStack(stack_t* new_stack, stack_t* old_stack) {
   if (sigaltstack(new_stack, old_stack) == -1) {
@@ -49,7 +51,7 @@ void Thread::SetUpAlternateSignalStack() {
   ss.ss_size = kHostAltSigStackSize;
   ss.ss_flags = 0;
   CHECK(ss.ss_sp != nullptr);
-  SigAltStack(&ss, nullptr);
+  SigAltStack(&ss, &gPreviousSignalStack);
   gAllocatedSignalStack = reinterpret_cast<uint8_t*>(ss.ss_sp);
 
   // Double-check that it worked.
@@ -66,11 +68,19 @@ void Thread::TearDownAlternateSignalStack() {
   gAllocatedSignalStack = nullptr;
   stack_t ss;
 
-  // Tell the kernel to stop using it.
-  ss.ss_sp = nullptr;
-  ss.ss_flags = SS_DISABLE;
-  ss.ss_size = kHostAltSigStackSize;  // Avoid ENOMEM failure with Mac OS' buggy libc.
-  SigAltStack(&ss, nullptr);
+  // Give the thread back the stack it had before it was attached: Go's runtime runs its signal handlers
+  // on one of its own and ends the process when a signal finds its thread without any ("non-Go code
+  // disabled sigaltstack"). A stack that the app has put in place since then stays.
+  SigAltStack(nullptr, &ss);
+  if (allocated_signal_stack != nullptr && ss.ss_sp == allocated_signal_stack) {
+    ss = gPreviousSignalStack;
+    ss.ss_flags &= SS_DISABLE;
+    if ((ss.ss_flags & SS_DISABLE) != 0) {
+      ss.ss_sp = nullptr;
+      ss.ss_size = kHostAltSigStackSize;  // Avoid ENOMEM failure with Mac OS' buggy libc.
+    }
+    SigAltStack(&ss, nullptr);
+  }
 
   // Free it.
   delete[] allocated_signal_stack;
