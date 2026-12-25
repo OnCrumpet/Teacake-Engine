@@ -30,7 +30,9 @@ from .run import (read_build_info, run_atl)
 
 VERSION = "0.9.7"
 COMPILE_GRACE_S = 20.0      # how long the end of the app waits for the full compile that runs in the background
-RUNNING_TRIES = 20          # seconds that a second start waits for the first one to show up
+RUNNING_TRIES = 80          # a second start waits this often for the first one to show up or to end,
+RUNNING_PAUSE_S = 0.25      # so long each time
+STOP_TRIES = 12             # an app that does not end by itself is left running after that
 COMPILE_DELAY_S = 10.0      # after a start, so that a slow computer has the first seconds for the app itself
 APP_ID = "io.github.Jimbambuli.ApkStarter"
 # A test build's menu entries and windows are its own (profile), so they do not replace those of stable.
@@ -310,6 +312,7 @@ def install_parts(paths: Paths, info: ApkInfo, parts: tuple[tuple[str, Path], ..
     from . import portal
     with package_lock(paths, info.package):
         check_signer(paths, info)
+        _stop_running(paths, info.package)
         install_app(paths, info, parts, installer)
         with contextlib.suppress(OSError):          # the first start then needs not parse the APK (F182)
             cached_apk_info(paths, paths.apk(info.package), lang, lambda p, _l: dataclasses.replace(info, path=p))
@@ -428,6 +431,7 @@ def _delete_data(paths: Paths, pkg: str) -> None:
 def clear_data(paths: Paths, pkg: str) -> None:
     """Delete the app data; the app stays installed."""
     with package_lock(paths, pkg):
+        _stop_running(paths, pkg)
         _delete_data(paths, pkg)
 
 
@@ -438,6 +442,7 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
     with package_lock(paths, pkg):
         if not paths.meta(pkg).exists() and not paths.apk(pkg).exists():
             raise UsageError(_("not installed: {package}").format(package=pkg))
+        _stop_running(paths, pkg)
         try:
             if MENU_ENTRIES:
                 portal.uninstall_launcher(pkg)
@@ -663,11 +668,30 @@ def _show_running(paths: Paths, pkg: str, app_id: str, env: Mapping[str, str]) -
                 return True
         except OSError:
             return True
-        time.sleep(1)
+        time.sleep(RUNNING_PAUSE_S)
         if lock := alarms.hold(str(_running_lock(paths, pkg))):
             lock.close()
             return False
     return True
+
+
+def _stop_running(paths: Paths, pkg: str) -> None:
+    """An app that is updated, removed or loses its data does not run on, as on Android."""
+    lock = str(_running_lock(paths, pkg))
+    if not os.path.exists(lock):
+        return
+    app_id = f"{ENTRY_PREFIX}.{pkg}"
+    path = "/" + app_id.replace(".", "/").replace("-", "_")
+    for attempt in range(STOP_TRIES):
+        if free := alarms.hold(lock):
+            free.close()
+            return
+        if attempt % 4 == 0:                            # it may be starting: it takes its name late
+            with contextlib.suppress(OSError):
+                subprocess.run(["gdbus", "call", "--session", "--dest", app_id, "--object-path", path, "--timeout", "2",
+                                "--method", "org.freedesktop.Application.ActivateAction", "forceStop", "[]", "{}"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(RUNNING_PAUSE_S)
 
 
 def _running_lock(paths: Paths, pkg: str) -> Path:
@@ -721,7 +745,7 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     else:
         parts = []
     app_id = f"{ENTRY_PREFIX}.{info.package}"
-    running = alarms.hold(str(_running_lock(paths, info.package)))      # until this process ends
+    running = alarms.hold(str(_running_lock(paths, info.package)))      # until the app has ended
     if running is None and args.alarm:
         return 0                                    # the open app sees to its alarms itself
     if running is None and not atl_args and level is None:      # (ATL hands a link over)
@@ -784,6 +808,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         _tell_crash(env, info.label, rc, ended.get("gpu_lost", False))
         return rc
     finally:
+        if running is not None:                     # the app can be opened again while this process still compiles
+            running.close()
         if debug_dir is not None:                   # one archive, as soon as the app has ended
             try:
                 diag.pack(paths, debug_dir, full=level == "debug-full")
