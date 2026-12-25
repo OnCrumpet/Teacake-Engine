@@ -6003,9 +6003,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/* AOSP View.dispatchKeyEvent(), without the input consistency verifier; the dispatcher state (tracking for
 	 * startTracking() and long presses) is the window's, see getKeyDispatcherState(). AOSP's ViewGroup.dispatchKeyEvent()
-	 * hands the key down to mFocused; here GTK delivers it to the focused widget's key controller (WrapperWidget.c). */
+	 * hands the key down to mFocused; a key of the keyboard is delivered to the focused widget's key controller by GTK
+	 * (WrapperWidget.c), one that the app sends takes AOSP's way: Flutter before 2.2 sends each key it did not use to
+	 * the root view and stops working if it does not come back. */
 	@Export
 	public boolean dispatchKeyEvent(KeyEvent event) {
+		if (event.atlFromGtk == 0 && this instanceof ViewGroup && !isFocused()) {
+			View focused = ((ViewGroup)this).getFocusedChild();
+			return focused != null && focused.dispatchKeyEvent(event);
+		}
+
 		// Give any attached key listener a first crack at the event.
 		ListenerInfo li = mListenerInfo;
 		if (li != null && li.mOnKeyListener != null && isEnabled() && li.mOnKeyListener.onKey(this, event.getKeyCode(), event)) {

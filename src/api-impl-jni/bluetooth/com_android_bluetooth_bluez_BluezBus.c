@@ -377,6 +377,8 @@ static void run_on_main(void (*func)(void *data), void *data)
 	g_cond_clear(&m.cond);
 }
 
+/* calls to BlueZ never start it (NO_AUTO_START): systemd does that when there is a Bluetooth adapter; without one
+ * its unit's condition fails, the bus gets no answer and every caller waited 25 seconds */
 static gboolean subscribe(gpointer unused)
 {
 	g_dbus_connection_signal_subscribe(bus, BLUEZ, NULL, NULL, NULL, NULL, G_DBUS_SIGNAL_FLAGS_NONE, signal_cb, NULL, NULL);
@@ -458,7 +460,7 @@ JNIEXPORT jobject JNICALL Java_com_android_bluetooth_bluez_BluezBus_nativeCallSy
 		return NULL;
 	const char *path = _CSTRING(jpath), *iface = _CSTRING(jiface), *method = _CSTRING(jmethod);
 	g_autoptr(GError) error = NULL;
-	GVariant *reply = g_dbus_connection_call_sync(bus, BLUEZ, path, iface, method, parameters, NULL, G_DBUS_CALL_FLAGS_NONE,
+	GVariant *reply = g_dbus_connection_call_sync(bus, BLUEZ, path, iface, method, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
 	                                              timeout, NULL, &error);
 	(*env)->ReleaseStringUTFChars(env, jpath, path);
 	(*env)->ReleaseStringUTFChars(env, jiface, iface);
@@ -522,7 +524,7 @@ static gboolean start_call(gpointer data)
 {
 	struct call *call = data;
 	g_dbus_connection_call_with_unix_fd_list(bus, BLUEZ, call->path, call->iface, call->method, call->parameters, NULL,
-	                                         G_DBUS_CALL_FLAGS_NONE, call->timeout, NULL, NULL, call_done, GINT_TO_POINTER(call->token));
+	                                         G_DBUS_CALL_FLAGS_NO_AUTO_START, call->timeout, NULL, NULL, call_done, GINT_TO_POINTER(call->token));
 	if (call->parameters)
 		g_variant_unref(call->parameters); /* GDBus took its own reference */
 	g_free(call->path);

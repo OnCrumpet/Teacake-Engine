@@ -28,12 +28,13 @@ static gboolean on_close_request(GtkWidget *dialog, jobject jobj)
  * Dialog.onKeyUp() closes a cancelable dialog on, as on AOSP since P. */
 #define FLAG_TRACKING 0x200
 
-static gboolean dispatch_key_flags(jobject jobj, int key_code, int action, int flags)
+static gboolean dispatch_key_flags(jobject jobj, int key_code, int action, int flags, gboolean views_had_it)
 {
 	JNIEnv *env = get_jni_env();
 	jobject key_event = J_new__KeyEvent(env, (jlong)0, (jlong)0, action, key_code, 0, 0);
 	if (flags)
 		_SET_INT_FIELD(key_event, "mFlags", flags);
+	_SET_INT_FIELD(key_event, "atlFromGtk", views_had_it);
 	jmethodID dispatch = _METHOD(_CLASS(jobj), "dispatchKeyEvent", "(Landroid/view/KeyEvent;)Z");
 	gboolean ret = (*env)->CallBooleanMethod(env, jobj, dispatch, key_event);
 	if ((*env)->ExceptionCheck(env)) {
@@ -46,7 +47,7 @@ static gboolean dispatch_key_flags(jobject jobj, int key_code, int action, int f
 
 static gboolean dispatch_key(jobject jobj, int key_code, int action)
 {
-	return dispatch_key_flags(jobj, key_code, action, 0);
+	return dispatch_key_flags(jobj, key_code, action, 0, FALSE);
 }
 
 /* The views had the key first (GTK hands it to the focused widget), each with a KeyEvent of its own. On
@@ -60,7 +61,7 @@ static gboolean on_key_pressed(GtkEventControllerKey *controller, guint keyval, 
 {
 	if (keyval != GDK_KEY_Escape)
 		return FALSE;
-	escape_down_taken = dispatch_key(jobj, KEYCODE_ESCAPE, ACTION_DOWN);
+	escape_down_taken = dispatch_key_flags(jobj, KEYCODE_ESCAPE, ACTION_DOWN, 0, TRUE);
 	return escape_down_taken;
 }
 
@@ -70,7 +71,7 @@ static gboolean on_key_released(GtkEventControllerKey *controller, guint keyval,
 		return FALSE;
 	gboolean tracked = escape_down_taken;
 	escape_down_taken = FALSE;
-	return dispatch_key_flags(jobj, KEYCODE_ESCAPE, ACTION_UP, tracked ? FLAG_TRACKING : 0);
+	return dispatch_key_flags(jobj, KEYCODE_ESCAPE, ACTION_UP, tracked ? FLAG_TRACKING : 0, TRUE);
 }
 
 /* the back button of a mouse is the back key (see atl_window_android_mouse_back()) */

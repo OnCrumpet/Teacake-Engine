@@ -1096,11 +1096,13 @@ static gboolean on_key_pressed(GtkEventControllerKey *controller, guint keyval, 
 		enter_sent = FALSE;
 	jobject key_event = J_new__KeyEvent(env, (jlong)0, (jlong)0, ACTION_DOWN, atl_android_key_code(controller, keyval, keycode), 0, atl_android_meta_state(state));
 	_SET_INT_FIELD(key_event, "unicodeValue", atl_android_unicode_char(keyval));
+	_SET_INT_FIELD(key_event, "atlFromGtk", 1);
 	gboolean ret = J__View__dispatchKeyEvent(env, wrapper->jobj, key_event);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
 	}
+	_SET_INT_FIELD(key_event, "atlFromGtk", 0); // the app may keep it and send it again (Flutter)
 	return ret;
 }
 
@@ -1119,11 +1121,13 @@ static gboolean on_key_released(GtkEventControllerKey *controller, guint keyval,
 	}
 	jobject key_event = J_new__KeyEvent(env, (jlong)0, (jlong)0, ACTION_UP, atl_android_key_code(controller, keyval, keycode), 0, atl_android_meta_state(state));
 	_SET_INT_FIELD(key_event, "unicodeValue", atl_android_unicode_char(keyval));
+	_SET_INT_FIELD(key_event, "atlFromGtk", 1);
 	gboolean ret = J__View__dispatchKeyEvent(env, wrapper->jobj, key_event);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
 	}
+	_SET_INT_FIELD(key_event, "atlFromGtk", 0); // the app may keep it and send it again (Flutter)
 	return ret;
 }
 

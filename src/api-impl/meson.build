@@ -464,6 +464,7 @@ srcs = [
 	'android/atl/ATLCalendarProvider.java',
 	'android/atl/ATLContactsProvider.java',
 	'android/atl/ATLMediaContentProvider.java',
+	'android/atl/ATLMediaPlaylists.java',
 	'android/atl/ATLSettingsProvider.java',
 	'android/atl/ATLPersonalProvider.java',
 	'android/atl/ATLRecurrence.java',

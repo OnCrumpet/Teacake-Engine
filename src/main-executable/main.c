@@ -1097,6 +1097,14 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 	init_native_bridge(env);
 
+	if (atl_process_name) {
+		J__ATLProcess__attachToMainProcess(env);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			_exit(10);
+		}
+	}
+
 	// construct Application
 	application_object = J__Context__createApplication(env, _INTPTR(window));
 	if ((*env)->ExceptionCheck(env)) {
@@ -1408,11 +1416,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 
 	if (atl_process_name) {
-		J__ATLProcess__attachToMainProcess(env);
-		if ((*env)->ExceptionCheck(env)) {
-			(*env)->ExceptionDescribe(env);
-			_exit(10);
-		}
+		J__ATLProcess__onApplicationCreated(env);
 		return; // the window stays hidden and keeps the application running
 	}
 

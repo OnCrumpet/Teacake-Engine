@@ -297,10 +297,11 @@ public class ATLMediaContentProvider extends ContentProvider {
 	 * deleted; hidden files and directories with .nomedia are left out */
 	private static void scan(SQLiteDatabase db) {
 		Set<String> present = new HashSet<>();
+		List<String> playlists = new ArrayList<>();
 		db.beginTransaction();
 		try {
 			for (String[] root : getRoots())
-				scanDirectory(db, new File(root[0]), root[1], present);
+				scanDirectory(db, new File(root[0]), root[1], present, playlists);
 			scanSystemSounds(db, present);
 			List<Long> gone = new ArrayList<>();
 			try (Cursor c = db.query("files", new String[] {"_id", "_data"}, null, null, null, null, null)) {
@@ -309,8 +310,16 @@ public class ATLMediaContentProvider extends ContentProvider {
 						gone.add(c.getLong(0));
 				}
 			}
-			for (long id : gone)
+			for (long id : gone) {
 				db.delete("files", "_id=" + id, null);
+				db.delete("audio_playlists_map", "playlist_id=" + id + " OR audio_id=" + id, null);
+			}
+			for (String path : playlists) {
+				try (Cursor c = db.query("files", new String[] {"_id"}, "_data=?", new String[] {path}, null, null, null)) {
+					if (c.moveToFirst())
+						ATLMediaPlaylists.read(db, c.getLong(0), new File(path));
+				}
+			}
 			db.setTransactionSuccessful();
 		} finally {
 			db.endTransaction();
@@ -349,7 +358,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present) {
+	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists) {
 		File[] files = dir.listFiles();
 		if (files == null || new File(dir, ".nomedia").exists())
 			return;
@@ -357,7 +366,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 			if (file.getName().startsWith("."))
 				continue;
 			if (file.isDirectory()) {
-				scanDirectory(db, file, relativePath + file.getName() + "/", present);
+				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists);
 				continue;
 			}
 			BasicFileAttributes attrs;
@@ -375,7 +384,10 @@ public class ATLMediaContentProvider extends ContentProvider {
 				if (c.moveToFirst()) {
 					if (c.getLong(1) == attrs.size() && c.getLong(2) == dateModified && relativePath.equals(c.getString(3)))
 						continue;
-					db.update("files", scanFile(file, relativePath, attrs), "_id=" + c.getLong(0), null);
+					ContentValues values = scanFile(file, relativePath, attrs);
+					db.update("files", values, "_id=" + c.getLong(0), null);
+					if (values.getAsInteger("media_type") == 4)
+						playlists.add(path);
 					continue;
 				}
 			}
@@ -384,6 +396,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 			 * nearest to that */
 			values.put("date_added", attrs.creationTime().toMillis() / 1000);
 			db.insert("files", null, values);
+			if (values.getAsInteger("media_type") == 4)
+				playlists.add(path);
 		}
 	}
 
@@ -411,6 +425,9 @@ public class ATLMediaContentProvider extends ContentProvider {
 					putAudioTypeValues(values, "/" + relativePath + file.getName());
 					putRetrieverValues(values, file, false);
 					computeAudioKeyValues(values);
+					break;
+				case 4:
+					values.put("name", extractFileName(file.getName()));
 					break;
 				case 3:
 					values.put("artist", MediaStore.UNKNOWN_STRING);
@@ -757,7 +774,19 @@ public class ATLMediaContentProvider extends ContentProvider {
 	}
 
 	/* MediaProvider.getQueryBuilder() for a query; for writing, the rows of this app only */
-	private static SQLiteQueryBuilder getQueryBuilder(int match, Uri uri, Bundle queryArgs) {
+	/* the columns of the audio files and of the map; _id is the one of the map, as in AOSP's projection map */
+	private String getPlaylistMembersTable() {
+		StringBuilder columns = new StringBuilder("m._id AS _id,m.audio_id AS audio_id,m.playlist_id AS playlist_id,m.play_order AS play_order");
+		try (Cursor c = getDatabase().rawQuery("SELECT * FROM audio LIMIT 0", null)) {
+			for (String name : c.getColumnNames()) {
+				if (!name.equals("_id"))
+					columns.append(",a.").append(name).append(" AS ").append(name);
+			}
+		}
+		return "(SELECT " + columns + " FROM audio_playlists_map m JOIN audio a ON a._id=m.audio_id)";
+	}
+
+	private SQLiteQueryBuilder getQueryBuilder(int match, Uri uri, Bundle queryArgs) {
 		SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
 		if (uri.getBooleanQueryParameter("distinct", false))
 			qb.setDistinct(true);
@@ -814,7 +843,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 				wheres.add("genre_id=" + Long.parseLong(segments.get(3)));
 				// fall-through
 			case AUDIO_GENRES_ALL_MEMBERS:
-				qb.setTables("audio");
+				/* AOSP maps the column AUDIO_ID of the members to _id */
+				qb.setTables("(SELECT *, _id AS audio_id FROM audio)");
 				break;
 			default:
 				media = false;
@@ -852,11 +882,11 @@ public class ATLMediaContentProvider extends ContentProvider {
 						wheres.add("volume_name IN (" + includeVolumes + ")");
 						break;
 					case AUDIO_PLAYLISTS_ID_MEMBERS_ID:
-						wheres.add("audio_playlists_map._id=" + Long.parseLong(segments.get(5)));
+						wheres.add("_id=" + Long.parseLong(segments.get(5)));
 						// fall-through
 					case AUDIO_PLAYLISTS_ID_MEMBERS:
-						wheres.add("playlist_id=" + Long.parseLong(segments.get(3)) + " AND audio._id=audio_id");
-						qb.setTables("audio_playlists_map, audio");
+						wheres.add("playlist_id=" + Long.parseLong(segments.get(3)));
+						qb.setTables(getPlaylistMembersTable());
 						break;
 					case AUDIO_ARTISTS_ID:
 						wheres.add("_id=" + Long.parseLong(segments.get(3)));
@@ -1097,11 +1127,20 @@ public class ATLMediaContentProvider extends ContentProvider {
 	public Uri insert(Uri uri, ContentValues initialValues) {
 		final int match = MATCHER.match(uri);
 		String defaultDir;
+		if (match == AUDIO_PLAYLISTS_ID_MEMBERS) {
+			long id = isOwnPlaylist(uri) ? ATLMediaPlaylists.add(getDatabase(), Long.parseLong(uri.getPathSegments().get(3)), initialValues.getAsLong("audio_id"),
+			                                                     initialValues.getAsInteger("play_order"))
+			                             : -1;
+			return id != -1 ? ContentUris.withAppendedId(uri, id) : null;
+		}
 		switch (match) {
 			case IMAGES_MEDIA:
 				defaultDir = "Pictures";
 				break;
 			case AUDIO_MEDIA:
+				defaultDir = "Music";
+				break;
+			case AUDIO_PLAYLISTS:
 				defaultDir = "Music";
 				break;
 			case VIDEO_MEDIA:
@@ -1122,11 +1161,20 @@ public class ATLMediaContentProvider extends ContentProvider {
 			values.remove(column);
 		String displayName = values.getAsString("_display_name");
 		String mimeType = values.getAsString("mime_type");
+		if (match == AUDIO_PLAYLISTS) {
+			/* the name of a playlist is the one of its file; others than M3U are not written here */
+			if (!TextUtils.isEmpty(values.getAsString("name")))
+				displayName = values.getAsString("name").replace('/', '_');
+			displayName = (TextUtils.isEmpty(displayName) ? String.valueOf(System.currentTimeMillis()) : displayName) + ".m3u";
+			mimeType = "audio/x-mpegurl";
+		}
 		if (TextUtils.isEmpty(displayName))
 			displayName = String.valueOf(System.currentTimeMillis());
 		/* MediaProvider.ensureFileColumns(): the extension of the MIME type, else the type of the extension */
 		if (mimeType == null) {
 			mimeType = resolveMimeType(displayName);
+		} else if (match == AUDIO_PLAYLISTS) {
+			// has its extension
 		} else if (displayName.indexOf('.') == -1 || !mimeType.equalsIgnoreCase(resolveMimeType(displayName))) {
 			String extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType);
 			if (extension != null)
@@ -1181,6 +1229,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 		Integer pending = values.getAsInteger("is_pending");
 		putPathValues(values, file, relativePath);
 		values.put("is_pending", pending != null ? pending : 0);
+		if (mediaType == 4)
+			values.put("name", extractFileName(file.getName()));
 		if (mediaType == 2) {
 			putAudioTypeValues(values, "/" + relativePath + file.getName());
 			computeAudioKeyValues(values);
@@ -1193,6 +1243,14 @@ public class ATLMediaContentProvider extends ContentProvider {
 				return MediaStore.Files.getContentUri(volumeName, id);
 			default:
 				return ContentUris.withAppendedId(uri, id);
+		}
+	}
+
+	/* the playlist of a URI of its members was made by this app */
+	private boolean isOwnPlaylist(Uri uri) {
+		try (Cursor c = getDatabase().query("audio_playlists", new String[] {"_id"}, "_id=" + Long.parseLong(uri.getPathSegments().get(3)) + " AND owner_package_name=?",
+		                                    new String[] {packageName()}, null, null, null)) {
+			return c.moveToFirst();
 		}
 	}
 
@@ -1212,6 +1270,23 @@ public class ATLMediaContentProvider extends ContentProvider {
 	 * moving it by _display_name or relative_path is not supported */
 	@Override
 	public int update(Uri uri, ContentValues initialValues, String selection, String[] selectionArgs) {
+		int match = MATCHER.match(uri);
+		if (match == AUDIO_PLAYLISTS_ID_MEMBERS || match == AUDIO_PLAYLISTS_ID_MEMBERS_ID) {
+			/* Members.moveItem() names the place in the list instead of the member's id */
+			Integer to = initialValues.getAsInteger("play_order");
+			if (to == null || !isOwnPlaylist(uri))
+				return 0;
+			long playlistId = Long.parseLong(uri.getPathSegments().get(3));
+			if (uri.getBooleanQueryParameter("move", false))
+				return ATLMediaPlaylists.move(getDatabase(), playlistId, Integer.parseInt(uri.getPathSegments().get(5)), to);
+			int from;
+			try (Cursor c = query(uri, new String[] {"play_order"}, selection, selectionArgs, null)) {
+				if (!c.moveToFirst())
+					return 0;
+				from = c.getInt(0);
+			}
+			return ATLMediaPlaylists.move(getDatabase(), playlistId, from - 1, to - 1);
+		}
 		ContentValues values = new ContentValues(initialValues);
 		for (String column : new String[] {"_id", "_data", "volume_name", "owner_package_name", "media_type", "_display_name",
 		                                   "relative_path", "bucket_id", "bucket_display_name", "is_download", "_size"})
@@ -1220,6 +1295,18 @@ public class ATLMediaContentProvider extends ContentProvider {
 		try (Cursor c = queryOwn(uri, selection, selectionArgs)) {
 			while (c.moveToNext()) {
 				File file = new File(c.getString(1));
+				String name = values.getAsString("name");
+				if ((match == AUDIO_PLAYLISTS || match == AUDIO_PLAYLISTS_ID) && !TextUtils.isEmpty(name)) {
+					/* a playlist's name is the one of its file */
+					String old = file.getName();
+					File renamed = new File(file.getParentFile(), name.replace('/', '_') + old.substring(extractFileName(old).length()));
+					if (!renamed.exists() && file.renameTo(renamed)) {
+						file = renamed;
+						values.put("_data", file.getAbsolutePath());
+						values.put("_display_name", file.getName());
+						values.put("title", extractFileName(file.getName()));
+					}
+				}
 				values.put("_size", file.length());
 				values.put("date_modified", file.lastModified() / 1000);
 				count += getDatabase().update("files", values, "_id=" + c.getLong(0), null);
@@ -1231,10 +1318,22 @@ public class ATLMediaContentProvider extends ContentProvider {
 	@Override
 	public int delete(Uri uri, String selection, String[] selectionArgs) {
 		int count = 0;
+		int match = MATCHER.match(uri);
+		if (match == AUDIO_PLAYLISTS_ID_MEMBERS || match == AUDIO_PLAYLISTS_ID_MEMBERS_ID) {
+			if (!isOwnPlaylist(uri))
+				return 0;
+			List<Integer> playOrders = new ArrayList<>();
+			try (Cursor c = query(uri, new String[] {"play_order"}, selection, selectionArgs, null)) {
+				while (c.moveToNext())
+					playOrders.add(c.getInt(0));
+			}
+			return ATLMediaPlaylists.remove(getDatabase(), Long.parseLong(uri.getPathSegments().get(3)), playOrders);
+		}
 		try (Cursor c = queryOwn(uri, selection, selectionArgs)) {
 			while (c.moveToNext()) {
 				new File(c.getString(1)).delete();
 				count += getDatabase().delete("files", "_id=" + c.getLong(0), null);
+				getDatabase().delete("audio_playlists_map", "playlist_id=" + c.getLong(0) + " OR audio_id=" + c.getLong(0), null);
 			}
 		}
 		return count;

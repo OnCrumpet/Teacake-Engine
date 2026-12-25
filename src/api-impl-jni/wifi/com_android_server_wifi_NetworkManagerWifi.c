@@ -32,7 +32,7 @@ static GVariant *get_property(const char *path, const char *iface, const char *n
 {
 	g_autoptr(GVariant) ret = g_dbus_connection_call_sync(bus, NM_NAME, path, "org.freedesktop.DBus.Properties", "Get",
 	                                                      g_variant_new("(ss)", iface, name), G_VARIANT_TYPE("(v)"),
-	                                                      G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	                                                      G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL);
 	if (!ret)
 		return NULL;
 	GVariant *value;
@@ -117,7 +117,7 @@ static void scan_requested(GObject *source, GAsyncResult *result, gpointer data)
 static gboolean request_scan_idle(gpointer data)
 {
 	g_dbus_connection_call(bus, NM_NAME, device_path, NM_WIRELESS, "RequestScan", g_variant_new("(a{sv})", NULL),
-	                       NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, scan_requested, NULL);
+	                       NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, scan_requested, NULL);
 	return G_SOURCE_REMOVE;
 }
 
@@ -129,7 +129,7 @@ JNIEXPORT jboolean JNICALL Java_com_android_server_wifi_NetworkManagerWifi_nativ
 	if (!bus)
 		return JNI_FALSE;
 	g_autoptr(GVariant) devices = g_dbus_connection_call_sync(bus, NM_NAME, NM_PATH, NM_NAME, "GetDevices", NULL,
-	                                                          G_VARIANT_TYPE("(ao)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	                                                          G_VARIANT_TYPE("(ao)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL);
 	if (!devices)
 		return JNI_FALSE;
 	g_autoptr(GVariantIter) iter = NULL;
@@ -186,7 +186,7 @@ static jobjectArray access_point(JNIEnv *env, const char *path)
 {
 	g_autoptr(GVariant) ret = g_dbus_connection_call_sync(bus, NM_NAME, path, "org.freedesktop.DBus.Properties", "GetAll",
 	                                                      g_variant_new("(s)", NM_AP), G_VARIANT_TYPE("(a{sv})"),
-	                                                      G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	                                                      G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL);
 	if (!ret)
 		return NULL;
 	g_autoptr(GVariant) dict = g_variant_get_child_value(ret, 0);
@@ -230,7 +230,7 @@ JNIEXPORT jobjectArray JNICALL Java_com_android_server_wifi_NetworkManagerWifi_n
 	if (!device_path)
 		return NULL;
 	g_autoptr(GVariant) ret = g_dbus_connection_call_sync(bus, NM_NAME, device_path, NM_WIRELESS, "GetAllAccessPoints", NULL,
-	                                                      G_VARIANT_TYPE("(ao)"), G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL);
+	                                                      G_VARIANT_TYPE("(ao)"), G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL);
 	if (!ret)
 		return NULL;
 	g_autoptr(GVariant) paths = g_variant_get_child_value(ret, 0);
@@ -275,7 +275,7 @@ static gboolean set_wireless_idle(gpointer data)
 {
 	g_dbus_connection_call(bus, NM_NAME, NM_PATH, "org.freedesktop.DBus.Properties", "Set",
 	                       g_variant_new("(ssv)", NM_NAME, "WirelessEnabled", g_variant_new_boolean(GPOINTER_TO_INT(data))),
-	                       NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+	                       NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, NULL, NULL);
 	return G_SOURCE_REMOVE;
 }
 

@@ -495,7 +495,7 @@ public final class ATLLoadedApp {
 			if (this.default_theme != null)
 				return this.default_theme;
 			this.default_theme = this.default_resources.newTheme();
-			this.default_theme.applyStyle(this.pkg.applicationInfo.theme, true);
+			this.default_theme.applyStyle(Resources.selectDefaultTheme(this.pkg.applicationInfo.theme, this.effective_sdk_compat), true);
 		}
 		return this.default_theme;
 	}

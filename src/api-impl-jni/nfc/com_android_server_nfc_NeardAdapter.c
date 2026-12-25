@@ -42,7 +42,7 @@ static GVariant *managed_objects(void)
 		return NULL;
 	GError *error = NULL;
 	GVariant *ret = g_dbus_connection_call_sync(bus, NEARD, "/", OBJECT_MANAGER, "GetManagedObjects", NULL,
-	                                            G_VARIANT_TYPE("(a{oa{sa{sv}}})"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, &error);
+	                                            G_VARIANT_TYPE("(a{oa{sa{sv}}})"), G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, &error);
 	if (!ret) {
 		g_debug("neard: %s", error->message);
 		g_error_free(error);
@@ -87,7 +87,7 @@ static GVariant *get_property(const char *path, const char *interface, const cha
 		return NULL;
 	GVariant *ret = g_dbus_connection_call_sync(bus, NEARD, path, "org.freedesktop.DBus.Properties", "Get",
 	                                            g_variant_new("(ss)", interface, name), G_VARIANT_TYPE("(v)"),
-	                                            G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL);
+	                                            G_DBUS_CALL_FLAGS_NO_AUTO_START, 5000, NULL, NULL);
 	if (!ret)
 		return NULL;
 	GVariant *value;
@@ -318,7 +318,7 @@ static gboolean start_poll_in_main(gpointer user_data)
 		                                                G_DBUS_SIGNAL_FLAGS_NONE, on_interfaces_removed, p, NULL);
 	}
 	g_dbus_connection_call(bus, NEARD, p->adapter, NEARD_ADAPTER, "StartPollLoop", g_variant_new("(s)", "Initiator"), NULL,
-	                       G_DBUS_CALL_FLAGS_NONE, -1, NULL, on_poll_started, NULL);
+	                       G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, NULL, on_poll_started, NULL);
 	return G_SOURCE_REMOVE;
 }
 
@@ -328,7 +328,7 @@ static gboolean stop_poll_in_main(gpointer user_data)
 	GDBusConnection *bus = system_bus();
 	g_dbus_connection_signal_unsubscribe(bus, p->added);
 	g_dbus_connection_signal_unsubscribe(bus, p->removed);
-	g_dbus_connection_call(bus, NEARD, p->adapter, NEARD_ADAPTER, "StopPollLoop", NULL, NULL, G_DBUS_CALL_FLAGS_NONE,
+	g_dbus_connection_call(bus, NEARD, p->adapter, NEARD_ADAPTER, "StopPollLoop", NULL, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
 	                       -1, NULL, NULL, NULL);
 	(*get_jni_env())->DeleteGlobalRef(get_jni_env(), p->listener);
 	g_free(p->adapter);

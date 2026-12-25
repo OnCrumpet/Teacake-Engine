@@ -1201,6 +1201,15 @@ EGLBoolean bionic_eglMakeCurrent(EGLDisplay display, EGLSurface draw, EGLSurface
 		atl_surface->back_buffer = take_buffer(atl_surface);
 	fit_back_buffer(atl_surface, native_window);
 	glBindFramebuffer(GL_FRAMEBUFFER, atl_surface->back_buffer ? atl_surface->back_buffer->gl_framebuffer : 0);
+	/* GL: a context that is made current for the first time gets the size of its surface as viewport and scissor
+	 * box. The host saw no surface and set them to nothing; Telegram's first page draws without setting its own */
+	GLint box[4];
+	glGetIntegerv(GL_VIEWPORT, box);
+	if (!box[2] && !box[3])
+		glViewport(0, 0, atl_surface->width, atl_surface->height);
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	if (!box[2] && !box[3])
+		glScissor(0, 0, atl_surface->width, atl_surface->height);
 	return ret;
 }
 

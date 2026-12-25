@@ -510,8 +510,6 @@ public final class ATLProcess {
 			broadcastToProcesses(intent, resultCode, null);
 			return;
 		}
-		if (main_connection == null)
-			return; // Application.onCreate() of this process still runs
 		final Intent copy = new Intent(intent);
 		worker_here.execute(new Runnable() {
 			@Override
@@ -576,7 +574,7 @@ public final class ATLProcess {
 		if (receiverProcess == null || receiverProcess.equals(myProcessName()))
 			return true;
 		if (isSecondary())
-			return main_connection == null;
+			return false;
 		synchronized (processes) {
 			ProcessRecord r = processes.get(receiverProcess);
 			return r == null || r.appThread == null || r.connection.isDead();
@@ -893,6 +891,15 @@ public final class ATLProcess {
 	private static final class AppThread extends Binder {
 		@Override
 		protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+			/* AOSP's ActivityThread does all of this after handleBindApplication(). A call on the main thread comes
+			 * from one that Application.onCreate() itself makes and waits for. */
+			if (!Looper.getMainLooper().isCurrentThread()) {
+				try {
+					application_created.await();
+				} catch (InterruptedException e) {
+					throw new RemoteException("interrupted");
+				}
+			}
 			switch (code) {
 				case BIND_SERVICE:
 					reply.writeStrongBinder(bindHere(Intent.CREATOR.createFromParcel(data), null, bound_here));
@@ -1003,7 +1010,8 @@ public final class ATLProcess {
 			onServicesGone();
 	}
 
-	/* main.c, in a process the main process started: after Application.onCreate(), serve the main process */
+	/* main.c, in a process the main process started: before its Application is created, whose onCreate() may use
+	 * services and providers of the main process (AOSP: attachApplication() before handleBindApplication()) */
 	@Export
 	private static void attachToMainProcess() {
 		int fd = Integer.parseInt(System.getenv("ATL_IPC_FD"));
@@ -1016,4 +1024,12 @@ public final class ATLProcess {
 			}
 		});
 	}
+
+	/* main.c, after Application.onCreate() of this process: serve the main process */
+	@Export
+	private static void onApplicationCreated() {
+		application_created.countDown();
+	}
+
+	private static final CountDownLatch application_created = new CountDownLatch(1);
 }

@@ -1257,12 +1257,14 @@ static gboolean dispatch_window_key(JNIEnv *env, int action, int code, int repea
 	jobject event = J_new__KeyEvent__full(env, down_time ? down_time : now, now, action, code, repeat, meta,
 	                                      VIRTUAL_KEYBOARD, scancode, flags, SOURCE_KEYBOARD);
 	_SET_INT_FIELD(event, "unicodeValue", unicode);
+	_SET_INT_FIELD(event, "atlFromGtk", 1);
 	gboolean ret = J__Window__dispatchKeyEventFromNative(env, window_jobj, event);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
 		ret = FALSE;
 	}
+	_SET_INT_FIELD(event, "atlFromGtk", 0);
 	(*env)->DeleteLocalRef(env, event);
 	(*env)->DeleteLocalRef(env, window_jobj);
 	return ret;
@@ -1338,7 +1340,7 @@ void current_activity_back_pressed(void)
  * have a dispatchKeyEvent() or onKeyDown() of their own), then the window, which is the shown activity's Window
  * (dispatchKeyEventFromNative()) or the dialog that has the keyboard focus (atl_window_set_key_window()). While
  * the app's window is not the active one, no window of the app has the focus and nothing gets the key. */
-int activity_dispatch_device_key(JNIEnv *env, jobject event)
+static int dispatch_device_key(JNIEnv *env, jobject event)
 {
 	if (!window || !activity_current)
 		return -1;
@@ -1385,6 +1387,14 @@ int activity_dispatch_device_key(JNIEnv *env, jobject event)
 		(*env)->ExceptionClear(env);
 		handled = FALSE;
 	}
+	return handled;
+}
+
+int activity_dispatch_device_key(JNIEnv *env, jobject event)
+{
+	_SET_INT_FIELD(event, "atlFromGtk", 1);
+	int handled = dispatch_device_key(env, event);
+	_SET_INT_FIELD(event, "atlFromGtk", 0);
 	return handled;
 }
 

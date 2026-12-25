@@ -83,12 +83,14 @@ public final class ContextImpl extends Context {
 
 	public ContextImpl(Resources resources, ATLLoadedApp loadedApp, Resources.Theme theme) {
 		this(resources, loadedApp, 0, 0);
-		getTheme().setTo(theme);
+		mTheme = resources.newTheme();
+		mTheme.setTo(theme);
 	}
 
 	private ContextImpl(Resources resources, ATLLoadedApp loadedApp, Resources.Theme theme, int flags) {
 		this(resources, loadedApp, 0, flags);
-		getTheme().setTo(theme);
+		mTheme = resources.newTheme();
+		mTheme.setTo(theme);
 	}
 
 	public ContextImpl(Resources resources, ATLLoadedApp loadedApp, int themeResource) {
@@ -191,6 +193,9 @@ public final class ContextImpl extends Context {
 	@Override
 	public Resources.Theme getTheme() {
 		if (mTheme == null) {
+			// an app that names no theme gets the system's one for its target version (AOSP's ContextImpl too):
+			// A2DP Volume makes list rows with its application context
+			mThemeResource = Resources.selectDefaultTheme(mThemeResource, getApplicationInfo().targetSdkVersion);
 			mTheme = resources.newTheme();
 			if (mThemeResource != 0) {
 				mTheme.applyStyle(mThemeResource, true);

@@ -144,8 +144,8 @@ public final class Bitmap implements Parcelable {
 		this.hasAlpha = config != Config.RGB_565; // Skia: RGB_565 is always opaque
 		this.width = width;
 		this.height = height;
-		int stride = width * config.bytes_per_pixel;
-		this.stride = (stride + 3) & ~3; // 4-byte alignment
+		// Skia's minRowBytes(): no bytes between the rows, which Telegram counts on for its masks (ALPHA_8)
+		this.stride = width * config.bytes_per_pixel;
 	}
 
 	public static Bitmap createBitmap(int width, int height, Config config) {
@@ -872,7 +872,7 @@ public final class Bitmap implements Parcelable {
 		if (!isMutable())
 			throw new IllegalStateException("only mutable bitmaps may be reconfigured");
 		int allocation = getAllocationByteCount();
-		int stride = (width * config.bytes_per_pixel + 3) & ~3;
+		int stride = width * config.bytes_per_pixel;
 		if (height * stride > allocation)
 			throw new IllegalArgumentException("Bitmap not large enough to support new configuration");
 		synchronized (this) {

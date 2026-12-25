@@ -2035,6 +2035,9 @@ public class KeyEvent extends InputEvent implements Parcelable {
 	private String mCharacters;
 
 	int unicodeValue; // set from native code using gdk_keyval_to_unicode
+	/* set from native code: GTK is taking this key from the focused widget up to the window, view by view, so no
+	 * group hands it down (View.dispatchKeyEvent()) */
+	int atlFromGtk;
 
 	public interface Callback {
 		/**
