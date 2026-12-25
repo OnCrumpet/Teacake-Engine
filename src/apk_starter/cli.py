@@ -22,7 +22,7 @@ from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, Usag
 from .i18n import _
 from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
 from .permissions import FILES, MICROPHONE, denied_permissions, is_open
-from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, parse_size, prepare_apk,
+from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
 from .settings import load_settings, save_settings
@@ -531,6 +531,7 @@ def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) ->
     if isinstance(env, MutableMapping):
         apply_profile(env)
         i18n.follow_desktop(env)
+        choose_graphics(env)
     i18n.setup(Paths.from_env(env).prefix)
     try:
         return _main(argv, env)

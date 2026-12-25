@@ -4,7 +4,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 
 from . import microg, permissions
@@ -106,6 +106,14 @@ def opengl_is_better(dev: Path = Path("/dev")) -> bool:
     return software_graphics(dev) or (dev / "nvidiactl").exists()
 
 
+def choose_graphics(env: MutableMapping[str, str], dev: Path = Path("/dev")) -> None:
+    """For GTK in the Starter's windows and in the apps. Without its Vulkan, which GTK otherwise starts beside OpenGL,
+    a small app takes 210 MB instead of 240 to 300 and half the processor time to start (RTX 2080 Ti)."""
+    if "GSK_RENDERER" not in env and opengl_is_better(dev):
+        env["GSK_RENDERER"] = "gl"
+        env.setdefault("GDK_DISABLE", "vulkan")
+
+
 def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]:
     env = dict(base)
     data = paths.data(pkg)
@@ -138,8 +146,7 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     env.pop("ATL_APP_ICON", None)
     if paths.icon(pkg).is_file():
         env["ATL_APP_ICON"] = str(paths.icon(pkg))     # for ATL's title bar; ATL cannot draw adaptive icons
-    if "GSK_RENDERER" not in env and opengl_is_better():
-        env["GSK_RENDERER"] = "gl"
+    choose_graphics(env)
     # programs that only Android has (getprop); the desktop's own come first
     env["PATH"] = f"{base.get('PATH', '/app/bin:/usr/bin')}:/system/bin"
     art = f"{paths.prefix}/lib/art"

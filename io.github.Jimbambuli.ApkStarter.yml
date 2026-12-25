@@ -296,6 +296,7 @@ modules:
       - rm /app/lib/digitalis/system/lib64/arm64/libneuralnetworks.so /app/lib/digitalis/system/lib64/libberberis_proxy_libneuralnetworks.so
       - rm /app/lib/digitalis/system/lib64/arm64/libwebviewchromium_plat_support.so /app/lib/digitalis/system/lib64/libberberis_proxy_libwebviewchromium_plat_support.so
       - python3 vdso_versions.py /app/lib/digitalis/system/lib64/arm64/libnative_bridge_vdso.so  # for programs written in Go
+      - python3 table_memory.py /app/lib/digitalis/system/lib64/libberberis_arm64.so  # 4 MB per process instead of 128
       - cp LICENSE NOTICE BUILD-INFO README.md /app/share/licenses/digitalis/
       - cp -r NOTICES /app/share/licenses/digitalis/
     sources:
@@ -304,6 +305,8 @@ modules:
         sha256: 7dbdc00bbc072df817503bb8cb77a1ed4ebb812c3fdc6d4283f8c7383c1652c0
       - type: file
         path: build-aux/digitalis/vdso_versions.py
+      - type: file
+        path: build-aux/digitalis/table_memory.py
 
   - name: android_translation_layer
     buildsystem: meson

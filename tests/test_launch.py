@@ -5,7 +5,7 @@ import pytest
 from apk_starter.apkinfo import ApkInfo
 from apk_starter.errors import UsageError
 from apk_starter.settings import Settings, save_settings
-from apk_starter.launch import (build_command, build_env, opengl_is_better, parse_size, prepare_apk,
+from apk_starter.launch import (build_command, build_env, choose_graphics, opengl_is_better, parse_size, prepare_apk,
                                 remember_size, remembered_size, sdk_for)
 from apk_starter.paths import Paths
 
@@ -105,3 +105,17 @@ def test_opengl_without_a_card_and_on_nvidia(tmp_path):
     assert not opengl_is_better(tmp_path)
     (tmp_path / "nvidiactl").touch()
     assert opengl_is_better(tmp_path)
+
+
+def test_no_vulkan_for_gtk_where_opengl_is_better(tmp_path):
+    env = {}
+    choose_graphics(env, tmp_path)
+    assert env == {"GSK_RENDERER": "gl", "GDK_DISABLE": "vulkan"}
+    env = {"GSK_RENDERER": "vulkan"}                        # chosen by the user
+    choose_graphics(env, tmp_path)
+    assert env == {"GSK_RENDERER": "vulkan"}
+    (tmp_path / "dri").mkdir()
+    (tmp_path / "dri/renderD128").touch()
+    env = {}
+    choose_graphics(env, tmp_path)
+    assert env == {}
