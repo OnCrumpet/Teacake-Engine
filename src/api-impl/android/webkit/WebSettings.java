@@ -182,7 +182,13 @@ public class WebSettings {
 		return useWideViewPort;
 	}
 
-	public void setTextZoom(int textZoom) { mTextZoom = textZoom; }
+	public void setTextZoom(int textZoom) {
+		if (mTextZoom == textZoom)
+			return;
+		mTextZoom = textZoom;
+		if (webView != null)
+			webView.applyZoom();
+	}
 
 	/* ContentSettingsAdapter: the text size is a text zoom of the enum's percentage */
 	@Deprecated

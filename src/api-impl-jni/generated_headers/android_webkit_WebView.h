@@ -787,6 +787,38 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1clearCache
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setBackgroundColor
   (JNIEnv *, jobject, jlong, jint);
 
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_setZoom
+ * Signature: (JFF)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setZoom
+  (JNIEnv *, jobject, jlong, jfloat, jfloat);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_allowCertificate
+ * Signature: (JLjava/lang/String;Ljava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1allowCertificate
+  (JNIEnv *, jobject, jlong, jstring, jstring);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_authenticate
+ * Signature: (JLjava/lang/String;Ljava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1authenticate
+  (JNIEnv *, jclass, jlong, jstring, jstring);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_watchResources
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1watchResources
+  (JNIEnv *, jobject, jlong, jboolean);
+
 #ifdef __cplusplus
 }
 #endif

@@ -124,6 +124,11 @@ public final class Bitmap implements Parcelable {
 	private static final AtomicInteger nextGenerationId = new AtomicInteger(1);
 	private int generationId = nextGenerationId.getAndIncrement();
 
+	/** @hide a picture of a GdkTexture, whose reference it takes over */
+	public static Bitmap atlFromTexture(long texture) {
+		return new Bitmap(texture);
+	}
+
 	Bitmap(long texture) {
 		this(texture, Config.ARGB_8888);
 	}

@@ -3,6 +3,7 @@ package android.webkit;
 import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.AssetManager;
+import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.util.AttributeSet;
@@ -209,6 +210,11 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	public void setWebViewClient(WebViewClient webViewClient) {
 		this.webViewClient = webViewClient;
+		// a page has many of them: told only to an app that listens
+		boolean resources = webViewClient != null && (overrides(webViewClient, "onLoadResource", WebView.class, String.class) ||
+		    overrides(webViewClient, "onReceivedHttpError", WebView.class, WebResourceRequest.class, WebResourceResponse.class));
+		if (!isDestroyed())
+			native_watchResources(webkitWidget(), resources);
 	}
 
 	/* SharedWebViewChromium: a WebView without client has a default WebViewClient (sNullWebViewClient) */
@@ -355,14 +361,29 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		return null;
 	}
 
-	/* AOSP WebView.zoomBy(): range check, then the provider zooms the page. ATL's WebKit page zoom is not
-	 * driven from here: checked, not applied. */
+	/* The app's zoom of the page. As in Chromium (AwContents.zoomBy()) it stays within the limits of a page, here
+	 * WebKit's page zoom, which breaks the lines anew like a browser's Ctrl and plus. */
+	private static final float MIN_ZOOM = .25f, MAX_ZOOM = 5;
+	private float pageZoom = 1;
+
 	public void zoomBy(float zoomFactor) {
 		if (zoomFactor < 0.01)
 			throw new IllegalArgumentException("zoomFactor must be greater than 0.01.");
 		if (zoomFactor > 100.0)
 			throw new IllegalArgumentException("zoomFactor must be less than 100.");
+		float oldScale = getScale();
+		pageZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, pageZoom * zoomFactor));
+		applyZoom();
+		if (getScale() != oldScale && webViewClient != null)
+			webViewClient.onScaleChanged(this, oldScale, getScale());
 	}
+
+	void applyZoom() {
+		if (!isDestroyed())
+			native_setZoom(webkitWidget(), pageZoom, getSettings().getTextZoom() / 100f);
+	}
+	private native void native_setZoom(long widget, float page, float text);
+	private native void native_watchResources(long widget, boolean watch);
 
 	/* AOSP: sets the page's online state (navigator.onLine); WebKit follows the host's network state, so nothing
 	 * to set. enableSlowWholeDocumentDraw(): Chromium-only drawing mode, WebKit always paints the whole page. */
@@ -378,36 +399,36 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> callback.onComplete(requestId));
 	}
 
-	/* AOSP WebView.zoomIn()/zoomOut(): the provider returns whether the page could be zoomed (AwContents.canZoomIn/
-	 * canZoomOut). ATL's WebKit page zoom is not driven from here (see zoomBy()), so no zoom is possible. */
+	/* AOSP WebView.zoomIn()/zoomOut(): by a quarter, as Chromium's ZoomManager; false at the end of the range */
 	public boolean zoomIn() {
-		return false;
+		if (!canZoomIn())
+			return false;
+		zoomBy(1.25f);
+		return true;
 	}
 
 	public boolean zoomOut() {
-		return false;
+		if (!canZoomOut())
+			return false;
+		zoomBy(1 / 1.25f);
+		return true;
 	}
 
-	/* AOSP WebView.canZoomIn()/canZoomOut() (deprecated): AwContents compares the page scale with its minimum and
-	 * maximum; ATL's page scale stays at its only value (see zoomIn()), so neither way is open */
 	@Deprecated
 	public boolean canZoomIn() {
-		return false;
+		return MAX_ZOOM - pageZoom > .007f;
 	}
 
 	@Deprecated
 	public boolean canZoomOut() {
-		return false;
+		return pageZoom - MIN_ZOOM > .007f;
 	}
 
-	/* AOSP WebView.invokeZoomPicker(): AwZoomControls shows the zoom buttons; ATL has no page zoom to offer
-	 * (see zoomIn()) and no zoom buttons, so nothing is shown */
+	/* AOSP WebView.invokeZoomPicker(): AwZoomControls shows the zoom buttons; ATL has no zoom buttons */
 	public void invokeZoomPicker() {}
 
-	/* AOSP WebView.getFavicon() is the provider's page icon, null until one was received; ATL does not deliver
-	 * page icons. */
 	public android.graphics.Bitmap getFavicon() {
-		return null;
+		return favicon;
 	}
 
 	/* AOSP WebView.setRendererPriorityPolicy(): WebViewChromium maps the priority to AwContents' (an unknown one
@@ -868,6 +889,14 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 			progress = 10;
 			if (webChromeClient != null)
 				webChromeClient.onProgressChanged(this, 10);
+		} else if (loadState == /*WEBKIT_LOAD_COMMITTED*/ 2) {
+			if (webViewClient != null) {
+				webViewClient.doUpdateVisitedHistory(this, url, url.equals(visibleUrl));
+				final WebViewClient client = webViewClient;
+				final String visible = url;
+				new Handler(Looper.getMainLooper()).post(() -> client.onPageCommitVisible(this, visible));
+			}
+			visibleUrl = url;
 		} else if (loadState == /*WEBKIT_LOAD_FINISHED*/ 3) {
 			progress = 100;
 			if (webChromeClient != null)
@@ -876,6 +905,207 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 				webViewClient.onPageFinished(this, url);
 			newPicture();
 		}
+	}
+
+	private String visibleUrl; // of the page that was committed last
+
+	@Export
+	void internalProgress(int percent) {
+		if (percent <= progress || percent >= 100)
+			return;
+		progress = percent;
+		if (webChromeClient != null)
+			webChromeClient.onProgressChanged(this, percent);
+	}
+
+	@Export
+	void internalTitle(String title) {
+		if (webChromeClient != null)
+			webChromeClient.onReceivedTitle(this, title);
+	}
+
+	private android.graphics.Bitmap favicon;
+
+	@Export
+	void internalFavicon(long texture) {
+		favicon = texture == 0 ? null : android.graphics.Bitmap.atlFromTexture(texture);
+		if (favicon != null && webChromeClient != null)
+			webChromeClient.onReceivedIcon(this, favicon);
+	}
+
+	@Export
+	void internalClose() {
+		if (webChromeClient != null)
+			webChromeClient.onCloseWindow(this);
+	}
+
+	/* a link with target="_blank" or window.open(). As in Chromium (AwContentsClientBridge, AwWebContentsDelegate
+	 * ::AddNewContents()): without setSupportMultipleWindows() the page opens in this view, with it the app gives a
+	 * view for it. WebKit wants the new page at once where Android lets the app take its time, so the new view loads
+	 * the address by itself and the two pages do not know each other (window.opener). */
+	@Export
+	void internalNewWindow(String url, boolean userGesture) {
+		if (!userGesture && !getSettings().getJavaScriptCanOpenWindowsAutomatically())
+			return;
+		if (!getSettings().supportMultipleWindows()) {
+			openPage(url);
+			return;
+		}
+		if (webChromeClient == null)
+			return;
+		Handler handler = new Handler(Looper.getMainLooper()) {
+			@Override
+			public void handleMessage(android.os.Message message) {
+				WebView view = ((WebViewTransport)message.obj).getWebView();
+				if (view != null && !view.isDestroyed())
+					view.openPage(url);
+			}
+		};
+		webChromeClient.onCreateWindow(this, false, userGesture, handler.obtainMessage(0, new WebViewTransport()));
+	}
+
+	private void openPage(String url) {
+		if (url.isEmpty() || url.equals("about:blank"))
+			return;
+		if (!internalShouldOverrideUrlLoading(url))
+			loadUrl(internalToAppUrl(url));
+	}
+
+	private static WebResourceRequest request(String url, String method, boolean mainFrame) {
+		final android.net.Uri uri = android.net.Uri.parse(url);
+		return new WebResourceRequest() {
+			public android.net.Uri getUrl() { return uri; }
+			public boolean isForMainFrame() { return mainFrame; }
+			public boolean isRedirect() { return false; }
+			public boolean hasGesture() { return false; }
+			public String getMethod() { return method; }
+			public Map<String, String> getRequestHeaders() { return new HashMap<>(); }
+		};
+	}
+
+	/* code: WebViewClient.ERROR_*; WebKit shows its error page like Chromium's */
+	@Export
+	void internalLoadFailed(String url, int code, String description) {
+		if (webViewClient != null)
+			webViewClient.onReceivedError(this, request(internalToAppUrl(url), "GET", true), new WebResourceError() {
+				@Override
+				public int getErrorCode() { return code; }
+				@Override
+				public CharSequence getDescription() { return description; }
+			});
+	}
+
+	@Export
+	void internalLoadResource(String url) {
+		if (webViewClient != null)
+			webViewClient.onLoadResource(this, internalToAppUrl(url));
+	}
+
+	@Export
+	void internalHttpError(String url, String method, boolean mainFrame, int status, String mimeType) {
+		if (webViewClient == null)
+			return;
+		String reason = java.net.HttpURLConnection.HTTP_NOT_FOUND == status ? "Not Found" : "Error";
+		webViewClient.onReceivedHttpError(this, request(internalToAppUrl(url), method, mainFrame),
+		                                  new WebResourceResponse(mimeType, null, status, reason, new HashMap<>(), new java.io.ByteArrayInputStream(new byte[0])));
+	}
+
+	/* a certificate that is not valid, as of a server at home that signed its own: the app decides, or asks. It is
+	 * then valid for this host until the app ends. */
+	@Export
+	void internalSslError(String url, String pem, int error) {
+		if (webViewClient == null)
+			return;
+		java.security.cert.X509Certificate certificate = null;
+		try {
+			certificate = (java.security.cert.X509Certificate)java.security.cert.CertificateFactory.getInstance("X.509")
+			    .generateCertificate(new java.io.ByteArrayInputStream(pem.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+		} catch (java.security.cert.CertificateException e) {
+			android.util.Log.w("WebView", "certificate of " + url, e);
+		}
+		webViewClient.onReceivedSslError(this, new SslErrorHandler() {
+			private boolean answered;
+
+			@Override
+			public void proceed() {
+				if (answered)
+					return;
+				answered = true;
+				post(() -> {
+					if (isDestroyed())
+						return;
+					native_allowCertificate(webkitWidget(), pem, android.net.Uri.parse(url).getHost());
+					loadUrl(url);
+				});
+			}
+
+			@Override
+			public void cancel() {
+				answered = true;
+			}
+		}, certificate != null ? new android.net.http.SslError(error, certificate, url)
+		                       : new android.net.http.SslError(error, new android.net.http.SslCertificate("", "", "", ""), url));
+	}
+	private native void native_allowCertificate(long widget, String pem, String host);
+
+	/* false: the app does not care, and WebKit asks for the name and password in its own dialog, where Android's
+	 * WebView would give up */
+	@Export
+	boolean internalAuthenticate(long request, String host, String realm, boolean retry) {
+		if (webViewClient == null || !overrides(webViewClient, "onReceivedHttpAuthRequest", WebView.class, HttpAuthHandler.class, String.class, String.class))
+			return false;
+		webViewClient.onReceivedHttpAuthRequest(this, new HttpAuthHandler() {
+			private boolean answered;
+
+			private void answer(String user, String password) {
+				if (answered)
+					return;
+				answered = true;
+				native_authenticate(request, user, password);
+			}
+
+			@Override
+			public boolean useHttpAuthUsernamePassword() {
+				return !retry;
+			}
+
+			@Override
+			public void proceed(String user, String password) {
+				answer(user == null ? "" : user, password == null ? "" : password);
+			}
+
+			@Override
+			public void cancel() {
+				answer(null, null);
+			}
+		}, host, realm);
+		return true;
+	}
+	private static native void native_authenticate(long request, String user, String password);
+
+	private static boolean overrides(WebViewClient client, String name, Class<?>... parameters) {
+		try {
+			return client.getClass().getMethod(name, parameters).getDeclaringClass() != WebViewClient.class;
+		} catch (NoSuchMethodException e) {
+			return false;
+		}
+	}
+
+	private long lastRenderProcessGone;
+
+	/* where an app that does not take care of it would be ended on Android, the page is loaded again */
+	@Export
+	void internalRenderProcessGone(boolean crashed) {
+		boolean handled = webViewClient != null && webViewClient.onRenderProcessGone(this, new RenderProcessGoneDetail() {
+			@Override
+			public boolean didCrash() { return crashed; }
+			@Override
+			public int rendererPriorityAtExit() { return RENDERER_PRIORITY_IMPORTANT; }
+		});
+		long now = android.os.SystemClock.uptimeMillis();
+		if (!handled && !isDestroyed() && now - lastRenderProcessGone > 10000)
+			reload();
+		lastRenderProcessGone = now;
 	}
 
 	/* as Chromium's AwContentsClientBridge.newDownload(): url, the user agent, Content-Disposition, MIME type and
@@ -2157,9 +2387,9 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 
 	/* AwContents.getScale(): page scale times the display density; a CSS pixel is a dp (see
-	 * undo_font_dpi_zoom() in android_webkit_WebView.c), and the page is not zoomed */
+	 * undo_font_dpi_zoom() in android_webkit_WebView.c) */
 	public float getScale() {
-		return getContext().getResources().getDisplayMetrics().density;
+		return pageZoom * getContext().getResources().getDisplayMetrics().density;
 	}
 
 	@Override
