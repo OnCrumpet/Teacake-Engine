@@ -190,7 +190,7 @@ void wrapper_widget_allocate(GtkWidget *widget, int width, int height, int basel
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
 		}
-		/* a ScrollView's position is the one of its GtkScrolledWindow (its scrollX/scrollY follow it) */
+		/* the position of a GtkScrolledWindow is its own */
 		if (!GTK_IS_SCROLLED_WINDOW(wrapper->child)) {
 			allocation.x = -J__View__getScrollX(env, wrapper->jobj);
 			allocation.y = -J__View__getScrollY(env, wrapper->jobj);
@@ -231,8 +231,9 @@ void wrapper_widget_allocate(GtkWidget *widget, int width, int height, int basel
 			}
 		}
 	}
+	/* AOSP View.drawBackground(): the background does not scroll with the content */
 	if (wrapper->background)
-		gtk_widget_size_allocate(wrapper->background, &allocation, baseline);
+		gtk_widget_size_allocate(wrapper->background, &(GtkAllocation){.width = width, .height = height}, baseline);
 }
 
 /* SkDrawShadowMetrics (Skia, android-14) */

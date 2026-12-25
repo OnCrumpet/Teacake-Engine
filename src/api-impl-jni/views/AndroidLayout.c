@@ -47,10 +47,8 @@ static void android_layout_measure(GtkLayoutManager *layout_manager, GtkWidget *
 	}
 
 	// If the parent widget is also an AndroidLayout, the measurement will already have happened in Java.
-	// The same holds for the child of a ScrollView (in its GtkViewport): ScrollView.onMeasure() measures it,
-	// with fillViewport a second time at the height of the viewport, which must not be measured over again
 	GtkWidget *parent = gtk_widget_get_parent(gtk_widget_get_parent(widget));
-	if (!ATL_IS_ANDROID_LAYOUT(gtk_widget_get_layout_manager(parent)) && !(GTK_IS_VIEWPORT(parent) && GTK_IS_SCROLLED_WINDOW(gtk_widget_get_parent(parent)))) {
+	if (!ATL_IS_ANDROID_LAYOUT(gtk_widget_get_layout_manager(parent))) {
 		widthMeasureSpec = make_measure_spec(layout->width, orientation == GTK_ORIENTATION_VERTICAL ? for_size : -1);
 		heightMeasureSpec = make_measure_spec(layout->height, orientation == GTK_ORIENTATION_HORIZONTAL ? for_size : -1);
 
