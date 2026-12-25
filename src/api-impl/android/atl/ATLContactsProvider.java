@@ -33,7 +33,7 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 	private static final int DATA = 30, DATA_ID = 31, PHONES = 32, PHONES_FILTER = 33, EMAILS = 34, EMAILS_LOOKUP = 35, EMAILS_FILTER = 36, POSTALS = 37;
 	private static final int CONTACTABLES = 38, CONTACTABLES_FILTER = 39, PHONE_LOOKUP = 40;
 	private static final int GROUPS = 50, GROUPS_ID = 51, GROUPS_SUMMARY = 52, AGGREGATION = 53, SETTINGS = 54, SYNCSTATE = 55, SYNCSTATE_ID = 56;
-	private static final int DIRECTORIES = 60, PROVIDER_STATUS = 61, EMPTY = 62, DELETED_CONTACTS = 63;
+	private static final int DIRECTORIES = 60, PROVIDER_STATUS = 61, EMPTY = 62, DELETED_CONTACTS = 63, PHOTO_DIMENSIONS = 64;
 
 	private static final UriMatcher MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
 	static {
@@ -53,7 +53,7 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 			{"data/postals", POSTALS}, {"data/postals/#", DATA_ID}, {"data/contactables", CONTACTABLES}, {"data/contactables/filter/*", CONTACTABLES_FILTER},
 			{"data/callables", PHONES}, {"data/callables/filter/*", PHONES_FILTER}, {"phone_lookup/*", PHONE_LOOKUP},
 			{"groups", GROUPS}, {"groups/#", GROUPS_ID}, {"groups_summary", GROUPS_SUMMARY}, {"aggregation_exceptions", AGGREGATION}, {"settings", SETTINGS},
-			{"syncstate", SYNCSTATE}, {"syncstate/#", SYNCSTATE_ID}, {"directories", DIRECTORIES}, {"directories/#", DIRECTORIES}, {"provider_status", PROVIDER_STATUS},
+			{"syncstate", SYNCSTATE}, {"syncstate/#", SYNCSTATE_ID}, {"directories", DIRECTORIES}, {"directories/#", DIRECTORIES}, {"provider_status", PROVIDER_STATUS}, {"photo_dimensions", PHOTO_DIMENSIONS},
 			{"deleted_contacts", DELETED_CONTACTS}, {"profile", EMPTY}, {"profile/*", EMPTY}, {"profile/*/*", EMPTY}, {"profile/*/*/*", EMPTY},
 			{"status_updates", EMPTY}, {"stream_items", EMPTY}, {"stream_items/*", EMPTY},
 			/* the same with the contacts of a work profile, which there is none of */
@@ -329,6 +329,9 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 				break;
 			case PROVIDER_STATUS:
 				view = "(SELECT 0 AS status, 0 AS database_creation_timestamp)";
+				break;
+			case PHOTO_DIMENSIONS: // the sizes of AOSP's PhotoProcessor
+				view = "(SELECT 720 AS display_max_dim, 96 AS thumbnail_max_dim)";
 				break;
 			case EMPTY:
 				view = path.contains("raw_contacts") ? "view_raw_contacts" : path.contains("data") ? "view_data" : "view_contacts";

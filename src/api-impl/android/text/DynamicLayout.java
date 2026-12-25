@@ -192,10 +192,51 @@ public class DynamicLayout extends Layout {
 			return this;
 		}
 
+		private android.graphics.text.LineBreakConfig mLineBreakConfig;
+		private android.graphics.Paint.FontMetrics mMinimumFontMetrics;
+		private boolean mShift, mBounds;
+
+		public Builder setLineBreakConfig(android.graphics.text.LineBreakConfig config) {
+			mLineBreakConfig = config;
+			return this;
+		}
+
+		public Builder setMinimumFontMetrics(android.graphics.Paint.FontMetrics minimum) {
+			mMinimumFontMetrics = minimum;
+			return this;
+		}
+
+		public Builder setShiftDrawingOffsetForStartOverhang(boolean shift) {
+			mShift = shift;
+			return this;
+		}
+
+		public Builder setUseBoundsForWidth(boolean useBoundsForWidth) {
+			mBounds = useBoundsForWidth;
+			return this;
+		}
+
+		/* Pango's lines always have room for the fallback fonts */
+		public Builder setUseLineSpacingFromFallbacks(boolean useLineSpacingFromFallbacks) {
+			return this;
+		}
+
 		public DynamicLayout build() {
-			return new DynamicLayout(mBase, mDisplay, mPaint, mWidth, mAlignment, mTextDir, mSpacingMult,
+			DynamicLayout layout = new DynamicLayout(mBase, mDisplay, mPaint, mWidth, mAlignment, mTextDir, mSpacingMult,
 			                         mSpacingAdd, mIncludePad, mBreakStrategy, mHyphenationFrequency,
 			                         mJustificationMode, Integer.MAX_VALUE, mEllipsize, mEllipsizedWidth);
+			layout.mShiftDrawingOffset = mShift;
+			layout.mUseBoundsForWidth = mBounds;
+			layout.mMinimumFontMetrics = mMinimumFontMetrics;
+			layout.mBreakStrategy = mBreakStrategy;
+			layout.mHyphenationFrequency = Math.max(mHyphenationFrequency, 0);
+			layout.mJustificationMode = mJustificationMode;
+			layout.mEllipsize = mEllipsize;
+			if (mTextDir != null)
+				layout.mTextDir = mTextDir;
+			if (mLineBreakConfig != null)
+				layout.mLineBreakConfig = mLineBreakConfig;
+			return layout;
 		}
 	}
 

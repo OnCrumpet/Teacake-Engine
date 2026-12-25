@@ -2776,4 +2776,45 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			}
 		}, total);
 	}
+
+	@Override
+	public void dispatchDrawableHotspotChanged(float x, float y) {
+		for (int i = 0; i < getChildCount(); i++) {
+			View child = getChildAt(i);
+			/* AOSP: children that take clicks themselves have their own */
+			boolean clickable = child.isClickable() || child.isLongClickable();
+			boolean duplicates = child.isDuplicateParentStateEnabled();
+			if (clickable && !duplicates)
+				continue;
+			child.drawableHotspotChanged(x - child.getLeft(), y - child.getTop());
+		}
+	}
+
+	@Override
+	protected void dispatchDisplayHint(int hint) {
+		super.dispatchDisplayHint(hint);
+		for (int i = 0; i < getChildCount(); i++)
+			getChildAt(i).dispatchDisplayHint(hint);
+	}
+
+	protected boolean canAnimate() {
+		return getLayoutAnimation() != null;
+	}
+
+	public void clearDisappearingChildren() {}
+
+	private boolean mDrawWithCache;
+
+	protected boolean isChildrenDrawnWithCacheEnabled() {
+		return mDrawWithCache;
+	}
+
+	protected void setChildrenDrawnWithCacheEnabled(boolean enabled) {
+		mDrawWithCache = enabled;
+	}
+
+	protected void detachViewsFromParent(int start, int count) {
+		for (int i = start + count - 1; i >= start; i--)
+			detachViewFromParent(i);
+	}
 }

@@ -374,8 +374,30 @@ public class IntentFilter implements android.os.Parcelable {
 		return autoVerify;
 	}
 
+	/* kept for the app; the links that the desktop hands over are never told apart by them */
+	private final java.util.ArrayList<PatternMatcher> schemeSpecificParts = new java.util.ArrayList<>();
+
 	public final void addDataSchemeSpecificPart(String ssp, int type) {
-		/* FIXME */
+		schemeSpecificParts.add(new PatternMatcher(ssp, type));
+	}
+
+	public final int countDataSchemeSpecificParts() {
+		return schemeSpecificParts.size();
+	}
+
+	public final PatternMatcher getDataSchemeSpecificPart(int index) {
+		return schemeSpecificParts.get(index);
+	}
+
+	public final boolean hasDataSchemeSpecificPart(String data) {
+		for (PatternMatcher part : schemeSpecificParts)
+			if (part.match(data))
+				return true;
+		return false;
+	}
+
+	public final Iterator<PatternMatcher> schemeSpecificPartsIterator() {
+		return schemeSpecificParts.iterator();
 	}
 
 	public boolean hasDataScheme(String dataScheme) {

@@ -463,7 +463,20 @@ JNIEXPORT jfloat JNICALL Java_android_text_Layout_native_1get_1desired_1width(JN
 	PangoLayout *pango_layout = _PTR(layout);
 	int width;
 	pango_layout_get_size(pango_layout, &width, NULL);
-	return (jfloat)width / PANGO_SCALE;
+	/* Pango leaves the letter spacing at the ends of a line out of its width, but counts it when it breaks lines.
+	 * Without it a text would not fit into its own desired width; AOSP counts it as well */
+	int spacing = 0;
+	PangoAttrList *attrs = pango_layout_get_attributes(pango_layout);
+	if (attrs) {
+		PangoAttrIterator *iter = pango_attr_list_get_iterator(attrs);
+		do {
+			PangoAttribute *attr = pango_attr_iterator_get(iter, PANGO_ATTR_LETTER_SPACING);
+			if (attr)
+				spacing = MAX(spacing, ((PangoAttrInt *)attr)->value);
+		} while (pango_attr_iterator_next(iter));
+		pango_attr_iterator_destroy(iter);
+	}
+	return (jfloat)(width + spacing) / PANGO_SCALE;
 }
 
 JNIEXPORT void JNICALL Java_android_text_Layout_native_1free(JNIEnv *env, jclass class, jlong layout)

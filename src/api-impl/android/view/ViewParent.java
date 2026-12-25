@@ -61,4 +61,75 @@ public interface ViewParent {
 	}
 
 	public ActionMode startActionModeForChild(View originalView, ActionMode.Callback callback, int type);
+
+	/* the rest of AOSP's interface, answered by View and ViewGroup; the defaults are for the parents of apps' own */
+	default void requestTransparentRegion(View child) {}
+
+	default void invalidateChild(View child, android.graphics.Rect r) {
+		onDescendantInvalidated(child, child);
+	}
+
+	default ViewParent invalidateChildInParent(int[] location, android.graphics.Rect r) {
+		return null;
+	}
+
+	default void recomputeViewAttributes(View child) {}
+
+	default void focusableViewAvailable(View v) {}
+
+	default void childDrawableStateChanged(View child) {}
+
+	default void requestFitSystemWindows() {}
+
+	default ViewParent getParentForAccessibility() {
+		return getParent();
+	}
+
+	default View keyboardNavigationClusterSearch(View currentCluster, int direction) {
+		return null;
+	}
+
+	default boolean canResolveLayoutDirection() {
+		return true;
+	}
+
+	default boolean isLayoutDirectionResolved() {
+		return true;
+	}
+
+	default int getLayoutDirection() {
+		return View.LAYOUT_DIRECTION_LTR;
+	}
+
+	default boolean canResolveTextDirection() {
+		return true;
+	}
+
+	default boolean isTextDirectionResolved() {
+		return true;
+	}
+
+	default int getTextDirection() {
+		return View.TEXT_DIRECTION_FIRST_STRONG;
+	}
+
+	default boolean canResolveTextAlignment() {
+		return true;
+	}
+
+	default boolean isTextAlignmentResolved() {
+		return true;
+	}
+
+	default int getTextAlignment() {
+		return View.TEXT_ALIGNMENT_GRAVITY;
+	}
+
+	default boolean onNestedPrePerformAccessibilityAction(View target, int action, android.os.Bundle arguments) {
+		return false;
+	}
+
+	default android.window.OnBackInvokedDispatcher findOnBackInvokedDispatcherForChild(View child, View requester) {
+		return null;
+	}
 }

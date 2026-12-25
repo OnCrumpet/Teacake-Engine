@@ -3709,4 +3709,26 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public void startActivityFromChild(Activity child, Intent intent, int requestCode, Bundle options) {
 		child.startActivityForResult(intent, requestCode, options);
 	}
+
+	public android.transition.TransitionManager getContentTransitionManager() {
+		return getWindow().getTransitionManager();
+	}
+
+	public void setContentTransitionManager(android.transition.TransitionManager manager) {
+		getWindow().setTransitionManager(manager);
+	}
+
+	public android.transition.Scene getContentScene() {
+		return getWindow().getContentScene();
+	}
+
+	/* FEATURE_LEFT_ICON and the like: the title bar is the desktop's, with the app's icon */
+	public final void setFeatureDrawable(int featureId, android.graphics.drawable.Drawable drawable) {}
+	public final void setFeatureDrawableResource(int featureId, int resId) {}
+	public final void setFeatureDrawableUri(int featureId, android.net.Uri uri) {}
+	public final void setFeatureDrawableAlpha(int featureId, int alpha) {}
+	public void takeKeyEvents(boolean get) {}
+	public final void dismissKeyboardShortcutsHelper() {}
+
+	protected static final int[] FOCUSED_STATE_SET = {android.R.attr.state_focused};
 }

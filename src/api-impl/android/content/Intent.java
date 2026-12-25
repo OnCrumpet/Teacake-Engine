@@ -1267,7 +1267,7 @@ public class Intent implements Parcelable {
 	}
 
 	public Intent replaceExtras(Bundle extras) {
-		this.extras = extras;
+		this.extras = extras != null ? new Bundle(extras) : new Bundle();
 		return this;
 	}
 

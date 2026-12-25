@@ -122,6 +122,53 @@ public class Path {
 		native_quad_to(getBuilder(), x1, y1, x2, y2);
 	}
 
+	/* API 34: a rational curve */
+	public void conicTo(float x1, float y1, float x2, float y2, float weight) {
+		native_conic_to(getBuilder(), x1, y1, x2, y2, weight);
+	}
+
+	public void rConicTo(float dx1, float dy1, float dx2, float dy2, float weight) {
+		native_rel_conic_to(getBuilder(), dx1, dy1, dx2, dy2, weight);
+	}
+
+	private static native void native_conic_to(long builder, float x1, float y1, float x2, float y2, float weight);
+	private static native void native_rel_conic_to(long builder, float x1, float y1, float x2, float y2, float weight);
+
+	/* API 34: paths of the same kinds of parts can be mixed */
+	public boolean isInterpolatable(Path other) {
+		PathIterator a = getPathIterator(), b = other.getPathIterator();
+		while (a.hasNext() && b.hasNext()) {
+			PathIterator.Segment s = a.next(), o = b.next();
+			if (s.getVerb() != o.getVerb() || (s.getVerb() == PathIterator.VERB_CONIC && s.getConicWeight() != o.getConicWeight()))
+				return false;
+		}
+		return a.hasNext() == b.hasNext();
+	}
+
+	public boolean interpolate(Path other, float t, Path result) {
+		if (!isInterpolatable(other))
+			return false;
+		Path mixed = new Path();
+		PathIterator a = getPathIterator(), b = other.getPathIterator();
+		while (a.hasNext()) {
+			PathIterator.Segment s = a.next();
+			float[] p = s.getPoints().clone(), q = b.next().getPoints();
+			for (int i = 0; i < p.length; i++)
+				p[i] = p[i] * (1 - t) + q[i] * t;
+			switch (s.getVerb()) {
+				case PathIterator.VERB_MOVE: mixed.moveTo(p[0], p[1]); break;
+				case PathIterator.VERB_LINE: mixed.lineTo(p[2], p[3]); break;
+				case PathIterator.VERB_QUAD: mixed.quadTo(p[2], p[3], p[4], p[5]); break;
+				case PathIterator.VERB_CONIC: mixed.conicTo(p[2], p[3], p[4], p[5], s.getConicWeight()); break;
+				case PathIterator.VERB_CUBIC: mixed.cubicTo(p[2], p[3], p[4], p[5], p[6], p[7]); break;
+				case PathIterator.VERB_CLOSE: mixed.close(); break;
+			}
+		}
+		mixed.fillType = fillType;
+		result.set(mixed);
+		return true;
+	}
+
 	public void rMoveTo(float x, float y) {
 		native_rel_move_to(getBuilder(), x, y);
 	}

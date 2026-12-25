@@ -222,4 +222,18 @@ public class NinePatchDrawable extends Drawable {
 	public int getIntrinsicHeight() {
 		return paintable != 0 ? nativeGetHeight(paintable) : -1;
 	}
+
+	private android.graphics.Paint mPaint;
+
+	/* AOSP draws with it; here only the tint and the color filter of the drawable count */
+	public android.graphics.Paint getPaint() {
+		if (mPaint == null)
+			mPaint = new android.graphics.Paint();
+		return mPaint;
+	}
+
+	/* deprecated in AOSP: the density of the screen is used from the start */
+	public void setTargetDensity(android.graphics.Canvas canvas) {}
+	public void setTargetDensity(android.util.DisplayMetrics metrics) {}
+	public void setTargetDensity(int density) {}
 }

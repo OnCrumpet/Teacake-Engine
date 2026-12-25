@@ -553,6 +553,16 @@ public class Typeface {
 		 * @param weight a weight value, from 1 to 1000
 		 * @throws IllegalArgumentException if the weight is outside of [1, 1000]
 		 */
+		/* the family for characters that the font lacks; Pango finds one itself */
+		public Builder setFallback(String familyName) {
+			return this;
+		}
+
+		/* only the first font of a collection is loaded */
+		public Builder setTtcIndex(int ttcIndex) {
+			return this;
+		}
+
 		public Builder setWeight(int weight) {
 			if (weight < 1 || weight > 1000)
 				throw new IllegalArgumentException("weight value must be [1, 1000]");

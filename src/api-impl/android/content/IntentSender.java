@@ -87,4 +87,24 @@ public class IntentSender implements Parcelable {
 			return new IntentSender[size];
 		}
 	};
+
+	public String getTargetPackage() {
+		return getCreatorPackage();
+	}
+
+	public int getCreatorUid() {
+		return mPendingIntent.getCreatorUid();
+	}
+
+	public android.os.UserHandle getCreatorUserHandle() {
+		return android.os.Process.myUserHandle();
+	}
+
+	public static void writeIntentSenderOrNullToParcel(IntentSender sender, Parcel out) {
+		out.writeParcelable(sender, 0);
+	}
+
+	public static IntentSender readIntentSenderOrNullFromParcel(Parcel in) {
+		return in.readParcelable(IntentSender.class.getClassLoader());
+	}
 }

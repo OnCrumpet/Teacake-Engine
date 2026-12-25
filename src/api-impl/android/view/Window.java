@@ -2515,4 +2515,58 @@ public class Window {
 	}
 
 	public final void setRestrictedCaptionAreaListener(OnRestrictedCaptionAreaChangedListener listener) {}
+
+	private java.util.List<android.graphics.Rect> mGestureExclusion = java.util.Collections.emptyList();
+
+	public void setSystemGestureExclusionRects(java.util.List<android.graphics.Rect> rects) {
+		mGestureExclusion = new java.util.ArrayList<>(rects);
+	}
+
+	public java.util.List<android.graphics.Rect> getSystemGestureExclusionRects() {
+		return mGestureExclusion;
+	}
+
+	private android.transition.TransitionManager mTransitionManager;
+
+	public android.transition.TransitionManager getTransitionManager() {
+		return mTransitionManager;
+	}
+
+	public void setTransitionManager(android.transition.TransitionManager manager) {
+		mTransitionManager = manager;
+	}
+
+	public android.transition.Scene getContentScene() {
+		return null;
+	}
+
+	public LayoutInflater getLayoutInflater() {
+		return LayoutInflater.from(getContext());
+	}
+
+	/* the title bar and the panels are the desktop's */
+	public void setTitleColor(int color) {}
+	public void setChildDrawable(int featureId, android.graphics.drawable.Drawable drawable) {}
+	public void setChildInt(int featureId, int value) {}
+	public void setResizingCaptionDrawable(android.graphics.drawable.Drawable drawable) {}
+	public void registerScrollCaptureCallback(ScrollCaptureCallback callback) {}
+	public void unregisterScrollCaptureCallback(ScrollCaptureCallback callback) {}
+	protected void setDefaultWindowFormat(int format) {}
+	public void onConfigurationChanged(android.content.res.Configuration newConfig) {}
+
+	public boolean isShortcutKey(int keyCode, KeyEvent event) {
+		return false;
+	}
+
+	protected final int getForcedWindowFlags() {
+		return 0;
+	}
+
+	public boolean getSharedElementsUseOverlay() {
+		return true;
+	}
+
+	public void setClipToOutline(boolean clipToOutline) {
+		getDecorView().setClipToOutline(clipToOutline);
+	}
 }

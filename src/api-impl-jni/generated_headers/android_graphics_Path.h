@@ -113,6 +113,22 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1cubic_1to
 
 /*
  * Class:     android_graphics_Path
+ * Method:    native_conic_to
+ * Signature: (JFFFFF)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1conic_1to
+  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
+
+/*
+ * Class:     android_graphics_Path
+ * Method:    native_rel_conic_to
+ * Signature: (JFFFFF)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1conic_1to
+  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
+
+/*
+ * Class:     android_graphics_Path
  * Method:    native_rel_quad_to
  * Signature: (JFFFF)V
  */

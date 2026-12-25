@@ -1882,4 +1882,12 @@ public class GridView extends AbsListView {
 		final int rowCount = (mItemCount + numColumns - 1) / numColumns;
 		return Math.max(rowCount * 100, 0);
 	}
+
+	public int getRequestedHorizontalSpacing() {
+		return mRequestedHorizontalSpacing;
+	}
+
+	public int getGravity() {
+		return mGravity;
+	}
 }

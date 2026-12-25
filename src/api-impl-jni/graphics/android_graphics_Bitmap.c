@@ -1,3 +1,4 @@
+#include <turbojpeg.h>
 #include <cairo.h>
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -302,22 +303,31 @@ static GBytes *download(GdkTexture *texture, GdkMemoryFormat format, gsize *stri
 	return pixels;
 }
 
+/* an RGB picture as a JPEG file, by libjpeg-turbo as on Android. gdk-pixbuf's own writer is glycin, which starts a
+ * program outside of the app's closed area, where it may not */
+GBytes *atl_encode_jpeg(const guchar *rgb, int width, int height, int stride, int quality)
+{
+	tjhandle encoder = tjInitCompress();
+	unsigned char *buffer = NULL;
+	unsigned long size = 0;
+	GBytes *result = NULL;
+	if (encoder && tjCompress2(encoder, rgb, width, stride, height, TJPF_RGB, &buffer, &size, TJSAMP_420, CLAMP(quality, 1, 100), 0) == 0)
+		result = g_bytes_new(buffer, size);
+	else
+		fprintf(stderr, "JPEG encoding failed: %s\n", tjGetErrorStr2(encoder));
+	tjFree(buffer);
+	if (encoder)
+		tjDestroy(encoder);
+	return result;
+}
+
 static GBytes *encode_jpeg(GdkTexture *texture, int quality)
 {
 	gsize stride;
 	/* JPEG has no alpha channel */
 	GBytes *pixels = download(texture, GDK_MEMORY_R8G8B8, &stride);
-	GdkPixbuf *pixbuf = gdk_pixbuf_new_from_bytes(pixels, GDK_COLORSPACE_RGB, FALSE, 8, gdk_texture_get_width(texture), gdk_texture_get_height(texture), stride);
+	GBytes *result = atl_encode_jpeg(g_bytes_get_data(pixels, NULL), gdk_texture_get_width(texture), gdk_texture_get_height(texture), stride, quality);
 	g_bytes_unref(pixels);
-
-	char quality_str[4];
-	snprintf(quality_str, sizeof(quality_str), "%d", quality);
-	gchar *buffer = NULL;
-	gsize size = 0;
-	GBytes *result = NULL;
-	if (gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &size, "jpeg", NULL, "quality", quality_str, NULL))
-		result = g_bytes_new_take(buffer, size);
-	g_object_unref(pixbuf);
 	return result;
 }
 

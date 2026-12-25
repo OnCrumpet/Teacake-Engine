@@ -206,4 +206,31 @@ public class TextureView extends View {
 		}
 		return transform;
 	}
+
+	/* AOSP TextureView.lockCanvas(): draws into the next frame of the SurfaceTexture */
+	private Surface mCanvasSurface;
+	private SurfaceTexture mCanvasTexture;
+	private Canvas mLockedCanvas;
+
+	public Canvas lockCanvas() {
+		return lockCanvas(null);
+	}
+
+	public Canvas lockCanvas(android.graphics.Rect dirty) {
+		SurfaceTexture texture = mSurface;
+		if (texture == null || texture.isReleased() || mLockedCanvas != null)
+			return null;
+		if (mCanvasTexture != texture) {
+			mCanvasTexture = texture;
+			mCanvasSurface = new Surface(texture);
+		}
+		return mLockedCanvas = mCanvasSurface.lockCanvas(dirty);
+	}
+
+	public void unlockCanvasAndPost(Canvas canvas) {
+		if (canvas == null || canvas != mLockedCanvas)
+			return;
+		mLockedCanvas = null;
+		mCanvasSurface.unlockCanvasAndPost(canvas);
+	}
 }

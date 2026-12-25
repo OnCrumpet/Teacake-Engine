@@ -133,4 +133,32 @@ public class ContentProviderClient implements AutoCloseable {
 	public void close() {
 		release();
 	}
+
+	public String[] getStreamTypes(Uri url, String mimeTypeFilter) throws RemoteException {
+		return getLocalContentProvider().getStreamTypes(url, mimeTypeFilter);
+	}
+
+	public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri, String mimeType, Bundle opts) throws RemoteException, FileNotFoundException {
+		return getLocalContentProvider().openTypedAssetFile(uri, mimeType, opts);
+	}
+
+	public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri, String mimeType, Bundle opts, CancellationSignal signal) throws RemoteException, FileNotFoundException {
+		return getLocalContentProvider().openTypedAssetFile(uri, mimeType, opts, signal);
+	}
+
+	public final AssetFileDescriptor openTypedAssetFile(Uri uri, String mimeTypeFilter, Bundle opts, CancellationSignal signal) throws RemoteException, FileNotFoundException {
+		return getLocalContentProvider().openTypedAssetFile(uri, mimeTypeFilter, opts, signal);
+	}
+
+	public final Uri canonicalize(Uri url) throws RemoteException {
+		return getLocalContentProvider().canonicalize(url);
+	}
+
+	public final Uri uncanonicalize(Uri url) throws RemoteException {
+		return getLocalContentProvider().uncanonicalize(url);
+	}
+
+	public boolean refresh(Uri url, Bundle extras, CancellationSignal cancellationSignal) throws RemoteException {
+		return getLocalContentProvider().refresh(url, extras, cancellationSignal);
+	}
 }

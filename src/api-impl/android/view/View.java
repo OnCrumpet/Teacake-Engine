@@ -5020,6 +5020,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (mDefaultFocusHighlight != null) {
 			mDefaultFocusHighlight.setHotspot(x, y);
 		}
+		dispatchDrawableHotspotChanged(x, y);
 		if (mForegroundInfo != null && mForegroundInfo.mDrawable != null) {
 			mForegroundInfo.mDrawable.setHotspot(x, y);
 		}
@@ -8636,5 +8637,106 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setSupplementalDescription(CharSequence supplementalDescription) {
 		mSupplementalDescription = supplementalDescription;
+	}
+
+	public android.graphics.BlendMode getBackgroundTintBlendMode() {
+		return mBackgroundTintMode != null ? android.graphics.BlendMode.fromValue(mBackgroundTintMode.nativeInt) : null;
+	}
+
+	public void setBackgroundTintBlendMode(android.graphics.BlendMode mode) {
+		setBackgroundTintMode(mode != null ? android.graphics.BlendMode.blendModeToPorterDuffMode(mode) : null);
+	}
+
+	/* AOSP: the position of a press for the children, see ViewGroup */
+	public void dispatchDrawableHotspotChanged(float x, float y) {}
+
+	/* AOSP: false drops a touch while another window covers this one; the desktop does not tell of that */
+	public boolean onFilterTouchEventForSecurity(MotionEvent event) {
+		return true;
+	}
+
+	protected void dispatchDisplayHint(int hint) {
+		onDisplayHint(hint);
+	}
+
+	protected void onDisplayHint(int hint) {}
+
+	protected boolean isPaddingOffsetRequired() {
+		return false;
+	}
+
+	protected int getLeftPaddingOffset() {
+		return 0;
+	}
+
+	protected int getRightPaddingOffset() {
+		return 0;
+	}
+
+	protected int getTopPaddingOffset() {
+		return 0;
+	}
+
+	protected int getBottomPaddingOffset() {
+		return 0;
+	}
+
+	protected int getHorizontalScrollbarHeight() {
+		return 0;
+	}
+
+	protected final void onDrawScrollBars(Canvas canvas) {}
+
+	private int mDrawingCacheBackgroundColor;
+
+	public void setDrawingCacheBackgroundColor(int color) {
+		mDrawingCacheBackgroundColor = color;
+	}
+
+	public int getDrawingCacheBackgroundColor() {
+		return mDrawingCacheBackgroundColor;
+	}
+
+	private boolean mPreferKeepClear, mIsCredential;
+
+	public final void setPreferKeepClear(boolean preferKeepClear) {
+		mPreferKeepClear = preferKeepClear;
+	}
+
+	public final boolean isPreferKeepClear() {
+		return mPreferKeepClear;
+	}
+
+	public void setIsCredential(boolean isCredential) {
+		mIsCredential = isCredential;
+	}
+
+	public boolean isCredential() {
+		return mIsCredential;
+	}
+
+	/* the paragraph direction is found when the text is laid out */
+	public boolean canResolveTextDirection() {
+		return true;
+	}
+
+	public boolean isTextDirectionResolved() {
+		return true;
+	}
+
+	public boolean isVisibleToUserForAutofill(int virtualId) {
+		return isShown();
+	}
+
+	public int getSourceLayoutResId() {
+		return 0;
+	}
+
+	public int[] getAttributeResolutionStack(int attribute) {
+		return new int[0];
+	}
+
+	public int getExplicitStyle() {
+		return 0;
 	}
 }

@@ -389,4 +389,65 @@ public class Switch extends CompoundButton {
 	public void setTrackResource(int resId) {
 		setTrackDrawable(getContext().getDrawable(resId));
 	}
+
+	private android.graphics.PorterDuff.Mode mThumbTintMode;
+
+	public void setThumbTintMode(android.graphics.PorterDuff.Mode mode) {
+		mThumbTintMode = mode;
+		if (mThumbDrawable != null && mode != null) {
+			mThumbDrawable = mThumbDrawable.mutate();
+			mThumbDrawable.setTintMode(mode);
+			invalidate();
+		}
+	}
+
+	public android.graphics.PorterDuff.Mode getThumbTintMode() {
+		return mThumbTintMode;
+	}
+
+	public void setThumbIcon(android.graphics.drawable.Icon icon) {
+		setThumbDrawable(icon != null ? icon.loadDrawable(getContext()) : null);
+	}
+
+	public android.graphics.BlendMode getThumbTintBlendMode() {
+		android.graphics.PorterDuff.Mode mode = getThumbTintMode();
+		return mode != null ? android.graphics.BlendMode.fromValue(mode.nativeInt) : null;
+	}
+
+	public void setThumbTintBlendMode(android.graphics.BlendMode mode) {
+		setThumbTintMode(mode != null ? android.graphics.BlendMode.blendModeToPorterDuffMode(mode) : null);
+	}
+
+	private android.graphics.PorterDuff.Mode mTrackTintMode;
+
+	public void setTrackTintMode(android.graphics.PorterDuff.Mode mode) {
+		mTrackTintMode = mode;
+		if (mTrackDrawable != null && mode != null) {
+			mTrackDrawable = mTrackDrawable.mutate();
+			mTrackDrawable.setTintMode(mode);
+			invalidate();
+		}
+	}
+
+	public android.graphics.PorterDuff.Mode getTrackTintMode() {
+		return mTrackTintMode;
+	}
+
+	public void setTrackIcon(android.graphics.drawable.Icon icon) {
+		setTrackDrawable(icon != null ? icon.loadDrawable(getContext()) : null);
+	}
+
+	public android.graphics.BlendMode getTrackTintBlendMode() {
+		android.graphics.PorterDuff.Mode mode = getTrackTintMode();
+		return mode != null ? android.graphics.BlendMode.fromValue(mode.nativeInt) : null;
+	}
+
+	public void setTrackTintBlendMode(android.graphics.BlendMode mode) {
+		setTrackTintMode(mode != null ? android.graphics.BlendMode.blendModeToPorterDuffMode(mode) : null);
+	}
+
+	/* of the on and off texts, which are not drawn */
+	public void setSwitchTypeface(android.graphics.Typeface tf, int style) {}
+
+	public void setSwitchTypeface(android.graphics.Typeface tf) {}
 }

@@ -862,7 +862,9 @@ JNIEXPORT jboolean JNICALL Java_android_hardware_camera2_impl_ExternalCameraDevi
 	return JNI_TRUE;
 }
 
-/* during onFrame(): the frame scaled to width x height as a JPEG of that quality (gdk-pixbuf, as Bitmap.compress());
+extern GBytes *atl_encode_jpeg(const guchar *rgb, int width, int height, int stride, int quality); // Bitmap
+
+/* during onFrame(): the frame scaled to width x height as a JPEG of that quality (as Bitmap.compress());
  * null if it cannot be encoded */
 JNIEXPORT jbyteArray JNICALL Java_android_hardware_camera2_impl_ExternalCameraDevice_nativeEncodeJpeg(JNIEnv *env, jclass klass, jlong handle, jint w, jint h, jint quality)
 {
@@ -874,21 +876,15 @@ JNIEXPORT jbyteArray JNICALL Java_android_hardware_camera2_impl_ExternalCameraDe
 	guchar *rgb = g_malloc((size_t)h * stride);
 	struct SwsContext *sws = sws_cached(&s->sws_jpeg, frame, w, h, AV_PIX_FMT_RGB24, SWS_BICUBIC);
 	sws_scale(sws, (const uint8_t *const *)frame->data, frame->linesize, 0, frame->height, (uint8_t *[1]){rgb}, (int[1]){stride});
-	GdkPixbuf *pixbuf = gdk_pixbuf_new_from_data(rgb, GDK_COLORSPACE_RGB, FALSE, 8, w, h, stride, NULL, NULL);
-	gchar *buffer = NULL;
-	gsize size = 0;
-	char quality_str[8];
-	snprintf(quality_str, sizeof(quality_str), "%d", CLAMP(quality, 1, 100));
-	g_autoptr(GError) error = NULL;
+	GBytes *bytes = atl_encode_jpeg(rgb, w, h, stride, quality);
 	jbyteArray jpeg = NULL;
-	if (gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &size, "jpeg", &error, "quality", quality_str, NULL)) {
+	if (bytes) {
+		gsize size;
+		const jbyte *data = g_bytes_get_data(bytes, &size);
 		jpeg = (*env)->NewByteArray(env, size);
-		(*env)->SetByteArrayRegion(env, jpeg, 0, size, (jbyte *)buffer);
-	} else {
-		fprintf(stderr, "camera: JPEG encoding failed: %s\n", error ? error->message : "");
+		(*env)->SetByteArrayRegion(env, jpeg, 0, size, data);
+		g_bytes_unref(bytes);
 	}
-	g_free(buffer);
-	g_object_unref(pixbuf);
 	g_free(rgb);
 	return jpeg;
 }

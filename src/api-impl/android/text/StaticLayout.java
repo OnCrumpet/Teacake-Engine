@@ -63,6 +63,7 @@ public class StaticLayout extends Layout {
 		}
 
 		public Builder setAlignment(Alignment align) {
+			alignment = align;
 			layout.setAlignment(align);
 			return this;
 		}
@@ -114,6 +115,7 @@ public class StaticLayout extends Layout {
 		/* only the left indents: Pango indents the first line or all others (hanging) */
 		public Builder setIndents(int[] indents, int[] widths) {
 			leftIndents = indents;
+			rightIndents = widths;
 			return this;
 		}
 
@@ -151,6 +153,28 @@ public class StaticLayout extends Layout {
 		}
 		private android.graphics.text.LineBreakConfig lineBreakConfig;
 
+		private boolean shiftDrawingOffset;
+		private android.graphics.Paint.FontMetrics minimumFontMetrics;
+		private Alignment alignment;
+		private int[] rightIndents;
+
+		public Builder setShiftDrawingOffsetForStartOverhang(boolean shift) {
+			shiftDrawingOffset = shift;
+			return this;
+		}
+
+		public Builder setMinimumFontMetrics(android.graphics.Paint.FontMetrics minimum) {
+			minimumFontMetrics = minimum;
+			return this;
+		}
+
+		public Builder setText(CharSequence source) {
+			layout = new StaticLayout(source, 0, source.length(), layout.getPaint(), layout.getWidth(), null, null, 1.0f, 0, false, null, 0, 0);
+			if (alignment != null)
+				setAlignment(alignment);
+			return this;
+		}
+
 		/* the layout exists since obtain(); apply what the setters collected, in the order AOSP's
 		 * StaticLayout lays out: spacing, justification and indents first, the line limit last */
 		public StaticLayout build() {
@@ -165,6 +189,18 @@ public class StaticLayout extends Layout {
 			layout.setMaxLines(maxLines, ellipsize);
 			layout.setIncludePad(includePad);
 			layout.mUseBoundsForWidth = useBoundsForWidth;
+			layout.mShiftDrawingOffset = shiftDrawingOffset;
+			layout.mMinimumFontMetrics = minimumFontMetrics;
+			layout.mBreakStrategy = breakStrategy;
+			layout.mHyphenationFrequency = Math.max(hyphenationFrequency, 0);
+			layout.mJustificationMode = justificationMode;
+			layout.mEllipsize = ellipsize;
+			layout.mLeftIndents = leftIndents;
+			layout.mRightIndents = rightIndents;
+			if (textDir != null)
+				layout.mTextDir = textDir;
+			if (lineBreakConfig != null)
+				layout.mLineBreakConfig = lineBreakConfig;
 			layout.mFallbackLineSpacing = useLineSpacingFromFallbacks;
 			layout.mEllipsizedWidth = ellipsize != null ? ellipsizedWidth : layout.getWidth();
 			return layout;

@@ -150,4 +150,13 @@ public class CheckedTextView extends TextView implements Checkable {
 		if (mCheckMarkDrawable != null && mCheckMarkDrawable.isStateful())
 			mCheckMarkDrawable.setState(getDrawableState());
 	}
+
+	public android.graphics.BlendMode getCheckMarkTintBlendMode() {
+		android.graphics.PorterDuff.Mode mode = getCheckMarkTintMode();
+		return mode != null ? android.graphics.BlendMode.fromValue(mode.nativeInt) : null;
+	}
+
+	public void setCheckMarkTintBlendMode(android.graphics.BlendMode mode) {
+		setCheckMarkTintMode(mode != null ? android.graphics.BlendMode.blendModeToPorterDuffMode(mode) : null);
+	}
 }

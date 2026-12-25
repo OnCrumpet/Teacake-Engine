@@ -151,4 +151,21 @@ public abstract class BroadcastReceiver {
 	public PendingResult goAsync() {
 		return new PendingResult();
 	}
+
+	/* AOSP: the binder of a service that is already bound; none is known here */
+	public android.os.IBinder peekService(Context context, Intent service) {
+		return null;
+	}
+
+	public final void setOrderedHint(boolean isOrdered) {}
+
+	private boolean mDebugUnregister;
+
+	public final void setDebugUnregister(boolean debug) {
+		mDebugUnregister = debug;
+	}
+
+	public final boolean getDebugUnregister() {
+		return mDebugUnregister;
+	}
 }

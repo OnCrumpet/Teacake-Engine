@@ -4211,4 +4211,131 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		android.view.inputmethod.InputMethodManager imm = getContext().getSystemService(android.view.inputmethod.InputMethodManager.class);
 		return imm != null && imm.isActive(this);
 	}
+
+	/* kept for the app: Pango breaks lines by its own rules, and results of a search are not marked */
+	private int mLineBreakStyle = 0;
+
+	public void setLineBreakStyle(int value) {
+		mLineBreakStyle = value;
+	}
+
+	public int getLineBreakStyle() {
+		return mLineBreakStyle;
+	}
+
+	private int mLineBreakWordStyle = 0;
+
+	public void setLineBreakWordStyle(int value) {
+		mLineBreakWordStyle = value;
+	}
+
+	public int getLineBreakWordStyle() {
+		return mLineBreakWordStyle;
+	}
+
+	private int mSearchResultHighlightColor = 0;
+
+	public void setSearchResultHighlightColor(int value) {
+		mSearchResultHighlightColor = value;
+	}
+
+	public int getSearchResultHighlightColor() {
+		return mSearchResultHighlightColor;
+	}
+
+	private int mFocusedSearchResultHighlightColor = 0;
+
+	public void setFocusedSearchResultHighlightColor(int value) {
+		mFocusedSearchResultHighlightColor = value;
+	}
+
+	public int getFocusedSearchResultHighlightColor() {
+		return mFocusedSearchResultHighlightColor;
+	}
+
+	private int mFocusedSearchResultIndex = -1;
+
+	public void setFocusedSearchResultIndex(int value) {
+		mFocusedSearchResultIndex = value;
+	}
+
+	public int getFocusedSearchResultIndex() {
+		return mFocusedSearchResultIndex;
+	}
+
+	private android.text.Highlights mHighlights = null;
+
+	public void setHighlights(android.text.Highlights value) {
+		mHighlights = value;
+	}
+
+	public android.text.Highlights getHighlights() {
+		return mHighlights;
+	}
+
+	private Paint.FontMetrics mMinimumFontMetrics = null;
+
+	public void setMinimumFontMetrics(Paint.FontMetrics value) {
+		mMinimumFontMetrics = value;
+	}
+
+	public Paint.FontMetrics getMinimumFontMetrics() {
+		return mMinimumFontMetrics;
+	}
+
+	private boolean mShiftDrawingOffsetForStartOverhang = false;
+
+	public void setShiftDrawingOffsetForStartOverhang(boolean value) {
+		mShiftDrawingOffsetForStartOverhang = value;
+	}
+
+	public boolean getShiftDrawingOffsetForStartOverhang() {
+		return mShiftDrawingOffsetForStartOverhang;
+	}
+
+	private int[] mSearchResults;
+
+	public void setSearchResultHighlights(int... ranges) {
+		mSearchResults = ranges;
+	}
+
+	public int[] getSearchResultHighlights() {
+		return mSearchResults;
+	}
+
+	public void onBeginBatchEdit() {}
+	public void onEndBatchEdit() {}
+	public void onCommitCompletion(android.view.inputmethod.CompletionInfo text) {}
+	public void onCommitCorrection(android.view.inputmethod.CorrectionInfo info) {}
+
+	public boolean didTouchFocusSelect() {
+		return false;
+	}
+
+	public boolean moveCursorToVisibleOffset() {
+		return false;
+	}
+
+	public int getFirstBaselineToTopHeight() {
+		android.graphics.Paint.FontMetricsInt fm = getPaint().getFontMetricsInt();
+		return getPaddingTop() - (getIncludeFontPadding() ? fm.top : fm.ascent);
+	}
+
+	public int getLastBaselineToBottomHeight() {
+		android.graphics.Paint.FontMetricsInt fm = getPaint().getFontMetricsInt();
+		return getPaddingBottom() + (getIncludeFontPadding() ? fm.bottom : fm.descent);
+	}
+
+	public boolean isElegantTextHeight() {
+		return getPaint().isElegantTextHeight();
+	}
+
+	public boolean isFallbackLineSpacing() {
+		return mFallbackLineSpacing;
+	}
+
+	public void setExtractedText(android.view.inputmethod.ExtractedText text) {
+		if (text.text != null)
+			setText(text.text);
+	}
 }

@@ -73,4 +73,25 @@ public final class SyncResult implements android.os.Parcelable {
 			return new SyncResult[size];
 		}
 	};
+
+	public static final SyncResult ALREADY_IN_PROGRESS = new SyncResult();
+
+	public boolean madeSomeProgress() {
+		return (stats.numDeletes > 0 && !tooManyDeletions) || stats.numInserts > 0 || stats.numUpdates > 0;
+	}
+
+	public void clear() {
+		tooManyDeletions = false;
+		tooManyRetries = false;
+		databaseError = false;
+		fullSyncRequested = false;
+		partialSyncUnavailable = false;
+		moreRecordsToGet = false;
+		delayUntil = 0;
+		stats.clear();
+	}
+
+	public String toDebugString() {
+		return toString();
+	}
 }

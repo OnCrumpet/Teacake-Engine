@@ -336,4 +336,17 @@ public abstract class CompoundButton extends Button implements Checkable {
 		setChecked(ss.checked);
 		requestLayout();
 	}
+
+	public android.graphics.BlendMode getButtonTintBlendMode() {
+		android.graphics.PorterDuff.Mode mode = getButtonTintMode();
+		return mode != null ? android.graphics.BlendMode.fromValue(mode.nativeInt) : null;
+	}
+
+	public void setButtonTintBlendMode(android.graphics.BlendMode mode) {
+		setButtonTintMode(mode != null ? android.graphics.BlendMode.blendModeToPorterDuffMode(mode) : null);
+	}
+
+	public void setButtonIcon(android.graphics.drawable.Icon icon) {
+		setButtonDrawable(icon != null ? icon.loadDrawable(getContext()) : null);
+	}
 }

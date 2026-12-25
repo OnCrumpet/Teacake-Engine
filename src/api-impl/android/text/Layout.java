@@ -1518,4 +1518,105 @@ public class Layout {
 	public boolean isFallbackLineSpacingEnabled() {
 		return false;
 	}
+
+	/* API 35 and 36: what the builder was given. Pango applies neither the shift nor the smallest line metrics */
+	boolean mShiftDrawingOffset;
+	Paint.FontMetrics mMinimumFontMetrics;
+	android.graphics.text.LineBreakConfig mLineBreakConfig = android.graphics.text.LineBreakConfig.NONE;
+	int mBreakStrategy;
+	int mHyphenationFrequency;
+	int mJustificationMode;
+	TextUtils.TruncateAt mEllipsize;
+	int[] mLeftIndents;
+	int[] mRightIndents;
+	TextDirectionHeuristic mTextDir = TextDirectionHeuristics.FIRSTSTRONG_LTR;
+
+	public boolean getShiftDrawingOffsetForStartOverhang() {
+		return mShiftDrawingOffset;
+	}
+
+	public Paint.FontMetrics getMinimumFontMetrics() {
+		return mMinimumFontMetrics;
+	}
+
+	public android.graphics.text.LineBreakConfig getLineBreakConfig() {
+		return mLineBreakConfig;
+	}
+
+	public final int getBreakStrategy() {
+		return mBreakStrategy;
+	}
+
+	public final int getHyphenationFrequency() {
+		return mHyphenationFrequency;
+	}
+
+	public final int getJustificationMode() {
+		return mJustificationMode;
+	}
+
+	public final TextUtils.TruncateAt getEllipsize() {
+		return mEllipsize;
+	}
+
+	public final int[] getLeftIndents() {
+		return mLeftIndents;
+	}
+
+	public final int[] getRightIndents() {
+		return mRightIndents;
+	}
+
+	public final TextDirectionHeuristic getTextDirectionHeuristic() {
+		return mTextDir;
+	}
+
+	public final int getMaxLines() {
+		return maxLines;
+	}
+
+	public final float getLineSpacingAmount() {
+		return spacing_add;
+	}
+
+	public final float getLineSpacingMultiplier() {
+		return spacing_mult;
+	}
+
+	public final boolean isFontPaddingIncluded() {
+		return includePad;
+	}
+
+	/* AOSP: the box of what is drawn; here of the lines by the advances of their characters */
+	public android.graphics.RectF computeDrawingBoundingBox() {
+		android.graphics.RectF box = new android.graphics.RectF();
+		for (int i = 0; i < getLineCount(); i++)
+			box.union(getLineLeft(i), getLineTop(i), getLineRight(i), getLineBottom(i));
+		return box;
+	}
+
+	/* both parts of draw() without a highlight; the backgrounds belong to Pango's text here */
+	public void drawText(Canvas canvas) {
+		draw(canvas);
+	}
+
+	public void drawBackground(Canvas canvas) {}
+
+	/* AOSP: left, top, right and bottom of each character */
+	public void fillCharacterBounds(int start, int end, float[] bounds, int boundsStart) {
+		if (start < 0 || end < start || end > getText().length())
+			throw new IndexOutOfBoundsException(start + ".." + end);
+		if (bounds == null || bounds.length - boundsStart < (end - start) * 4)
+			throw new IndexOutOfBoundsException("bounds does not have enough space for the requested range");
+		android.graphics.RectF r = new android.graphics.RectF();
+		for (int i = start; i < end; i++, boundsStart += 4) {
+			int line = getLineForOffset(i);
+			float from = getPrimaryHorizontal(i);
+			float to = i + 1 < getLineEnd(line) ? getPrimaryHorizontal(i + 1) : getParagraphDirection(line) == DIR_RIGHT_TO_LEFT ? getLineLeft(line) : getLineRight(line);
+			bounds[boundsStart] = Math.min(from, to);
+			bounds[boundsStart + 1] = getLineTop(line);
+			bounds[boundsStart + 2] = Math.max(from, to);
+			bounds[boundsStart + 3] = getLineBottom(line);
+		}
+	}
 }
