@@ -1320,7 +1320,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1layout(JNIEnv *env, jobjec
 	GskTransform *transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(allocation.x, allocation.y));
 	/* a matrix without inverse (scale 0) draws nothing, but AOSP hit-tests the view as if it had no matrix
 	 * (View.getInverseMatrix() falls back to the identity); GTK would invert it to NaN and pick the view anywhere */
-	wrapper->singular_matrix = wrapper->jobj && _GET_BOOL_FIELD(wrapper->jobj, "hasTransform") && (atl_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleX")) == 0 || atl_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleY")) == 0);
+	wrapper->singular_matrix = wrapper->jobj && _GET_BOOL_FIELD(wrapper->jobj, "hasTransform") && (atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleX")) == 0 || atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleY")) == 0);
 	if (wrapper->singular_matrix) {
 		gsk_transform_unref(transform);
 		transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(l, t));
@@ -1330,7 +1330,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1layout(JNIEnv *env, jobjec
 		jobject matrix = J__View__getMatrix(env, wrapper->jobj);
 		gsk_transform_unref(transform);
 		transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(l, t));
-		transform = gsk_transform_matrix(transform, _PTR(_GET_LONG_FIELD(matrix, "native_instance")));
+		transform = atl_transform_matrix(transform, _PTR(_GET_LONG_FIELD(matrix, "native_instance")), width / 2.f, height / 2.f);
 		(*env)->DeleteLocalRef(env, matrix);
 	} else if (wrapper->jobj && _GET_BOOL_FIELD(wrapper->jobj, "hasTransform")) {
 		graphene_point_t pivot = GRAPHENE_POINT_INIT(width / 2.f, height / 2.f);
@@ -1338,7 +1338,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1layout(JNIEnv *env, jobjec
 			pivot = GRAPHENE_POINT_INIT(_GET_FLOAT_FIELD(wrapper->jobj, "pivotX"), _GET_FLOAT_FIELD(wrapper->jobj, "pivotY"));
 		transform = gsk_transform_translate(transform, &pivot);
 		transform = gsk_transform_rotate(transform, atl_angle(_GET_FLOAT_FIELD(wrapper->jobj, "rotation")));
-		transform = gsk_transform_scale(transform, atl_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleX")), atl_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleY")));
+		transform = gsk_transform_scale(transform, atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleX")), atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleY")));
 		transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(-pivot.x, -pivot.y));
 	}
 	/* View.setAnimationMatrix(): AOSP's RenderNodeDrawable::setViewProperties() concats it after left/top and
@@ -1346,7 +1346,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1layout(JNIEnv *env, jobjec
 	jobject animation_matrix = wrapper->jobj ? _GET_OBJ_FIELD(wrapper->jobj, "animationMatrix", "Landroid/graphics/Matrix;") : NULL;
 	if (animation_matrix) {
 		GskTransform *outer = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(l, t));
-		outer = gsk_transform_matrix(outer, _PTR(_GET_LONG_FIELD(animation_matrix, "native_instance")));
+		outer = atl_transform_matrix(outer, _PTR(_GET_LONG_FIELD(animation_matrix, "native_instance")), width / 2.f, height / 2.f);
 		outer = gsk_transform_translate(outer, &GRAPHENE_POINT_INIT(-l, -t));
 		outer = gsk_transform_transform(outer, transform);
 		gsk_transform_unref(transform);

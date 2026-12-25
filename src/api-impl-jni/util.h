@@ -66,6 +66,14 @@ void atl_safe_gtk_widget_queue_resize(GtkWidget *widget);
 void atl_unref_on_main_thread(gpointer object);
 void atl_paintable_invalidate(GdkPaintable *paintable, gboolean size);
 PangoContext *atl_pango_context(void);
+GskTransform *atl_transform_matrix(GskTransform *next, const graphene_matrix_t *matrix, float center_x, float center_y);
+/* A view scaled to less is not to be seen. cairo cannot draw a picture in it: its number format overflows, and it stops
+ * drawing the whole window. */
+#define ATL_MIN_VIEW_SCALE 0.001f
+static inline float atl_view_scale(float factor)
+{
+	return isfinite(factor) && fabsf(factor) >= ATL_MIN_VIEW_SCALE ? factor : 0;
+}
 void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds);
 void atl_snapshot_texture_scale(float scale);
 gboolean atl_snapshot_wants_texture_scale(void);

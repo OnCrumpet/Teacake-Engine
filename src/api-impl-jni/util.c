@@ -980,6 +980,31 @@ gboolean atl_compute_point_in_window(GtkWidget *widget, const graphene_point_t *
 	return TRUE;
 }
 
+/* The matrix of a view as a transform, taking next. GSK does not look into the matrix of gsk_transform_matrix(): it
+ * draws what is below through an offscreen, and with cairo as a pink rectangle. Perspective, for which cairo has no
+ * drawing, is flattened there, so that it is right around the center of the view. */
+GskTransform *atl_transform_matrix(GskTransform *next, const graphene_matrix_t *matrix, float center_x, float center_y)
+{
+	gboolean perspective = fabsf(graphene_matrix_get_value(matrix, 0, 3)) >= 1e-6f || fabsf(graphene_matrix_get_value(matrix, 1, 3)) >= 1e-6f
+	                    || fabsf(graphene_matrix_get_value(matrix, 3, 3) - 1) >= 1e-6f;
+	if (perspective && !draws_with_cairo())
+		return gsk_transform_matrix(next, matrix);
+	float px = graphene_matrix_get_value(matrix, 0, 3), py = graphene_matrix_get_value(matrix, 1, 3);
+	float w = px * center_x + py * center_y + graphene_matrix_get_value(matrix, 3, 3);
+	float xx = graphene_matrix_get_value(matrix, 0, 0), yx = graphene_matrix_get_value(matrix, 0, 1);
+	float xy = graphene_matrix_get_value(matrix, 1, 0), yy = graphene_matrix_get_value(matrix, 1, 1);
+	/* where the center comes to be, and the derivative there */
+	float x = (xx * center_x + xy * center_y + graphene_matrix_get_value(matrix, 3, 0)) / w;
+	float y = (yx * center_x + yy * center_y + graphene_matrix_get_value(matrix, 3, 1)) / w;
+	xx = (xx - x * px) / w, xy = (xy - x * py) / w;
+	yx = (yx - y * px) / w, yy = (yy - y * py) / w;
+	float dx = x - xx * center_x - xy * center_y, dy = y - yx * center_x - yy * center_y;
+	/* seen from the side or shrunk to nothing, or not a number */
+	if (!(fabsf(xx * yy - xy * yx) >= ATL_MIN_VIEW_SCALE * ATL_MIN_VIEW_SCALE) || !isfinite(xx + yx + xy + yy + dx + dy))
+		return gsk_transform_scale(next, 0, 0);
+	return gsk_transform_matrix_2d(next, xx, yx, xy, yy, dx, dy);
+}
+
 /*
  * Concatenate an android.graphics.Matrix to the snapshot like Skia's SkCanvas::concat(const SkMatrix&):
  * an identity matrix changes nothing, and translate/scale matrices (SkMatrix::getType() without

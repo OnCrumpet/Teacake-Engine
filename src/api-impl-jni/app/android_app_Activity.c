@@ -87,7 +87,7 @@ static void atl_window_ghost_snapshot(GtkWidget *widget, GtkSnapshot *snapshot)
 	graphene_matrix_t matrix;
 	/* a 2D affine transformation: x' = xx * x + xy * y + x_0, y' = yx * x + yy * y + y_0 */
 	graphene_matrix_init_from_2d(&matrix, ghost->matrix[0], ghost->matrix[3], ghost->matrix[1], ghost->matrix[4], ghost->matrix[2], ghost->matrix[5]);
-	GskTransform *transform = gsk_transform_matrix(NULL, &matrix);
+	GskTransform *transform = atl_transform_matrix(NULL, &matrix, 0, 0);
 	gtk_snapshot_save(snapshot);
 	gtk_snapshot_transform(snapshot, transform);
 	gtk_snapshot_push_opacity(snapshot, ghost->alpha);
