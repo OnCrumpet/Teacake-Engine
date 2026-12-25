@@ -2565,9 +2565,9 @@ public class PackageManager {
 	public boolean shouldShowRequestPermissionRationale(String permName) {
 		if (checkPermission(permName, android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName) == PERMISSION_GRANTED)
 			return false;
-		if (android.atl.FilesPermission.missing(permName) && !android.atl.FilesPermission.refusedOnce(permName))
+		if (android.atl.AskedPermission.missing(permName) && !android.atl.AskedPermission.refusedOnce(permName))
 			return false;
-		if (!deniedByUser(permName) && !android.atl.FilesPermission.refusedOnce(permName) && !(android.Manifest.permission.RECORD_AUDIO.equals(permName) && android.atl.MicrophonePermission.deniedOnce()))
+		if (!deniedByUser(permName) && !android.atl.AskedPermission.refusedOnce(permName))
 			return false;
 		try {
 			getPermissionInfo(permName, 0);
@@ -2603,7 +2603,7 @@ public class PackageManager {
 	}
 
 	public int checkPermission(String permName, String pkgName) {
-		if (deniedByUser(permName) || android.atl.FilesPermission.missing(permName))
+		if (deniedByUser(permName) || android.atl.AskedPermission.missing(permName))
 			return PERMISSION_DENIED;
 		if (permName != null && permName.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"))
 			return PERMISSION_GRANTED;

@@ -758,6 +758,14 @@ public class MediaStore {
 		return (Uri)resolver.call(AUTHORITY, method, null, in).getParcelable(EXTRA_URI);
 	}
 
+	/** @hide */
+	public static final String SCAN_FILE_CALL = "scan_file";
+
+	/** AOSP MediaStore.scanFile() @hide */
+	public static Uri scanFile(ContentResolver resolver, java.io.File file) {
+		return (Uri)resolver.call(AUTHORITY, SCAN_FILE_CALL, file.getAbsolutePath(), null).getParcelable(android.content.Intent.EXTRA_STREAM);
+	}
+
 	/* AOSP MediaStore.getDocumentUri() / getMediaUri() */
 	public static Uri getDocumentUri(Context context, Uri mediaUri) {
 		return convertUri(context, GET_DOCUMENT_URI_CALL, mediaUri);

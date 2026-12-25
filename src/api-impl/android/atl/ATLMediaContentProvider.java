@@ -1242,6 +1242,39 @@ public class ATLMediaContentProvider extends ContentProvider {
 	private static native void native_update_links();
 	private static native String native_system_dir();
 
+	/* ModernMediaScanner.scanFile(): the file's item, in the collection of its type; null if it has none, as a hidden one */
+	private Uri scanFile(File file) {
+		SQLiteDatabase db = getDatabase();
+		scan(db);
+		String path = file.getPath();
+		try { // the paths of the index are those that the app sees: /sdcard is a link to them
+			String external = Environment.getExternalStorageDirectory().getPath();
+			String root = new File(external).getCanonicalPath() + "/", real = file.getCanonicalPath();
+			if (real.startsWith(root))
+				path = external + "/" + real.substring(root.length());
+		} catch (IOException e) {
+		}
+		try (Cursor c = db.query("files", new String[] {"_id", "media_type"}, "_data=? OR _data=?", new String[] {file.getPath(), path}, null, null, null)) {
+			if (!c.moveToFirst())
+				return null;
+			Uri collection;
+			switch (c.getInt(1)) {
+				case 1:
+					collection = MediaStore.Images.Media.getContentUri(VOLUME);
+					break;
+				case 2:
+					collection = MediaStore.Audio.Media.getContentUri(VOLUME);
+					break;
+				case 3:
+					collection = MediaStore.Video.Media.getContentUri(VOLUME);
+					break;
+				default:
+					collection = MediaStore.Files.getContentUri(VOLUME);
+			}
+			return android.content.ContentUris.withAppendedId(collection, c.getLong(0));
+		}
+	}
+
 	/* AOSP MediaProvider.call(): the user's folders are read anew for every query, so nothing that an app kept from
 	 * an earlier one holds for longer than the generation, which is the time */
 	@Override
@@ -1253,6 +1286,9 @@ public class ATLMediaContentProvider extends ContentProvider {
 				return result;
 			case android.provider.MediaStore.GET_GENERATION_CALL:
 				result.putLong(android.content.Intent.EXTRA_INDEX, System.currentTimeMillis() / 1000);
+				return result;
+			case android.provider.MediaStore.SCAN_FILE_CALL:
+				result.putParcelable(android.content.Intent.EXTRA_STREAM, scanFile(new File(arg)));
 				return result;
 			default:
 				return super.call(method, arg, extras);

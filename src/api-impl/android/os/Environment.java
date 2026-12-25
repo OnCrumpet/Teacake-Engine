@@ -877,7 +877,7 @@ public class Environment {
 	public static boolean isExternalStorageManager() {
 		final String permission = android.Manifest.permission.MANAGE_EXTERNAL_STORAGE;
 		return android.atl.ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permission)
-		    && !android.content.pm.PackageManager.deniedByUser(permission) && !android.atl.FilesPermission.missing(permission);
+		    && !android.content.pm.PackageManager.deniedByUser(permission) && !android.atl.AskedPermission.missing(permission);
 	}
 
 	public static boolean isExternalStorageManager(File path) {

@@ -158,7 +158,9 @@ public class Window {
 	public Window(Context context, Window.Callback callback) {
 		this.callback = callback;
 		this.context = context;
-		decorView = new DecorView(context) {
+		/* A view asks its context for the theme. An activity gets that of its manifest after its window (ActivityThread),
+		 * and one that makes a theme of its own in getTheme() would lose that to the manifest's */
+		decorView = new DecorView(context instanceof android.app.Activity ? ((android.app.Activity)context).getBaseContext() : context) {
 			@Override
 			public OnBackInvokedDispatcher findOnBackInvokedDispatcher() {
 				return onBackInvokedDispatcher;
@@ -294,6 +296,7 @@ public class Window {
 				return startDecorActionMode(this, callback, type);
 			}
 		};
+		decorView.context = context;
 		// DecorView grabs all touch events and propagates them in Java
 		decorView.native_registerTouchEventPropagation(decorView.gtkWidget());
 		decorView.setId(android.R.id.content);

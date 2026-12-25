@@ -1041,7 +1041,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public ViewParent parent;
 	public AttributeSet attrs;
 	protected ViewGroup.LayoutParams layout_params;
-	private Context context;
+	Context context;
 	private Map<Integer, Object> tags = new HashMap<>();
 	private Object tag;
 	int gravity = -1; // fallback gravity for layout children

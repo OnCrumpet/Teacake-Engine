@@ -26,7 +26,14 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 
 	/** in a Flatpak the microphone is PulseAudio's (--socket=pulseaudio); outside only with ATL_UGLY_ENABLE_MICROPHONE */
 	public static boolean microphoneAvailable() {
-		return android.atl.MicrophonePermission.granted() && microphonePresent();
+		return allowed() && microphonePresent();
+	}
+
+	/** by the manifest and by the user, whom the launcher asks */
+	private static boolean allowed() {
+		String permission = android.Manifest.permission.RECORD_AUDIO;
+		return android.atl.ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permission)
+		    && !android.content.pm.PackageManager.deniedByUser(permission) && !android.atl.AskedPermission.missing(permission);
 	}
 
 	public static boolean microphonePresent() {
@@ -71,7 +78,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 				break;
 		}
 		/* AOSP: without RECORD_AUDIO the native setup fails and the AudioRecord stays uninitialized */
-		if (android.atl.MicrophonePermission.granted())
+		if (allowed())
 			pcm_handle = native_constructor(streamType, sampleRateInHz, channelConfig, audioFormat, bufferSizeInBytes);
 	}
 

@@ -48,9 +48,12 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		return ATLLoadedApp.getPrimaryApplication().getApplication().getPackageName();
 	}
 
+	private static File folder() {
+		return new File(ATLLoadedApp.getPrimaryApplication().getApplication().getDataDir(), "keystore");
+	}
+
 	private static File keyFile(String alias) {
-		File dir = new File(ATLLoadedApp.getPrimaryApplication().getApplication().getDataDir(), "keystore");
-		return new File(dir, Base64.getUrlEncoder().withoutPadding().encodeToString(alias.getBytes(StandardCharsets.UTF_8)));
+		return new File(folder(), Base64.getUrlEncoder().withoutPadding().encodeToString(alias.getBytes(StandardCharsets.UTF_8)));
 	}
 
 	/* the entry's certificate, beside the key; base64url has no '.', so this cannot be another alias's key file */
@@ -256,7 +259,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		Slog.i(TAG, "engineAliases() called");
 		// keys of earlier versions that still are in the desktop's keyring show up once the app has asked for them
 		ArrayList<String> aliases = new ArrayList<>();
-		String[] names = keyFile("").getParentFile().list();
+		String[] names = folder().list();
 		if (names != null) {
 			for (String name : names) {
 				if (name.indexOf('.') < 0) // a certificate or a description otherwise

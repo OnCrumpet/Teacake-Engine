@@ -513,10 +513,8 @@ public class PackageInstaller {
 				if (result != null)
 					result.accept(0);
 			};
-			if (android.atl.FilesPermission.needsQuestion(Arrays.asList(android.Manifest.permission.MANAGE_EXTERNAL_STORAGE)))
-				android.atl.FilesPermission.ask(back);
-			else
-				new Handler(Looper.getMainLooper()).post(back);
+			android.atl.AskedPermission.FILES.ask(Arrays.asList(android.Manifest.permission.MANAGE_EXTERNAL_STORAGE),
+			                                      () -> new Handler(Looper.getMainLooper()).post(back));
 			return true;
 		}
 		Uri data = intent.getData();

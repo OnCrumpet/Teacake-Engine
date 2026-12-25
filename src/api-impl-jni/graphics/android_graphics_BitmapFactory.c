@@ -183,8 +183,9 @@ static GdkTexture *gray_to_alpha(GdkTexture *gray, int factor)
 
 /* gdk-pixbuf's image loader (glycin) starts a process for each image, in a Flatpak through
  * org.freedesktop.portal.Flatpak. APK Starter keeps that portal from an app, since it starts processes outside of what the
- * app may do; there the loaders run with the rights of the app, like Android's decoders. This stands before the
- * library's function, for all that decodes images here. GlySandboxSelector: 3 is GLY_SANDBOX_SELECTOR_NOT_SANDBOXED. */
+ * app may do; there the loaders run with the rights of the app, like Android's decoders. These two stand before the
+ * library's functions, for all that decodes images here: gdk-pixbuf chooses a sandbox for some images only.
+ * GlySandboxSelector: 3 is GLY_SANDBOX_SELECTOR_NOT_SANDBOXED. */
 __attribute__((visibility("default"))) void gly_loader_set_sandbox_selector(void *loader, int selector)
 {
 	static void (*original)(void *, int) = NULL;
@@ -192,6 +193,17 @@ __attribute__((visibility("default"))) void gly_loader_set_sandbox_selector(void
 		original = dlsym(RTLD_NEXT, "gly_loader_set_sandbox_selector");
 	if (original)
 		original(loader, getenv("APK_STARTER_RELAY") ? 3 : selector);
+}
+
+__attribute__((visibility("default"))) void *gly_loader_new(GFile *file)
+{
+	static void *(*original)(GFile *) = NULL;
+	if (!original)
+		original = dlsym(RTLD_NEXT, "gly_loader_new");
+	void *loader = original ? original(file) : NULL;
+	if (loader && getenv("APK_STARTER_RELAY"))
+		gly_loader_set_sandbox_selector(loader, 3);
+	return loader;
 }
 
 /* Most images in today's apps are WebP. Decoded in process like PNG and JPEG, and to the sampled size at once.

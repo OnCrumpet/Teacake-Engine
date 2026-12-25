@@ -1,8 +1,10 @@
 package android.media;
 
 import android.content.Context;
+import android.content.res.AssetFileDescriptor;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
@@ -19,24 +21,67 @@ public class MediaMetadataRetriever implements AutoCloseable {
 
 	/* the data source for frame extraction: a path, or a region of a file descriptor */
 	private String path;
-	private FileDescriptor fd;
+	private ParcelFileDescriptor fd;
 	private long fdOffset;
 	private long fdLength;
 	private File tempFile;
 	private String[] metadata;
 
 	public void release() {
+		closeSource();
 		if (tempFile != null)
 			tempFile.delete();
 	}
 
-	public void setDataSource(Context context, Uri uri) {
-		setDataSource(uri.getPath());
+	private void closeSource() {
+		path = null;
+		metadata = null;
+		if (fd != null) {
+			try {
+				fd.close();
+			} catch (IOException e) {
+			}
+			fd = null;
+		}
+	}
+
+	/* AOSP MediaMetadataRetriever.setDataSource(Context, Uri) */
+	public void setDataSource(Context context, Uri uri) throws IllegalArgumentException, SecurityException {
+		if (uri == null)
+			throw new IllegalArgumentException("null uri");
+		String scheme = uri.getScheme();
+		if (scheme == null || scheme.equals("file")) {
+			setDataSource(uri.getPath());
+			return;
+		}
+		AssetFileDescriptor file = null;
+		try {
+			try {
+				file = context.getContentResolver().openAssetFileDescriptor(uri, "r");
+			} catch (java.io.FileNotFoundException e) {
+				throw new IllegalArgumentException("could not access " + uri);
+			}
+			if (file == null)
+				throw new IllegalArgumentException("got null FileDescriptor for " + uri);
+			if (file.getDeclaredLength() < 0)
+				setDataSource(file.getFileDescriptor());
+			else
+				setDataSource(file.getFileDescriptor(), file.getStartOffset(), file.getDeclaredLength());
+		} catch (SecurityException e) {
+			setDataSource(uri.toString());
+		} finally {
+			if (file != null) {
+				try {
+					file.close();
+				} catch (IOException e) {
+				}
+			}
+		}
 	}
 
 	public void setDataSource(String path) {
+		closeSource();
 		this.path = path;
-		metadata = null;
 	}
 
 	/* request headers are not supported by the media backend */
@@ -44,11 +89,16 @@ public class MediaMetadataRetriever implements AutoCloseable {
 		setDataSource(uri);
 	}
 
+	/* the caller may close its descriptor right after this */
 	public void setDataSource(FileDescriptor fd, long offset, long length) {
-		this.fd = fd;
+		closeSource();
+		try {
+			this.fd = ParcelFileDescriptor.dup(fd);
+		} catch (IOException e) {
+			throw new IllegalArgumentException(e);
+		}
 		fdOffset = offset;
 		fdLength = length;
-		metadata = null;
 	}
 
 	/* the media backend reads files, so the data source is copied into a temporary file that
@@ -87,7 +137,7 @@ public class MediaMetadataRetriever implements AutoCloseable {
 	private int nativeFd() {
 		if (path == null && fd == null)
 			throw new IllegalStateException("no data source");
-		return fd != null ? fd.getInt$() : -1;
+		return fd != null ? fd.getFd() : -1;
 	}
 
 	public byte[] getEmbeddedPicture() {

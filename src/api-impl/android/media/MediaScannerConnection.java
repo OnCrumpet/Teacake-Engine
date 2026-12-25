@@ -13,8 +13,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 /* AOSP media/java/android/media/MediaScannerConnection.java (API 30+ form, which talks to the
- * MediaStore provider instead of the scanner service). ATL has no MediaStore.scanFile(), so the scan
- * itself fails the way AOSP's scanFileQuietly() handles any exception: it logs and reports a null Uri.
+ * MediaStore provider instead of the scanner service).
  * Callbacks run on one background thread as with AOSP's BackgroundThread executor, so apps waiting for
  * onScanCompleted() / onMediaScannerConnected() are not left waiting forever. */
 public class MediaScannerConnection implements ServiceConnection {
@@ -67,7 +66,7 @@ public class MediaScannerConnection implements ServiceConnection {
 				throw new IllegalStateException("not connected to MediaScannerService");
 			}
 			getExecutor().execute(() -> {
-				final Uri uri = scanFileQuietly(new File(path));
+				final Uri uri = scanFileQuietly(mContext, new File(path));
 				runCallBack(mContext, mClient, path, uri);
 			});
 		}
@@ -76,7 +75,7 @@ public class MediaScannerConnection implements ServiceConnection {
 	public static void scanFile(Context context, String[] paths, String[] mimeTypes, OnScanCompletedListener callback) {
 		getExecutor().execute(() -> {
 			for (String path : paths) {
-				final Uri uri = scanFileQuietly(new File(path));
+				final Uri uri = scanFileQuietly(context, new File(path));
 				runCallBack(context, callback, path, uri);
 			}
 		});
@@ -93,9 +92,13 @@ public class MediaScannerConnection implements ServiceConnection {
 		return sBackgroundExecutor;
 	}
 
-	private static Uri scanFileQuietly(File file) {
-		Log.w(TAG, "Failed to scan " + file + ": no media provider");
-		return null;
+	private static Uri scanFileQuietly(Context context, File file) {
+		try {
+			return android.provider.MediaStore.scanFile(context.getContentResolver(), file);
+		} catch (Exception e) {
+			Log.w(TAG, "Failed to scan " + file, e);
+			return null;
+		}
 	}
 
 	private static void runCallBack(Context context, OnScanCompletedListener callback, String path, Uri uri) {
