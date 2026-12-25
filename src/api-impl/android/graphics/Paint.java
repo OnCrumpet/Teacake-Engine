@@ -159,7 +159,20 @@ public class Paint {
 	}
 
 	public boolean setFontVariationSettings(String fvs) {
+		// as in AOSP the typeface carries them on (Compose takes it from the paint); a font without such an axis ignores it
+		if (fvs == null || fvs.isEmpty()) {
+			if (font_variation_settings != null)
+				setTypeface(Typeface.createFromTypefaceWithVariation(typeface, null));
+			font_variation_settings = null;
+			return true;
+		}
+		if (fvs.equals(font_variation_settings))
+			return true;
+		android.graphics.fonts.FontVariationAxis[] axes = android.graphics.fonts.FontVariationAxis.fromFontVariationSettings(fvs);
+		if (axes == null)
+			return false;
 		font_variation_settings = fvs;
+		setTypeface(Typeface.createFromTypefaceWithVariation(typeface, axes));
 		return true;
 	}
 
@@ -188,7 +201,8 @@ public class Paint {
 
 	private void applyTypeface() {
 		int weight = typeface != null ? typeface.getWeight() : 400;
-		native_set_typeface(paint, typeface != null ? typeface.family : null, weight, typeface != null && typeface.isItalic());
+		native_set_typeface(paint, typeface != null ? typeface.family : null, weight, typeface != null && typeface.isItalic(),
+		                    typeface != null ? typeface.variations : null);
 	}
 	public void getTextBounds(String text, int start, int end, Rect bounds) {
 		if (end > text.length())
@@ -1255,7 +1269,7 @@ public class Paint {
 	private static native void native_set_stroke_join(long paint, int join);
 	private static native int native_get_stroke_join(long paint);
 	private static native void native_set_text_size(long paint, float size);
-	private static native void native_set_typeface(long paint, String family, int weight, boolean italic);
+	private static native void native_set_typeface(long paint, String family, int weight, boolean italic, String variations);
 	private static native float native_get_text_size(long paint);
 	private static native void native_set_letter_spacing(long paint, float spacing);
 	private static native float native_get_letter_spacing(long paint);

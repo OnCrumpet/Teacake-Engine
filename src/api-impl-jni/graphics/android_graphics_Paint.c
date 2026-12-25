@@ -159,7 +159,7 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1text_1size(JNIEn
 	pango_font_description_set_absolute_size(paint->font, roundf(size * PANGO_SCALE));
 }
 
-JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1typeface(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring family, jint weight, jboolean italic)
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1typeface(JNIEnv *env, jclass clazz, jlong paint_ptr, jstring family, jint weight, jboolean italic, jstring variations)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	if (family) {
@@ -171,6 +171,13 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1typeface(JNIEnv 
 	}
 	pango_font_description_set_weight(paint->font, CLAMP(weight, 100, 1000));
 	pango_font_description_set_style(paint->font, italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
+	if (variations) {
+		const char *variations_str = (*env)->GetStringUTFChars(env, variations, NULL);
+		pango_font_description_set_variations(paint->font, variations_str);
+		(*env)->ReleaseStringUTFChars(env, variations, variations_str);
+	} else {
+		pango_font_description_unset_fields(paint->font, PANGO_FONT_MASK_VARIATIONS);
+	}
 }
 
 JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1text_1size(JNIEnv *env, jclass clazz, jlong paint_ptr)

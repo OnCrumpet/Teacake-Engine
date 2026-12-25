@@ -393,8 +393,9 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	// Find the frontmost child view that lies under the given point, and calculate
 	// the position within its own local coordinate system.
 	View findFrontmostDroppableChildAt(float x, float y, float[] outLocalPoint) {
-		for (int i = children.size() - 1; i >= 0; i--) {
-			final View child = children.get(i);
+		java.util.List<View> drawn = childrenAsDrawn();
+		for (int i = drawn.size() - 1; i >= 0; i--) {
+			final View child = drawn.get(i);
 			if (!child.canAcceptDrag()) {
 				continue;
 			}
@@ -489,8 +490,9 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	/* AOSP's ViewGroup.dispatchGenericPointerEvent(): the child under the pointer, front to back */
 	@Override
 	protected boolean dispatchGenericPointerEvent(MotionEvent event) {
-		for (int i = children.size() - 1; i >= 0; i--) {
-			View child = children.get(i);
+		java.util.List<View> drawn = childrenAsDrawn();
+		for (int i = drawn.size() - 1; i >= 0; i--) {
+			View child = drawn.get(i);
 			if (!isTouchPointInView(event.getX(), event.getY(), child))
 				continue;
 			if (dispatchTransformedGenericPointerEvent(event, child))
@@ -630,8 +632,9 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			handled = dispatchTransformedTouchEvent(event, false, touchTarget);
 		} else if (!intercepting_touch && action == MotionEvent.ACTION_DOWN) {
 			// Find a child that handles the gesture, trying siblings front to back.
-			for (int i = children.size() - 1; i >= 0; i--) {
-				View child = children.get(i);
+			java.util.List<View> drawn = childrenAsDrawn();
+			for (int i = drawn.size() - 1; i >= 0; i--) {
+				View child = drawn.get(i);
 				if (!isTouchPointInView(event.getX(), event.getY(), child))
 					continue;
 				handled = dispatchTransformedTouchEvent(event, false, child);
@@ -983,6 +986,19 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	}
 	protected LayoutParams generateLayoutParams(ViewGroup.LayoutParams p) {
 		return p;
+	}
+
+	/* the children as they are drawn, back to front: what is on top gets the pointer first (AOSP
+	 * buildTouchDispatchChildList()) */
+	private java.util.List<View> childrenAsDrawn() {
+		boolean ordered = true;
+		for (int i = 1; ordered && i < children.size(); i++)
+			ordered = children.get(i - 1).getZ() <= children.get(i).getZ();
+		if (ordered)
+			return children;
+		java.util.ArrayList<View> ret = new java.util.ArrayList<>(children);
+		java.util.Collections.sort(ret, (a, b) -> Float.compare(a.getZ(), b.getZ())); // stable
+		return ret;
 	}
 
 	/* AOSP ViewGroup.buildOrderedChildList(): children are drawn in the order of their z, those of the same z in the

@@ -12,7 +12,11 @@ public class Typeface {
 	private static final java.util.HashMap<String, Typeface> cache = new java.util.HashMap<>();
 
 	private static Typeface cached(String family, int baseWeight, int style, int weight, boolean italic) {
-		String key = family + "/" + baseWeight + "/" + style + "/" + weight + "/" + italic;
+		return cached(family, baseWeight, style, weight, italic, null);
+	}
+
+	private static Typeface cached(String family, int baseWeight, int style, int weight, boolean italic, String variations) {
+		String key = family + "/" + baseWeight + "/" + style + "/" + weight + "/" + italic + "/" + variations;
 		synchronized (cache) {
 			Typeface ret = cache.get(key);
 			if (ret == null) {
@@ -22,6 +26,7 @@ public class Typeface {
 				ret.style = style;
 				ret.weight = weight;
 				ret.italic = italic;
+				ret.variations = variations;
 				cache.put(key, ret);
 			}
 			return ret;
@@ -34,9 +39,31 @@ public class Typeface {
 	}
 
 	/* minikin Typeface::createAbsolute(), for nativeCreateFromTypefaceWithExactStyle() */
-	private static Typeface createAbsolute(String family, int weight, boolean italic) {
+	private static Typeface createAbsolute(String family, int weight, boolean italic, String variations) {
 		weight = Math.max(1, Math.min(1000, weight));
-		return cached(family, weight, computeAPIStyle(weight, italic), weight, italic);
+		return cached(family, weight, computeAPIStyle(weight, italic), weight, italic, variations);
+	}
+
+	/* the axes of a variable font as Pango takes them ("wght=650,wdth=80"), null for none */
+	private static String toPango(android.graphics.fonts.FontVariationAxis[] axes) {
+		StringBuilder ret = new StringBuilder();
+		if (axes != null) {
+			for (android.graphics.fonts.FontVariationAxis axis : axes) {
+				if (axis == null || axis.getTag().indexOf(',') >= 0 || axis.getTag().indexOf('=') >= 0)
+					continue;
+				ret.append(ret.length() > 0 ? "," : "").append(axis.getTag()).append('=').append(axis.getStyleValue());
+			}
+		}
+		return ret.length() > 0 ? ret.toString() : null;
+	}
+
+	/** @hide AOSP: the same typeface with other values for the axes of its variable font */
+	public static Typeface createFromTypefaceWithVariation(Typeface family, android.graphics.fonts.FontVariationAxis[] axes) {
+		Typeface base = family == null ? DEFAULT : family;
+		String variations = toPango(axes);
+		if (java.util.Objects.equals(variations, base.variations))
+			return base;
+		return cached(base.family, base.baseWeight, base.style, base.weight, base.italic, variations);
 	}
 
 	private static final String DEFAULT_FAMILY = "sans-serif";
@@ -155,6 +182,7 @@ public class Typeface {
 	/* Paint applies family, weight and slant to its Pango font. The family is only known for
 	 * fonts of the app (see registerFont()); otherwise Pango picks its default font. */
 	String family;
+	String variations; // of a variable font, see toPango()
 	private int weight = 400;
 	private boolean italic;
 	private int baseWeight = 400;
@@ -253,14 +281,14 @@ public class Typeface {
 			weight += 300;
 		}
 		weight = Math.max(1, Math.min(1000, weight));
-		return cached(family.family, family.baseWeight, style, weight, (style & ITALIC) != 0);
+		return cached(family.family, family.baseWeight, style, weight, (style & ITALIC) != 0, family.variations);
 	}
 
 	public static Typeface create(Typeface family, int weight, boolean italic) {
 		if (family == null) {
 			family = sDefaultTypeface;
 		}
-		return createAbsolute(family.family, weight, italic);
+		return createAbsolute(family.family, weight, italic, family.variations);
 	}
 
 	public static Typeface createFromFile(String path) {
@@ -456,7 +484,19 @@ public class Typeface {
 				names.add(fallbackTypeface.family);
 			final int weight = mStyle == null ? 400 : mStyle.getWeight();
 			final boolean italic = mStyle != null && mStyle.getSlant() != android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT;
-			return createAbsolute(names.isEmpty() ? null : String.join(",", names), weight, italic);
+			// Pango has one set of axes for all families: those of the font that the style chooses
+			android.graphics.fonts.Font best = null;
+			int bestScore = Integer.MAX_VALUE;
+			for (int i = 0; i < mFamilies.get(0).getSize(); i++) {
+				android.graphics.fonts.Font font = mFamilies.get(0).getFont(i);
+				int score = Math.abs(weight - font.getStyle().getWeight()) / 100
+				          + ((font.getStyle().getSlant() != android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT) == italic ? 0 : 2);
+				if (score < bestScore) {
+					best = font;
+					bestScore = score;
+				}
+			}
+			return createAbsolute(names.isEmpty() ? null : String.join(",", names), weight, italic, best != null ? toPango(best.getAxes()) : null);
 		}
 	}
 
@@ -485,8 +525,6 @@ public class Typeface {
 			this.path = path;
 		}
 
-		/* AOSP Typeface.Builder keeps the axes (mAxes) for the font it builds; ATL's Typeface is a Pango
-		 * family, weight and slant without variation axes, so they are parsed and kept, not applied */
 		public Builder setFontVariationSettings(String variationSettings) {
 			mAxes = android.graphics.fonts.FontVariationAxis.fromFontVariationSettings(variationSettings);
 			return this;
@@ -534,7 +572,9 @@ public class Typeface {
 				}
 				Typeface ret = registerFont(font, new int[2]);
 				if (ret != null && (mWeight != -1 || mItalic != null))
-					ret = createAbsolute(ret.family, mWeight != -1 ? mWeight : ret.weight, mItalic != null ? mItalic : ret.italic);
+					ret = createAbsolute(ret.family, mWeight != -1 ? mWeight : ret.weight, mItalic != null ? mItalic : ret.italic, null);
+				if (ret != null && mAxes != null)
+					ret = createFromTypefaceWithVariation(ret, mAxes);
 				return ret; // null when the font cannot be read, as in AOSP
 			} catch (java.io.IOException e) {
 				return null;
