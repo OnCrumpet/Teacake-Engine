@@ -2277,12 +2277,22 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	// --- stubs
 
-	/* kept for getContentDescription() (e.g. Toolbar and tooltips); there are no accessibility services */
 	private CharSequence contentDescription;
 
 	public void setContentDescription(CharSequence contentDescription) {
 		this.contentDescription = contentDescription;
+		if (attachedToWindow)
+			describeToScreenReader();
 	}
+
+	/* a screen reader of the desktop reads GTK's accessible objects: texts, buttons and fields are known to it as
+	 * GTK's widgets, a picture has only what the app says about it */
+	private void describeToScreenReader() {
+		CharSequence description = contentDescription;
+		boolean button = isClickable(), picture = !button && this instanceof android.widget.ImageView;
+		gtk(() -> native_setAccessibleName(widget, description == null ? "" : description.toString(), button, picture));
+	}
+	private native void native_setAccessibleName(long widget, String name, boolean button, boolean picture);
 
 	public void setId(int id) {
 		this.id = id;
@@ -4953,6 +4963,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		/* AOSP resolves the RTL properties when the view is measured after it was attached (the
 		 * window's root view before); Compose initialises its layout direction there */
 		resolveRtlPropertiesIfNeeded();
+		if (contentDescription != null && contentDescription.length() != 0)
+			describeToScreenReader();
 		onAttachedToWindow();
 		/* AOSP View.dispatchAttachedToWindow(): the window the view joined is visible; the view hears it, and that it
 		 * is visible itself if it and its ancestors are */

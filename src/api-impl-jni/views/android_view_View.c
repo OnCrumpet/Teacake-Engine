@@ -1519,6 +1519,17 @@ JNIEXPORT void JNICALL Java_android_view_View_nativeSetFullscreen(JNIEnv *env, j
 	}
 }
 
+JNIEXPORT void JNICALL Java_android_view_View_native_1setAccessibleName(JNIEnv *env, jobject this, jlong widget_ptr, jstring name_jstr, jboolean button, jboolean picture)
+{
+	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
+	/* the role can only be chosen before GTK makes the object that the screen reader sees; GTK's own widgets have theirs */
+	if ((button || picture) && !gtk_widget_get_realized(widget) && gtk_accessible_get_accessible_role(GTK_ACCESSIBLE(widget)) == GTK_ACCESSIBLE_ROLE_GENERIC)
+		g_object_set(widget, "accessible-role", button ? GTK_ACCESSIBLE_ROLE_BUTTON : GTK_ACCESSIBLE_ROLE_IMG, NULL);
+	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
+	gtk_accessible_update_property(GTK_ACCESSIBLE(widget), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+	(*env)->ReleaseStringUTFChars(env, name_jstr, name);
+}
+
 JNIEXPORT void JNICALL Java_android_view_View_native_1setTooltipText(JNIEnv *env, jobject this, jlong widget_ptr, jstring tooltip_jstr)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));

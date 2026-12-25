@@ -741,6 +741,14 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1getWindowVisibleDisplayFra
 
 /*
  * Class:     android_view_View
+ * Method:    native_setAccessibleName
+ * Signature: (JLjava/lang/String;ZZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1setAccessibleName
+  (JNIEnv *, jobject, jlong, jstring, jboolean, jboolean);
+
+/*
+ * Class:     android_view_View
  * Method:    native_setTooltipText
  * Signature: (JLjava/lang/String;)V
  */
