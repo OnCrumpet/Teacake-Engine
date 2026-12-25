@@ -1601,6 +1601,10 @@ int main(int argc, char **argv)
 	sigaddset(&runtime_signals, SIGUSR1);
 	pthread_sigmask(SIG_BLOCK, &runtime_signals, NULL);
 
+	/* React Native apps ship a JavaScriptCore of their own, which stops its threads with SIGUSR1 as WebKitGTK's does: the
+	 * handler that came last got the other one's signals and crashed. WebKitGTK gets one that nothing uses. */
+	setenv("JSC_SIGNAL_FOR_GC", "16", 0); /* SIGSTKFLT */
+
 	/* this has to be done in the main executable, so might as well do it here */
 	init__r_debug();
 
