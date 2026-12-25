@@ -100,6 +100,12 @@ def software_graphics(dev: Path = Path("/dev")) -> bool:
     return not any(dev.glob("dri/renderD*")) and not (dev / "nvidiactl").exists()
 
 
+def opengl_is_better(dev: Path = Path("/dev")) -> bool:
+    """GTK draws with Vulkan where it can. NVIDIA's driver asks the kernel for each picture's memory there:
+    Telegram's first page with its small animation takes 37% of a processor core, with OpenGL 25% (RTX 2080 Ti)."""
+    return software_graphics(dev) or (dev / "nvidiactl").exists()
+
+
 def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]:
     env = dict(base)
     data = paths.data(pkg)
@@ -132,7 +138,7 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     env.pop("ATL_APP_ICON", None)
     if paths.icon(pkg).is_file():
         env["ATL_APP_ICON"] = str(paths.icon(pkg))     # for ATL's title bar; ATL cannot draw adaptive icons
-    if "GSK_RENDERER" not in env and software_graphics():
+    if "GSK_RENDERER" not in env and opengl_is_better():
         env["GSK_RENDERER"] = "gl"
     # programs that only Android has (getprop); the desktop's own come first
     env["PATH"] = f"{base.get('PATH', '/app/bin:/usr/bin')}:/system/bin"

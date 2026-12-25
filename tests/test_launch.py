@@ -5,8 +5,8 @@ import pytest
 from apk_starter.apkinfo import ApkInfo
 from apk_starter.errors import UsageError
 from apk_starter.settings import Settings, save_settings
-from apk_starter.launch import (build_command, build_env, parse_size, prepare_apk, remember_size,
-                                remembered_size, sdk_for)
+from apk_starter.launch import (build_command, build_env, opengl_is_better, parse_size, prepare_apk,
+                                remember_size, remembered_size, sdk_for)
 from apk_starter.paths import Paths
 
 P = Paths(Path("/nonexistent"), Path("/nonexistent"), Path("/app"))
@@ -96,3 +96,12 @@ def test_mouse_as_touch_of_the_app_reaches_atl(tmp_path):
     save_settings(p.settings(), Settings().with_app("org.a", mouse_as_touch=True))
     assert build_env(p, "org.a", {})["ATL_MOUSE_AS_TOUCH"] == "1"
     assert "ATL_MOUSE_AS_TOUCH" not in build_env(p, "org.b", {"ATL_MOUSE_AS_TOUCH": "1"})
+
+
+def test_opengl_without_a_card_and_on_nvidia(tmp_path):
+    assert opengl_is_better(tmp_path)                       # no render node: drawn by the processor
+    (tmp_path / "dri").mkdir()
+    (tmp_path / "dri/renderD128").touch()
+    assert not opengl_is_better(tmp_path)
+    (tmp_path / "nvidiactl").touch()
+    assert opengl_is_better(tmp_path)
