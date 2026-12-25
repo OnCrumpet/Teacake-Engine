@@ -364,7 +364,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRadialGradient(JNI
 	push_shader_paint(snapshot, paint);
 	if (start_x != end_x || start_y != end_y || start_radius >= end_radius) {
 		/* GSK only has concentric circles */
-		cairo_t *cr = gtk_snapshot_append_cairo(snapshot, &bounds);
+		cairo_t *cr = atl_snapshot_append_cairo(snapshot, &bounds);
 		cairo_pattern_t *pattern = android_radial_pattern(env, start_x, start_y, start_radius, end_x, end_y, end_radius, colors_arr, positions_arr, tile_mode);
 		cairo_set_source(cr, pattern);
 		cairo_paint(cr);

@@ -74,6 +74,7 @@ static inline float atl_view_scale(float factor)
 {
 	return isfinite(factor) && fabsf(factor) >= ATL_MIN_VIEW_SCALE ? factor : 0;
 }
+cairo_t *atl_snapshot_append_cairo(GtkSnapshot *snapshot, const graphene_rect_t *bounds);
 void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds);
 void atl_snapshot_texture_scale(float scale_x, float scale_y);
 gboolean atl_snapshot_wants_texture_scale(void);

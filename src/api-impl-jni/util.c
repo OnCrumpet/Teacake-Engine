@@ -455,6 +455,17 @@ gboolean atl_snapshot_wants_texture_scale(void)
 	return draws_with_cairo();
 }
 
+/* gtk_snapshot_append_cairo(), which GTK 4.24 draws at the wrong place after a translation followed by a scale: it
+ * multiplies the translation by the scale. A node of our own gets both as a transform node around it. */
+cairo_t *atl_snapshot_append_cairo(GtkSnapshot *snapshot, const graphene_rect_t *bounds)
+{
+	GskRenderNode *node = gsk_cairo_node_new(bounds);
+	cairo_t *cr = gsk_cairo_node_get_draw_context(node);
+	gtk_snapshot_append_node(snapshot, node);
+	gsk_render_node_unref(node);
+	return cr;
+}
+
 /* gtk_snapshot_append_texture(), which draws nothing for a rectangle without a size (cairo stops drawing the whole
  * window for such a one). GSK's cairo renderer copies and converts all pixels of a texture each time it draws a part
  * of it; a picture of some size is drawn from its pixels instead. */
@@ -521,7 +532,7 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	cairo_surface_set_user_data(surface, &bytes_key, bytes, (cairo_destroy_func_t)g_bytes_unref);
 	cairo_surface_set_user_data(surface, &texture_key, pixels, g_object_unref);
 
-	cairo_t *cr = gtk_snapshot_append_cairo(snapshot, bounds);
+	cairo_t *cr = atl_snapshot_append_cairo(snapshot, bounds);
 	cairo_pattern_t *pattern = cairo_pattern_create_for_surface(surface);
 	cairo_surface_destroy(surface);
 	cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
