@@ -410,9 +410,7 @@ public final class NetworkInterface {
                                                    ifa.ifa_netmask));
                 }
 
-                if (ifa.hwaddr != null) {
-                    ni.hardwareAddr = ifa.hwaddr;
-                }
+                // ifa.hwaddr is left out: it identifies the computer for good, and since Android 11 apps get null.
             }
 
             ni.addrs = addrs.toArray(new InetAddress[addrs.size()]);

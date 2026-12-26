@@ -65,6 +65,11 @@ jstring newStringPlatform(JNIEnv *env, const char* str)
 FD
 handleOpen(const char *path, int oflag, int mode) {
     FD fd;
+    // The hardware address of the router tells where the user is; since Android 10 no app reads it.
+    if (!strcmp(path, "/proc/net/arp") || !strcmp(path, "/proc/self/net/arp")) {
+        errno = EACCES;
+        return -1;
+    }
     RESTARTABLE(open64(path, oflag, mode), fd);
     if (fd != -1) {
         struct stat64 buf64;

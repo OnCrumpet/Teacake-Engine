@@ -380,6 +380,11 @@ Java_sun_nio_fs_UnixNativeDispatcher_open0(JNIEnv* env, jclass this,
     jint fd;
     const char* path = (const char*)jlong_to_ptr(pathAddress);
 
+    // The hardware address of the router tells where the user is; since Android 10 no app reads it.
+    if (!strcmp(path, "/proc/net/arp") || !strcmp(path, "/proc/self/net/arp")) {
+        throwUnixException(env, EACCES);
+        return -1;
+    }
     RESTARTABLE(open64(path, (int)oflags, (mode_t)mode), fd);
     if (fd == -1) {
         throwUnixException(env, errno);

@@ -1870,6 +1870,12 @@ static jobject Linux_open(JNIEnv* env, jobject, jstring javaPath, jint flags, ji
     if (path.c_str() == NULL) {
         return NULL;
     }
+    // The hardware address of the router tells where the user is; since Android 10 no app reads it.
+    if (!strcmp(path.c_str(), "/proc/net/arp") || !strcmp(path.c_str(), "/proc/self/net/arp")) {
+        errno = EACCES;
+        throwIfMinusOne(env, "open", -1);
+        return NULL;
+    }
     int fd = throwIfMinusOne(env, "open", TEMP_FAILURE_RETRY(open(path.c_str(), flags, mode)));
     return fd != -1 ? jniCreateFileDescriptor(env, fd) : NULL;
 }
@@ -2472,6 +2478,8 @@ static jobject Linux_uname(JNIEnv* env, jobject) {
     if (TEMP_FAILURE_RETRY(uname(&buf)) == -1) {
         return NULL; // Can't happen.
     }
+    // The name of the user's computer; a phone has none.
+    strcpy(buf.nodename, "localhost");
     return makeStructUtsname(env, buf);
 }
 
