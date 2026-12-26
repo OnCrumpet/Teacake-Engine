@@ -11,7 +11,8 @@ An app can use:
 - the user's Pictures, Videos, Music and Documents (read only) and Downloads, if its manifest names the permission for
   them and the user allows it when the app asks. Without it, it gets a folder of its own in Downloads, where also goes
   what an app saves in Music, Pictures, ... (ATL's saved_files.c);
-- the internet, if its manifest asks for android.permission.INTERNET.
+- the internet, if its manifest asks for android.permission.INTERNET. A web page packed as an app may leave that out,
+  since on Android a browser shows it: here it is shown in the app, whose web engine then needs the internet.
 
 Install, uninstall and starting another app go over a socket to the Starter, which stays outside (isolation.py).
 
@@ -88,6 +89,10 @@ def has(info: ApkInfo, denied: Iterable[str], names: Iterable[str]) -> bool:
     """Does the manifest name one of the permissions, and did the user leave it on?"""
     off = set(denied)
     return any(P + n in info.permissions and P + n not in off for n in names)
+
+
+def online(info: ApkInfo) -> bool:
+    return info.web_page or has(info, (), ("INTERNET",))
 
 
 def _ruleset(rules: list[tuple[Path, int]], sockets: bool = False) -> int:
@@ -228,7 +233,7 @@ class Confined(isolation.Sandbox):
         argv = request["spawn"]
         if self._proxy is None or not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
             raise ValueError("malformed request")
-        wanted = webproc.Request(argv, has(self.info, (), ("INTERNET",)))
+        wanted = webproc.Request(argv, online(self.info))
         if len(fds) != len(wanted.forward):
             raise ValueError("malformed request")
         rw, ro, _rw_try, _ro_try = self.exposed()
@@ -300,7 +305,7 @@ class Confined(isolation.Sandbox):
         """Everything is made here: between fork() and exec() only the three calls remain."""
         ruleset = _ruleset(rules, self._proxy is not None and self._guard is None)
         self._ruleset_fd = ruleset
-        internet = has(self.info, (), ("INTERNET",))
+        internet = online(self.info)
         buffer, program = _program(_filter(internet))
         guarded, guarded_program = _program(_filter(internet, True))
         prctl, syscall, zero, watch = _libc.prctl, _libc.syscall, ctypes.c_ulong(0), self._guard

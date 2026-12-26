@@ -1,4 +1,5 @@
 """confine.py: what an app can and cannot reach. The kernel decides here, so the tests run real processes."""
+import dataclasses
 import os
 import socket
 import subprocess
@@ -103,6 +104,8 @@ def test_the_internet_needs_the_permission(home):
         assert run(home, info("INTERNET"), script.format(family)) in ("socket", "OSError: [Errno 97] Address family "
                                                                       "not supported by protocol")
     assert run(home, info(), script.format("AF_UNIX")) == "socket"
+    page = dataclasses.replace(info(), web_page=True)       # its browser is the app itself here
+    assert "PermissionError" not in run(home, page, script.format("AF_INET"))
 
 
 def test_no_io_uring(home):

@@ -36,6 +36,7 @@ class ApkInfo:
     permissions: tuple[str, ...] = ()               # <uses-permission>, for the switches in the window
     uses_gms: bool = False                          # built with Google Play Services (microG offered)
     gecko_gpu: bool = False                         # GeckoView app with a GPU process (Firefox): gecko.py
+    web_page: bool = False                          # a web page packed as an app (trusted web activity)
 
 
 def _read(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
@@ -122,6 +123,7 @@ def read_apk_info(path: Path, lang: str | None = None) -> ApkInfo:
                 permissions=m.permissions,
                 uses_gms=m.uses_gms,
                 gecko_gpu=m.gecko_gpu,
+                web_page=m.web_page,
             )
     except zipfile.BadZipFile:
         raise ApkError(_("not an APK (no AndroidManifest.xml): {file}").format(file=path)) from None

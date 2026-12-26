@@ -32,6 +32,7 @@ BROWSABLE = "android.intent.category.BROWSABLE"
 DEFAULT = "android.intent.category.DEFAULT"
 SEND_ACTIONS = ("android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE")
 GMS_VERSION = "com.google.android.gms.version"     # meta-data of every app built with Google Play Services
+TWA_URL = "android.support.customtabs.trusted.DEFAULT_URL"  # meta-data: the web page that is packed as this app
 GECKO_GPU = "org.mozilla.gecko.process.GeckoChildProcessServices$gpu"  # <service> of GeckoView's GPU process
 
 
@@ -66,6 +67,7 @@ class ManifestInfo:
     permissions: tuple[str, ...] = ()   # <uses-permission android:name>
     uses_gms: bool = False              # <meta-data android:name="com.google.android.gms.version">: Play Services
     gecko_gpu: bool = False             # <service android:name="…GeckoChildProcessServices$gpu">: GeckoView (Firefox)
+    web_page: bool = False              # <meta-data android:name="….trusted.DEFAULT_URL">: a page for the browser
     required_split_types: tuple[str, ...] = ()  # the split types a base needs (Android: INSTALL_FAILED_MISSING_SPLIT)
     split_types: tuple[str, ...] = ()           # the split types a part provides
     split_required: bool = False                # legacy <application android:isSplitRequired="true">
@@ -92,6 +94,7 @@ def _parse(data: bytes) -> ManifestInfo:
     permissions: list[str] = []
     uses_gms = False
     gecko_gpu = False
+    web_page = False
     in_activity = False
     flt: dict | None = None             # the <intent-filter> being read inside an <activity>
     pos = hsize
@@ -115,6 +118,7 @@ def _parse(data: bytes) -> ManifestInfo:
             elif tag == "meta-data":
                 name_ = _link_attrs(data, pos, astart, asize, acount, strings, resmap).get("name")
                 uses_gms = uses_gms or name_ == GMS_VERSION
+                web_page = web_page or name_ == TWA_URL
             elif tag == "service":
                 name_ = _link_attrs(data, pos, astart, asize, acount, strings, resmap).get("name")
                 gecko_gpu = gecko_gpu or name_ == GECKO_GPU
@@ -200,6 +204,7 @@ def _parse(data: bytes) -> ManifestInfo:
         permissions=tuple(permissions),
         uses_gms=uses_gms,
         gecko_gpu=gecko_gpu,
+        web_page=web_page,
         required_split_types=types("required_split_types"),
         split_types=types("split_types"),
         split_required=found.get(("application", "split_required")) is True,
