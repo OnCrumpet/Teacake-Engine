@@ -3524,6 +3524,20 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return mScrollContainer && isAttachedToWindow();
 	}
 
+	/* which methods of View a class overrides, as the native side wants to know it (WrapperWidget.h) */
+	private static final java.util.concurrent.ConcurrentHashMap<Class<?>, Integer> sClassTraits = new java.util.concurrent.ConcurrentHashMap<>();
+
+	@Export
+	private int getClassTraits() {
+		Integer traits = sClassTraits.get(getClass());
+		return traits != null ? traits : -1;
+	}
+
+	@Export
+	private void setClassTraits(int traits) {
+		sClassTraits.put(getClass(), traits);
+	}
+
 	public boolean removeCallbacks(Runnable action) {
 		getHandler().removeCallbacks(action);
 		Choreographer choreographer = Choreographer.getMainThreadInstance();

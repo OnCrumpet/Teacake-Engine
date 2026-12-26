@@ -165,12 +165,7 @@ static void clear_button_background(GtkWidget *dropdown)
 {
 	GtkWidget *button = gtk_widget_get_first_child(dropdown);
 	gtk_drop_down_set_show_arrow(GTK_DROP_DOWN(dropdown), FALSE);
-	if (g_object_get_data(G_OBJECT(button), "background_style_provider"))
-		return;
-	GtkCssProvider *css_provider = gtk_css_provider_new();
-	gtk_css_provider_load_from_string(css_provider, "* { background-image: none; background-color: #00000000; padding: 0; min-width: 0; min-height: 0; border: none; }");
-	gtk_style_context_add_provider(gtk_widget_get_style_context(button), GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_set_data_full(G_OBJECT(button), "background_style_provider", css_provider, g_object_unref);
+	atl_widget_set_css(button, "atl-css-background", "background-image: none; background-color: #00000000; padding: 0; min-width: 0; min-height: 0; border: none;");
 }
 #pragma GCC diagnostic pop
 

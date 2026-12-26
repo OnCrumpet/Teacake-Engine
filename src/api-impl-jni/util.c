@@ -1430,3 +1430,123 @@ char *atl_install_path(const char *rel)
 	g_free(dir);
 	return path;
 }
+
+/* CSS of one widget. GTK's way, a style provider in the widget's own style context, costs the widget a cascade of
+ * styles that listens to the display's one: with thousands of views (those of a list that Java has not freed yet
+ * count) letting go of one walked through all of them, a fifth of the work of scrolling a photo grid. Most apps use a
+ * few colors and paddings over and over, so what several widgets have in common becomes a class in one stylesheet
+ * for all; what one widget goes through alone (the steps of an animation) stays its own. A new class makes GTK look
+ * at the style of every widget once, so their number is limited. */
+#define MAX_SHARED_CSS      256
+#define SHARE_CSS_WITH      3 /* widgets */
+
+struct css_rule {
+	const void *last_widget; /* only compared */
+	int widgets;
+	char *class_name;
+};
+
+struct widget_css {
+	char *css;
+	const char *class_name; /* of the css_rule, which stays */
+	GtkCssProvider *provider;
+};
+
+static void widget_css_free(gpointer data)
+{
+	struct widget_css *own = data;
+	g_clear_object(&own->provider);
+	g_free(own->css);
+	g_free(own);
+}
+
+static void share_css(struct css_rule *rule, const char *css)
+{
+	static GtkCssProvider *provider = NULL;
+	static GString *stylesheet = NULL;
+	static int classes = 0;
+	if (classes == MAX_SHARED_CSS)
+		return;
+	if (!provider) {
+		provider = gtk_css_provider_new();
+		stylesheet = g_string_new(NULL);
+		/* above the other stylesheets of ATL, however specific their selectors are */
+		gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+	}
+	rule->class_name = g_strdup_printf("atl-css-%d", classes++);
+	g_string_append_printf(stylesheet, ".%s { %s }\n", rule->class_name, css);
+	gtk_css_provider_load_from_string(provider, stylesheet->str);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+void atl_widget_set_css(GtkWidget *widget, const char *slot, const char *css)
+{
+	static GHashTable *rules = NULL; /* css -> struct css_rule */
+	struct widget_css *own = g_object_get_data(G_OBJECT(widget), slot);
+	if (own && css && !strcmp(own->css, css))
+		return;
+	const char *old_class = own ? own->class_name : NULL;
+	if (own && own->provider)
+		gtk_style_context_remove_provider(gtk_widget_get_style_context(widget), GTK_STYLE_PROVIDER(own->provider));
+	if (!css) {
+		if (old_class)
+			gtk_widget_remove_css_class(widget, old_class);
+		g_object_set_data(G_OBJECT(widget), slot, NULL);
+		return;
+	}
+	if (!rules)
+		rules = g_hash_table_new(g_str_hash, g_str_equal);
+	struct css_rule *rule = g_hash_table_lookup(rules, css);
+	/* the steps of long color animations are not remembered forever */
+	if (!rule && g_hash_table_size(rules) < 4096) {
+		rule = g_new0(struct css_rule, 1);
+		g_hash_table_insert(rules, g_strdup(css), rule);
+	}
+	if (rule && !rule->class_name && rule->last_widget != widget) {
+		rule->last_widget = widget;
+		if (++rule->widgets >= SHARE_CSS_WITH)
+			share_css(rule, css);
+	}
+
+	own = g_new0(struct widget_css, 1);
+	own->css = g_strdup(css);
+	if (rule && rule->class_name) {
+		own->class_name = rule->class_name;
+		gtk_widget_add_css_class(widget, own->class_name);
+	} else {
+		own->provider = gtk_css_provider_new();
+		char *all = g_strdup_printf("* { %s }", css);
+		gtk_css_provider_load_from_string(own->provider, all);
+		g_free(all);
+		gtk_style_context_add_provider(gtk_widget_get_style_context(widget), GTK_STYLE_PROVIDER(own->provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+	}
+	if (old_class && old_class != own->class_name)
+		gtk_widget_remove_css_class(widget, old_class);
+	g_object_set_data_full(G_OBJECT(widget), slot, own, widget_css_free);
+}
+#pragma GCC diagnostic pop
+
+/* the slow part of _OBJ_FIELD_ID() */
+jfieldID atl_find_field(JNIEnv *env, jobject object, const char *field, const char *type, struct atl_field_cache *cache)
+{
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	jclass class = (*env)->GetObjectClass(env, object);
+	jfieldID id = (*env)->GetFieldID(env, class, field, type);
+	if (id && !__atomic_load_n(&cache->id, __ATOMIC_ACQUIRE)) {
+		jobject reflected = (*env)->ToReflectedField(env, class, id, JNI_FALSE);
+		jclass field_class = (*env)->GetObjectClass(env, reflected);
+		jclass declaring_class = (*env)->CallObjectMethod(env, reflected, (*env)->GetMethodID(env, field_class, "getDeclaringClass", "()Ljava/lang/Class;"));
+		pthread_mutex_lock(&lock);
+		if (!cache->id) {
+			cache->declaring_class = (*env)->NewGlobalRef(env, declaring_class);
+			__atomic_store_n(&cache->id, id, __ATOMIC_RELEASE);
+		}
+		pthread_mutex_unlock(&lock);
+		(*env)->DeleteLocalRef(env, declaring_class);
+		(*env)->DeleteLocalRef(env, field_class);
+		(*env)->DeleteLocalRef(env, reflected);
+	}
+	(*env)->DeleteLocalRef(env, class);
+	return id;
+}

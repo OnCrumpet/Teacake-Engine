@@ -1,5 +1,6 @@
 #include <math.h>
 
+#include "../util.h"
 #include "AtlEdit.h"
 
 /* A GtkTextView asks for the height its text had at the last width; the AtlEdit measures the text itself, and gives
@@ -406,21 +407,11 @@ static void apply_text_size(AtlEdit *edit)
 		return;
 	}
 	/* a text of several lines (also an empty one) and its hint inherit the size */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-	GtkCssProvider *provider = gtk_css_provider_new();
 	char size[G_ASCII_DTOSTR_BUF_SIZE];
 	g_ascii_formatd(size, sizeof(size), "%.3f", edit->text_size);
-	char *css = g_strdup_printf("* { font-size: %spx; }", size);
-	gtk_css_provider_load_from_string(provider, css);
+	char *css = g_strdup_printf("font-size: %spx;", size);
+	atl_widget_set_css(GTK_WIDGET(edit), "atl-css-text-size", css);
 	g_free(css);
-	GtkStyleContext *style_context = gtk_widget_get_style_context(GTK_WIDGET(edit));
-	GtkStyleProvider *old_provider = g_object_get_data(G_OBJECT(edit), "text_size_style_provider");
-	if (old_provider)
-		gtk_style_context_remove_provider(style_context, old_provider);
-	gtk_style_context_add_provider(style_context, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_set_data_full(G_OBJECT(edit), "text_size_style_provider", provider, g_object_unref);
-#pragma GCC diagnostic pop
 	content_changed(edit);
 }
 

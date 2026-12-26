@@ -86,6 +86,18 @@ extern GtkRoot *currently_unmapping_root;
 
 GtkWidget *wrapper_widget_new(void);
 void wrapper_widget_set_child(WrapperWidget *parent, GtkWidget *child);
+/* what the class of a view overrides */
+enum view_traits {
+	VIEW_DRAWS = 1 << 0,
+	VIEW_PERFORMS_CLICK = 1 << 1,
+	VIEW_DISPATCHES_TOUCH = 1 << 2,
+	VIEW_TAKES_TOUCH = 1 << 3,
+	VIEW_COMPUTES_SCROLL = 1 << 4,
+	VIEW_TAKES_KEYS = 1 << 5,
+	VIEW_TAKES_GENERIC_MOTION = 1 << 6,
+	VIEW_TAKES_HOVER = 1 << 7,
+};
+int view_traits(JNIEnv *env, jobject view);
 void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject jobj);
 void wrapper_widget_draw_through_java(WrapperWidget *wrapper, JNIEnv *env);
 void wrapper_widget_queue_draw(WrapperWidget *wrapper);

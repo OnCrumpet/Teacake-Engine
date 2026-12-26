@@ -140,4 +140,8 @@ char *atl_install_path(const char *rel);
 GVariant *intent_serialize(JNIEnv *env, jobject intent);
 jobject intent_deserialize(JNIEnv *env, GVariant *variant);
 
+/* CSS declarations for this widget alone, without a selector; they take the place of those given before with the same
+ * slot (a name for g_object_set_data()). NULL for none. */
+void atl_widget_set_css(GtkWidget *widget, const char *slot, const char *css);
+
 #endif

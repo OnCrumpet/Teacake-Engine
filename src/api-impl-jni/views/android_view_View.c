@@ -1167,18 +1167,9 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setPadding(JNIEnv *env, jo
 		return;
 	}
 
-	GtkStyleContext *style_context = gtk_widget_get_style_context(widget);
-	GtkCssProvider *old_provider = g_object_get_data(G_OBJECT(widget), "padding_style_provider");
-	if (old_provider)
-		gtk_style_context_remove_provider(style_context, GTK_STYLE_PROVIDER(old_provider));
-	GtkCssProvider *css_provider = gtk_css_provider_new();
-
-	char *css_string = g_markup_printf_escaped("*{ padding-left: %dpx; padding-top: %dpx; padding-right: %dpx; padding-bottom: %dpx; }", left, top, right, bottom);
-	gtk_css_provider_load_from_string(css_provider, css_string);
-	g_free(css_string);
-
-	gtk_style_context_add_provider(style_context, GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_set_data(G_OBJECT(widget), "padding_style_provider", css_provider);
+	char *css = g_strdup_printf("padding-left: %dpx; padding-top: %dpx; padding-right: %dpx; padding-bottom: %dpx;", left, top, right, bottom);
+	atl_widget_set_css(widget, "atl-css-padding", css);
+	g_free(css);
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_native_1setVisibility(JNIEnv *env, jobject this, jlong widget_ptr, jint visibility, jfloat alpha, jboolean sensitive)
@@ -1231,25 +1222,16 @@ JNIEXPORT jlong JNICALL Java_android_view_View_native_1constructor(JNIEnv *env, 
 	gtk_widget_set_name(widget, name);
 	(*env)->ReleaseStringUTFChars(env, name_jstr, name);
 
-	if (_METHOD(class, "onGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__onGenericMotionEvent)
-	    || _METHOD(class, "dispatchGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__dispatchGenericMotionEvent)) {
+	int traits = view_traits(env, this);
+	if (traits & VIEW_TAKES_GENERIC_MOTION) {
 		GtkEventController *controller = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
 
 		g_signal_connect(controller, "scroll", G_CALLBACK(scroll_cb), wrapper);
 		gtk_widget_add_controller(GTK_WIDGET(wrapper), controller);
 		g_object_set_data(G_OBJECT(wrapper), "scroll_controller", controller);
 	}
-	jmethodID dispatchhoverevent_method = _METHOD(class, "dispatchHoverEvent", "(Landroid/view/MotionEvent;)Z");
-	jclass viewgroup_class = (*env)->FindClass(env, "android/view/ViewGroup");
-	if (dispatchhoverevent_method != _CACHED_METHOD(View__dispatchHoverEvent) && dispatchhoverevent_method != _CACHED_METHOD(ViewGroup__dispatchHoverEvent)) {
+	if (traits & VIEW_TAKES_HOVER)
 		add_hover_controller(wrapper);
-	} else if (_METHOD(class, "onHoverEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__onHoverEvent)) {
-		add_hover_controller(wrapper);
-	} else if ((*env)->IsAssignableFrom(env, class, viewgroup_class)
-	           && _METHOD(class, "onInterceptHoverEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(ViewGroup__onInterceptHoverEvent)) {
-		add_hover_controller(wrapper);
-	}
-	(*env)->DeleteLocalRef(env, viewgroup_class);
 
 	return _INTPTR(widget);
 }
@@ -1424,20 +1406,9 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setBackgroundColor(JNIEnv 
 	}
 	wrapper_widget_set_background(wrapper, NULL);
 
-	GtkStyleContext *style_context = gtk_widget_get_style_context(widget);
-
-	GtkCssProvider *old_provider = g_object_get_data(G_OBJECT(widget), "background_style_provider");
-	if (old_provider)
-		gtk_style_context_remove_provider(style_context, GTK_STYLE_PROVIDER(old_provider));
-
-	GtkCssProvider *css_provider = gtk_css_provider_new();
-
-	char *css_string = g_markup_printf_escaped("* { background-image: none; background-color: #%06x%02x; }", color & 0xFFFFFF, (color >> 24) & 0xFF);
-	gtk_css_provider_load_from_string(css_provider, css_string);
-	g_free(css_string);
-
-	gtk_style_context_add_provider(style_context, GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_set_data(G_OBJECT(widget), "background_style_provider", css_provider);
+	char *css = g_strdup_printf("background-image: none; background-color: #%06x%02x;", color & 0xFFFFFF, (color >> 24) & 0xFF);
+	atl_widget_set_css(widget, "atl-css-background", css);
+	g_free(css);
 	if (((color >> 24) & 0xFF) != 0)
 		widget_set_needs_allocation(widget);
 }
@@ -1494,20 +1465,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setBackgroundDrawable(JNIE
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 	GdkPaintable *paintable = GDK_PAINTABLE(_PTR(paintable_ptr));
 	wrapper_widget_set_background(WRAPPER_WIDGET(gtk_widget_get_parent(widget)), paintable);
-	GtkStyleContext *style_context = gtk_widget_get_style_context(widget);
-
-	GtkCssProvider *old_provider = g_object_get_data(G_OBJECT(widget), "background_style_provider");
-	if (old_provider)
-		gtk_style_context_remove_provider(style_context, GTK_STYLE_PROVIDER(old_provider));
-
-	GtkCssProvider *css_provider = gtk_css_provider_new();
-
-	char *css_string = g_markup_printf_escaped("* { background-image: none; background-color: #00000000; }");
-	gtk_css_provider_load_from_string(css_provider, css_string);
-	g_free(css_string);
-
-	gtk_style_context_add_provider(style_context, GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
-	g_object_set_data(G_OBJECT(widget), "background_style_provider", css_provider);
+	atl_widget_set_css(widget, "atl-css-background", "background-image: none; background-color: #00000000;");
 	if (paintable)
 		widget_set_needs_allocation(widget);
 }

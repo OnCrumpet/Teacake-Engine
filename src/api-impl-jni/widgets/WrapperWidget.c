@@ -1397,20 +1397,67 @@ void wrapper_widget_draw_through_java(WrapperWidget *wrapper, JNIEnv *env)
 	gtk_widget_queue_draw(GTK_WIDGET(wrapper));
 }
 
+/* What the class of a view overrides, and so has to hear from GTK. Asking for its methods by name took longer than
+ * making the widget, so the answer is kept with the class (View.sClassTraits). */
+static int find_view_traits(JNIEnv *env, jobject jobj)
+{
+	jclass class = _CLASS(jobj);
+	int traits = 0;
+	if (_METHOD(class, "onDraw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__onDraw)
+	    || _METHOD(class, "draw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__draw)
+	    || _METHOD(class, "dispatchDraw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__dispatchDraw))
+		traits |= VIEW_DRAWS;
+	if (_METHOD(class, "performClick", "()Z") != _CACHED_METHOD(View__performClick))
+		traits |= VIEW_PERFORMS_CLICK;
+	jmethodID dispatch_touch = _METHOD(class, "dispatchTouchEvent", "(Landroid/view/MotionEvent;)Z");
+	if (dispatch_touch != _CACHED_METHOD(View__dispatchTouchEvent) && dispatch_touch != _CACHED_METHOD(ViewGroup__dispatchTouchEvent))
+		traits |= VIEW_DISPATCHES_TOUCH;
+	/* TextView's onTouchEvent() only serves the texts it lays out itself; it asks for the controller then
+	 * (TextView.showParagraphLayout()), the label of the other texts takes their touches */
+	jmethodID on_touch = _METHOD(class, "onTouchEvent", "(Landroid/view/MotionEvent;)Z");
+	if (on_touch != _CACHED_METHOD(View__onTouchEvent) && on_touch != _CACHED_METHOD(TextView__onTouchEvent))
+		traits |= VIEW_TAKES_TOUCH;
+	if (_METHOD(class, "computeScroll", "()V") != _CACHED_METHOD(View__computeScroll))
+		traits |= VIEW_COMPUTES_SCROLL;
+	if (_METHOD(class, "dispatchKeyEvent", "(Landroid/view/KeyEvent;)Z") != _CACHED_METHOD(View__dispatchKeyEvent)
+	    || _METHOD(class, "onKeyDown", "(ILandroid/view/KeyEvent;)Z") != _CACHED_METHOD(View__onKeyDown))
+		traits |= VIEW_TAKES_KEYS;
+	if (_METHOD(class, "onGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__onGenericMotionEvent)
+	    || _METHOD(class, "dispatchGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__dispatchGenericMotionEvent))
+		traits |= VIEW_TAKES_GENERIC_MOTION;
+	jmethodID dispatch_hover = _METHOD(class, "dispatchHoverEvent", "(Landroid/view/MotionEvent;)Z");
+	jclass viewgroup_class = (*env)->FindClass(env, "android/view/ViewGroup");
+	if ((dispatch_hover != _CACHED_METHOD(View__dispatchHoverEvent) && dispatch_hover != _CACHED_METHOD(ViewGroup__dispatchHoverEvent))
+	    || _METHOD(class, "onHoverEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__onHoverEvent)
+	    || ((*env)->IsAssignableFrom(env, class, viewgroup_class)
+	        && _METHOD(class, "onInterceptHoverEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(ViewGroup__onInterceptHoverEvent)))
+		traits |= VIEW_TAKES_HOVER;
+	(*env)->DeleteLocalRef(env, viewgroup_class);
+	(*env)->DeleteLocalRef(env, class);
+	return traits;
+}
+
+int view_traits(JNIEnv *env, jobject view)
+{
+	int traits = J__View__getClassTraits(env, view);
+	if (traits < 0) {
+		traits = find_view_traits(env, view);
+		J__View__setClassTraits(env, view, traits);
+	}
+	return traits;
+}
+
 void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject jobj)
 {
 	JavaVM *jvm;
 	(*env)->GetJavaVM(env, &jvm);
 	wrapper->jvm = jvm;
 	wrapper->jobj = _WEAK_REF(jobj);
-	jmethodID on_draw_method = _METHOD(_CLASS(jobj), "onDraw", "(Landroid/graphics/Canvas;)V");
-	jmethodID dispatch_draw_method = _METHOD(_CLASS(jobj), "dispatchDraw", "(Landroid/graphics/Canvas;)V");
-	jmethodID draw_method = _METHOD(_CLASS(jobj), "draw", "(Landroid/graphics/Canvas;)V");
-	if (on_draw_method != _CACHED_METHOD(View__onDraw) || draw_method != _CACHED_METHOD(View__draw) || dispatch_draw_method != _CACHED_METHOD(View__dispatchDraw))
+	int traits = view_traits(env, jobj);
+	if (traits & VIEW_DRAWS)
 		wrapper_widget_draw_through_java(wrapper, env);
 
-	jmethodID performClick_method = _METHOD(_CLASS(jobj), "performClick", "()Z");
-	if (performClick_method != _CACHED_METHOD(View__performClick)) {
+	if (traits & VIEW_PERFORMS_CLICK) {
 		GtkEventController *controller = GTK_EVENT_CONTROLLER(gtk_gesture_click_new());
 
 		g_signal_connect(controller, "released", G_CALLBACK(on_click), wrapper);
@@ -1418,23 +1465,14 @@ void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject job
 		widget_set_needs_allocation(wrapper->child);
 	}
 
-	jmethodID ontouchevent_method = _METHOD(_CLASS(jobj), "onTouchEvent", "(Landroid/view/MotionEvent;)Z");
-	jmethodID dispatchtouchevent_method = _METHOD(_CLASS(jobj), "dispatchTouchEvent", "(Landroid/view/MotionEvent;)Z");
-	wrapper->custom_dispatch_touch = (dispatchtouchevent_method != _CACHED_METHOD(View__dispatchTouchEvent) && dispatchtouchevent_method != _CACHED_METHOD(ViewGroup__dispatchTouchEvent));
-	/* TextView's onTouchEvent() only serves the texts it lays out itself; it asks for the controller then
-	 * (TextView.showParagraphLayout()), the label of the other texts takes their touches */
-	if ((ontouchevent_method != _CACHED_METHOD(View__onTouchEvent) && ontouchevent_method != _CACHED_METHOD(TextView__onTouchEvent)) || wrapper->custom_dispatch_touch) {
+	wrapper->custom_dispatch_touch = (traits & VIEW_DISPATCHES_TOUCH) != 0;
+	if (traits & (VIEW_TAKES_TOUCH | VIEW_DISPATCHES_TOUCH))
 		_setOnTouchListener(env, jobj, GTK_WIDGET(wrapper));
-	}
 
-	jmethodID computeScroll_method = _METHOD(_CLASS(jobj), "computeScroll", "()V");
-	if (computeScroll_method != _CACHED_METHOD(View__computeScroll)) {
+	if (traits & VIEW_COMPUTES_SCROLL)
 		wrapper->have_custom_computeScroll = true;
-	}
 
-	jmethodID dispatch_key_event_method = _METHOD(_CLASS(jobj), "dispatchKeyEvent", "(Landroid/view/KeyEvent;)Z");
-	jmethodID on_key_down_method = _METHOD(_CLASS(jobj), "onKeyDown", "(ILandroid/view/KeyEvent;)Z");
-	if (dispatch_key_event_method != _CACHED_METHOD(View__dispatchKeyEvent) || on_key_down_method != _CACHED_METHOD(View__onKeyDown)) {
+	if (traits & VIEW_TAKES_KEYS) {
 		wrapper_widget_add_key_controller(wrapper, FALSE);
 		gtk_widget_set_focusable(GTK_WIDGET(wrapper), TRUE);
 	}
