@@ -1,10 +1,17 @@
 package android.speech.tts;
 
-public class UtteranceProgressListener {
+/* AOSP UtteranceProgressListener; its methods are called on the thread of ATLSpeaker, as AOSP's come on a binder thread */
+public abstract class UtteranceProgressListener {
+	public abstract void onStart(String utteranceId);
 
-	/* AOSP: called by the engine; ATL has none installed (TextToSpeech), so nothing calls them. onStart(), onDone() and
-	 * onError(String) are abstract there, every app has them */
-	public void onError(String utteranceId, int errorCode) {}
+	public abstract void onDone(String utteranceId);
+
+	@Deprecated
+	public abstract void onError(String utteranceId);
+
+	public void onError(String utteranceId, int errorCode) {
+		onError(utteranceId);
+	}
 
 	public void onStop(String utteranceId, boolean interrupted) {}
 
@@ -12,5 +19,35 @@ public class UtteranceProgressListener {
 
 	public void onAudioAvailable(String utteranceId, byte[] audio) {}
 
-	public void onRangeStart(String utteranceId, int start, int end, int frame) {}
+	public void onRangeStart(String utteranceId, int start, int end, int frame) {
+		onUtteranceRangeStart(utteranceId, start, end);
+	}
+
+	@Deprecated
+	public void onUtteranceRangeStart(String utteranceId, int start, int end) {}
+
+	/* AOSP: the old listener hears of the end only, also of one by an error or by stop() */
+	static UtteranceProgressListener from(final TextToSpeech.OnUtteranceCompletedListener listener) {
+		if (listener == null)
+			return null;
+		return new UtteranceProgressListener() {
+			@Override
+			public synchronized void onDone(String utteranceId) {
+				listener.onUtteranceCompleted(utteranceId);
+			}
+
+			@Override
+			public void onError(String utteranceId) {
+				listener.onUtteranceCompleted(utteranceId);
+			}
+
+			@Override
+			public void onStart(String utteranceId) {}
+
+			@Override
+			public void onStop(String utteranceId, boolean interrupted) {
+				listener.onUtteranceCompleted(utteranceId);
+			}
+		};
+	}
 }

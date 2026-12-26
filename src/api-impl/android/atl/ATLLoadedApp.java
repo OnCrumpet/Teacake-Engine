@@ -23,6 +23,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Slog;
+import android.view.Display;
 import dalvik.system.BaseDexClassLoader;
 import dalvik.system.PathClassLoader;
 import java.io.File;
@@ -115,7 +116,11 @@ public final class ATLLoadedApp {
 				resourcesConfig = new Configuration(config);
 				resourcesConfig.updateFrom(entry.getValue());
 			}
-			resources.updateConfiguration(resourcesConfig, null);
+			/* the size of the window came with the configuration */
+			DisplayMetrics metrics = resources.getDisplayMetrics();
+			metrics.widthPixels = metrics.noncompatWidthPixels = Display.window_width;
+			metrics.heightPixels = metrics.noncompatHeightPixels = Display.window_height;
+			resources.updateConfiguration(resourcesConfig, metrics);
 		}
 	}
 

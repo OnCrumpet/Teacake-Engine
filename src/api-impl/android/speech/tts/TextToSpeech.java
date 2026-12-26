@@ -20,33 +20,54 @@ public class TextToSpeech {
 
 	private final Context mContext;
 	private final java.util.Map<String, android.net.Uri> mEarcons = new java.util.HashMap<>();
+	private final java.util.Map<String, android.net.Uri> mSounds = new java.util.HashMap<>(); // addSpeech()
+	private final ATLSpeaker mSpeaker;
+	private volatile boolean mReady;
+	private volatile Voice mVoice;
 
 	public TextToSpeech(Context context, TextToSpeech.OnInitListener listener) {
-		mContext = context;
-		new Handler(Looper.getMainLooper()).post(new Runnable() {
-			@Override
-			public void run() {
-				listener.onInit(ERROR);
-			}
-		});
+		this(context, listener, null);
 	}
 
-	/* AOSP TextToSpeech(Context, OnInitListener, String engine): the engine package is looked up, which fails as
-	 * without a name, as ATL has no engine installed */
+	/* AOSP TextToSpeech(Context, OnInitListener, String engine) binds to the engine and calls onInit() on the main
+	 * thread; ATL has the one engine (ATLVoices), whose voices are looked up first */
 	public TextToSpeech(Context context, TextToSpeech.OnInitListener listener, String engine) {
-		this(context, listener);
+		mContext = context;
+		mSpeaker = new ATLSpeaker(context);
+		new Thread(() -> {
+			mVoice = getDefaultVoiceOfEngine();
+			new Handler(Looper.getMainLooper()).post(() -> {
+				mReady = mVoice != null && !mShutdown;
+				if (listener != null)
+					listener.onInit(mReady ? SUCCESS : ERROR);
+			});
+		}, "TextToSpeech.init").start();
 	}
 
+	private static Voice getDefaultVoiceOfEngine() {
+		Voice voice = ATLVoices.find(java.util.Locale.getDefault());
+		return voice != null ? voice : ATLVoices.find(java.util.Locale.US);
+	}
+
+	/* AOSP UtteranceProgressListener.from() */
+	@Deprecated
 	public int setOnUtteranceCompletedListener(TextToSpeech.OnUtteranceCompletedListener listener) {
-		return ERROR;
+		mSpeaker.setListener(UtteranceProgressListener.from(listener));
+		return SUCCESS;
 	}
 
 	public int setOnUtteranceProgressListener(UtteranceProgressListener listener) {
-		return ERROR;
+		mSpeaker.setListener(listener);
+		return SUCCESS;
 	}
 
-	/* AOSP TextToSpeech.shutdown(): without a bound engine there is nothing to disconnect */
+	private volatile boolean mShutdown;
+
+	/* AOSP TextToSpeech.shutdown() */
 	public void shutdown() {
+		mShutdown = true;
+		mReady = false;
+		mSpeaker.stop();
 	}
 
 	/* AOSP TextToSpeech results and queue modes */
@@ -59,37 +80,131 @@ public class TextToSpeech {
 	public static final int LANG_MISSING_DATA = -1;
 	public static final int LANG_NOT_SUPPORTED = -2;
 
-	/* ATL has no TTS engine, so the constructor reports ERROR and TextToSpeech is never bound to one: the methods
-	 * that need the engine return the error result of AOSP runAction() ("not bound to TTS engine") */
-	private <R> R notBound(R errorResult, String method) {
-		android.util.Log.w("TextToSpeech", method + " failed: not bound to TTS engine");
-		return errorResult;
+	/* the error result of AOSP runAction() before onInit(), after shutdown() and without an engine */
+	private boolean ready(String method) {
+		if (!mReady)
+			android.util.Log.w("TextToSpeech", method + " failed: not bound to TTS engine");
+		return mReady;
 	}
 
 	/* AOSP TextToSpeech.setLanguage() */
 	public int setLanguage(final java.util.Locale loc) {
-		return notBound(LANG_NOT_SUPPORTED, "setLanguage");
+		if (!ready("setLanguage") || loc == null)
+			return LANG_NOT_SUPPORTED;
+		int result = ATLVoices.availability(loc);
+		if (result >= LANG_AVAILABLE)
+			mVoice = ATLVoices.find(loc);
+		return result;
 	}
 
 	/* AOSP TextToSpeech.isLanguageAvailable() */
 	public int isLanguageAvailable(final java.util.Locale loc) {
-		return notBound(LANG_NOT_SUPPORTED, "isLanguageAvailable");
+		return ready("isLanguageAvailable") ? ATLVoices.availability(loc) : LANG_NOT_SUPPORTED;
 	}
 
 	/* AOSP TextToSpeech.isSpeaking() */
 	public boolean isSpeaking() {
-		return notBound(false, "isSpeaking");
+		return mSpeaker.isSpeaking();
+	}
+
+	/* the parameters of a call: Engine.KEY_PARAM_*, as numbers or strings, over the ones set for all */
+	private ATLSpeaker.Item item(android.os.Bundle params, String utteranceId) {
+		ATLSpeaker.Item item = new ATLSpeaker.Item();
+		item.utteranceId = utteranceId;
+		synchronized (mParams) {
+			item.rate = mParams.getInt("rate", 100);
+			item.pitch = mParams.getInt("pitch", 100);
+			item.attributes = (android.media.AudioAttributes)mParams.getParcelable("audioAttributes");
+		}
+		if (params != null) {
+			item.volume = Math.max(0, Math.min(1, number(params, Engine.KEY_PARAM_VOLUME, 1)));
+			item.pan = Math.max(-1, Math.min(1, number(params, Engine.KEY_PARAM_PAN, 0)));
+			int stream = (int)number(params, Engine.KEY_PARAM_STREAM, -1);
+			if (stream >= 0)
+				item.attributes = new android.media.AudioAttributes.Builder().setLegacyStreamType(stream).build();
+		}
+		if (item.attributes == null)
+			item.attributes = new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+			                      .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build();
+		Voice voice = mVoice;
+		item.voice = voice.getName();
+		return item;
+	}
+
+	private static float number(android.os.Bundle params, String key, float otherwise) {
+		Object value = params.get(key);
+		try {
+			return value instanceof Number ? ((Number)value).floatValue() : value != null ? Float.parseFloat(value.toString()) : otherwise;
+		} catch (NumberFormatException e) {
+			return otherwise;
+		}
+	}
+
+	private static android.os.Bundle bundle(java.util.Map<String, String> params) {
+		if (params == null)
+			return null;
+		android.os.Bundle bundle = new android.os.Bundle();
+		for (java.util.Map.Entry<String, String> entry : params.entrySet())
+			bundle.putString(entry.getKey(), entry.getValue());
+		return bundle;
+	}
+
+	private static String utteranceId(java.util.Map<String, String> params) {
+		return params == null ? null : params.get(Engine.KEY_PARAM_UTTERANCE_ID);
+	}
+
+	private int queue(ATLSpeaker.Item item, int queueMode) {
+		if (queueMode != QUEUE_ADD)
+			mSpeaker.stop();
+		mSpeaker.add(item);
+		return SUCCESS;
 	}
 
 	/* AOSP TextToSpeech.speak(CharSequence, int, Bundle, String) */
 	public int speak(final CharSequence text, final int queueMode, final android.os.Bundle params, final String utteranceId) {
-		return notBound(ERROR, "speak");
+		if (!ready("speak") || text == null)
+			return ERROR;
+		ATLSpeaker.Item item = item(params, utteranceId);
+		synchronized (mSounds) {
+			item.sound = mSounds.get(text.toString());
+		}
+		if (item.sound == null)
+			item.text = text.toString();
+		return queue(item, queueMode);
 	}
 
 	/* AOSP TextToSpeech.speak(String, int, HashMap) */
 	@Deprecated
 	public int speak(final String text, final int queueMode, final java.util.HashMap<String, String> params) {
-		return speak(text, queueMode, (android.os.Bundle)null, params == null ? null : params.get("utteranceId"));
+		return speak(text, queueMode, bundle(params), utteranceId(params));
+	}
+
+	/* AOSP TextToSpeech.addSpeech(): a sound for a text */
+	public int addSpeech(String text, android.net.Uri uri) {
+		synchronized (mSounds) {
+			mSounds.put(text, uri);
+		}
+		return SUCCESS;
+	}
+
+	public int addSpeech(CharSequence text, String packagename, int resourceId) {
+		return addSpeech(text.toString(), resourceUri(packagename, resourceId));
+	}
+
+	public int addSpeech(String text, String packagename, int resourceId) {
+		return addSpeech(text, resourceUri(packagename, resourceId));
+	}
+
+	public int addSpeech(CharSequence text, java.io.File file) {
+		return addSpeech(text.toString(), android.net.Uri.fromFile(file));
+	}
+
+	public int addSpeech(String text, String filename) {
+		return addSpeech(text, android.net.Uri.parse(filename));
+	}
+
+	private static android.net.Uri resourceUri(String packagename, int resourceId) {
+		return new android.net.Uri.Builder().scheme("android.resource").encodedAuthority(packagename).appendEncodedPath(String.valueOf(resourceId)).build();
 	}
 
 	/* AOSP TextToSpeech.setSpeechRate(): kept in the request parameters (Engine.KEY_PARAM_RATE), needs no engine */
@@ -109,7 +224,8 @@ public class TextToSpeech {
 	}
 
 	public int stop() {
-		return ERROR;
+		mSpeaker.stop();
+		return SUCCESS;
 	}
 
 	/* AOSP setPitch(): kept in the request parameters (Engine.KEY_PARAM_PITCH), needs no engine */
@@ -139,8 +255,7 @@ public class TextToSpeech {
 
 	/* AOSP addEarcon(): the earcon map is kept locally, needs no engine */
 	public int addEarcon(String earcon, String packagename, int resourceId) {
-		return addEarcon(earcon, new android.net.Uri.Builder().scheme("android.resource")
-		                             .encodedAuthority(packagename).appendEncodedPath(String.valueOf(resourceId)).build());
+		return addEarcon(earcon, resourceUri(packagename, resourceId));
 	}
 
 	public int addEarcon(String earcon, String filename) {
@@ -158,67 +273,127 @@ public class TextToSpeech {
 		}
 	}
 
-	/* AOSP: the methods below run on the engine (runAction()) and give its error result unbound */
 	public int playEarcon(final String earcon, final int queueMode, final android.os.Bundle params, final String utteranceId) {
-		return notBound(ERROR, "playEarcon");
+		android.net.Uri sound;
+		synchronized (mEarcons) {
+			sound = mEarcons.get(earcon);
+		}
+		if (!ready("playEarcon") || sound == null)
+			return ERROR;
+		ATLSpeaker.Item item = item(params, utteranceId);
+		item.sound = sound;
+		return queue(item, queueMode);
 	}
 
 	@Deprecated
 	public int playEarcon(final String earcon, final int queueMode, final java.util.HashMap<String, String> params) {
-		return notBound(ERROR, "playEarcon");
+		return playEarcon(earcon, queueMode, bundle(params), utteranceId(params));
 	}
 
 	public int playSilentUtterance(final long durationInMs, final int queueMode, final String utteranceId) {
-		return notBound(ERROR, "playSilentUtterance");
+		if (!ready("playSilentUtterance"))
+			return ERROR;
+		ATLSpeaker.Item item = item(null, utteranceId);
+		item.silence = durationInMs;
+		return queue(item, queueMode);
 	}
 
 	@Deprecated
 	public int playSilence(final long durationInMs, final int queueMode, final java.util.HashMap<String, String> params) {
-		return notBound(ERROR, "playSilentUtterance");
+		return playSilentUtterance(durationInMs, queueMode, utteranceId(params));
+	}
+
+	private int synthesizeToFile(CharSequence text, android.os.Bundle params, java.io.OutputStream file, String utteranceId) {
+		ATLSpeaker.Item item = item(params, utteranceId);
+		item.text = text.toString();
+		item.file = file;
+		return queue(item, QUEUE_ADD);
 	}
 
 	public int synthesizeToFile(final CharSequence text, final android.os.Bundle params, final java.io.File file, final String utteranceId) {
-		return notBound(ERROR, "synthesizeToFile");
+		if (!ready("synthesizeToFile"))
+			return ERROR;
+		try {
+			return synthesizeToFile(text, params, new java.io.FileOutputStream(file), utteranceId);
+		} catch (java.io.IOException e) {
+			android.util.Log.e("TextToSpeech", "Can't use " + file, e);
+			return ERROR;
+		}
 	}
 
 	public int synthesizeToFile(final CharSequence text, final android.os.Bundle params, final android.os.ParcelFileDescriptor fileDescriptor, final String utteranceId) {
-		return notBound(ERROR, "synthesizeToFile");
+		if (!ready("synthesizeToFile"))
+			return ERROR;
+		try {
+			return synthesizeToFile(text, params, new android.os.ParcelFileDescriptor.AutoCloseOutputStream(fileDescriptor.dup()), utteranceId);
+		} catch (java.io.IOException e) {
+			android.util.Log.e("TextToSpeech", "Can't use the file", e);
+			return ERROR;
+		}
 	}
 
 	@Deprecated
 	public int synthesizeToFile(final String text, final java.util.HashMap<String, String> params, final String filename) {
-		return notBound(ERROR, "synthesizeToFile");
+		return synthesizeToFile(text, bundle(params), new java.io.File(filename), utteranceId(params));
 	}
 
 	public java.util.Set<java.util.Locale> getAvailableLanguages() {
-		return notBound(null, "getAvailableLanguages");
+		if (!ready("getAvailableLanguages"))
+			return null;
+		java.util.Set<java.util.Locale> languages = new java.util.HashSet<>();
+		for (Voice voice : ATLVoices.all())
+			languages.add(voice.getLocale());
+		return languages;
 	}
 
 	public java.util.Set<Voice> getVoices() {
-		return notBound(null, "getVoices");
+		return ready("getVoices") ? new java.util.LinkedHashSet<>(ATLVoices.all()) : null;
 	}
 
 	public int setVoice(final Voice voice) {
-		return notBound(LANG_NOT_SUPPORTED, "setVoice");
+		if (!ready("setVoice") || voice == null)
+			return ERROR;
+		for (Voice known : ATLVoices.all()) {
+			if (known.getName().equals(voice.getName())) {
+				mVoice = known;
+				return SUCCESS;
+			}
+		}
+		return ERROR;
 	}
 
 	public Voice getVoice() {
-		return notBound(null, "getVoice");
+		return ready("getVoice") ? mVoice : null;
 	}
 
 	@Deprecated
 	public java.util.Locale getLanguage() {
-		return notBound(null, "getLanguage");
+		return ready("getLanguage") ? mVoice.getLocale() : null;
 	}
 
 	@Deprecated
 	public java.util.Locale getDefaultLanguage() {
-		return notBound(null, "getDefaultLanguage");
+		return ready("getDefaultLanguage") ? getDefaultVoiceOfEngine().getLocale() : null;
 	}
 
 	@Deprecated
 	public java.util.Set<String> getFeatures(final java.util.Locale locale) {
-		return notBound(null, "getFeatures");
+		return ready("getFeatures") && ATLVoices.availability(locale) >= LANG_AVAILABLE ? new java.util.HashSet<String>() : null;
+	}
+
+	/* AOSP: deprecated, the engine is chosen in the constructor */
+	@Deprecated
+	public int setEngineByPackageName(String enginePackageName) {
+		return ATLVoices.ENGINE.equals(enginePackageName) ? SUCCESS : ERROR;
+	}
+
+	@Deprecated
+	public boolean areDefaultsEnforced() {
+		return false;
+	}
+
+	public String getCurrentEngine() {
+		return mReady ? ATLVoices.ENGINE : null;
 	}
 
 	/* AOSP getMaxSpeechInputLength() */
@@ -226,14 +401,22 @@ public class TextToSpeech {
 		return 4000;
 	}
 
-	/* AOSP TtsEngines.getEngines(): the installed services for Engine.INTENT_ACTION_TTS_SERVICE */
+	/* AOSP TtsEngines.getEngines(): the installed services for Engine.INTENT_ACTION_TTS_SERVICE, here ATL's engine first */
 	public java.util.List<EngineInfo> getEngines() {
 		android.content.pm.PackageManager pm = mContext.getPackageManager();
 		java.util.List<android.content.pm.ResolveInfo> resolveInfos = pm.queryIntentServices(
 		    new android.content.Intent("android.intent.action.TTS_SERVICE"), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+		java.util.List<EngineInfo> engines = new java.util.ArrayList<EngineInfo>();
+		if (ATLVoices.program() != null) {
+			EngineInfo own = new EngineInfo();
+			own.name = ATLVoices.ENGINE;
+			own.label = ATLVoices.ENGINE_LABEL;
+			own.system = true;
+			own.priority = Integer.MAX_VALUE;
+			engines.add(own);
+		}
 		if (resolveInfos == null)
-			return java.util.Collections.emptyList();
-		java.util.List<EngineInfo> engines = new java.util.ArrayList<EngineInfo>(resolveInfos.size());
+			return engines;
 		for (android.content.pm.ResolveInfo resolveInfo : resolveInfos) {
 			android.content.pm.ServiceInfo service = resolveInfo.serviceInfo;
 			if (service == null)
@@ -284,6 +467,78 @@ public class TextToSpeech {
 	}
 
 	public Voice getDefaultVoice() {
-		return notBound(null, "getDefaultVoice");
+		return ready("getDefaultVoice") ? getDefaultVoiceOfEngine() : null;
+	}
+
+	/* AOSP TextToSpeech.Engine */
+	public class Engine {
+		public static final int DEFAULT_RATE = 100;
+		public static final int DEFAULT_PITCH = 100;
+		public static final float DEFAULT_VOLUME = 1.0f;
+		public static final float DEFAULT_PAN = 0.0f;
+		public static final int DEFAULT_STREAM = android.media.AudioManager.STREAM_MUSIC;
+		public static final int USE_DEFAULTS = 0;
+		@Deprecated
+		public static final String DEFAULT_ENGINE = "com.svox.pico";
+		public static final int CHECK_VOICE_DATA_PASS = 1;
+		public static final int CHECK_VOICE_DATA_FAIL = 0;
+		@Deprecated
+		public static final int CHECK_VOICE_DATA_BAD_DATA = -1;
+		@Deprecated
+		public static final int CHECK_VOICE_DATA_MISSING_DATA = -2;
+		@Deprecated
+		public static final int CHECK_VOICE_DATA_MISSING_VOLUME = -3;
+		public static final String INTENT_ACTION_TTS_SERVICE = "android.intent.action.TTS_SERVICE";
+		public static final String SERVICE_META_DATA = "android.speech.tts";
+		public static final String ACTION_INSTALL_TTS_DATA = "android.speech.tts.engine.INSTALL_TTS_DATA";
+		public static final String ACTION_TTS_DATA_INSTALLED = "android.speech.tts.engine.TTS_DATA_INSTALLED";
+		public static final String ACTION_CHECK_TTS_DATA = "android.speech.tts.engine.CHECK_TTS_DATA";
+		public static final String ACTION_GET_SAMPLE_TEXT = "android.speech.tts.engine.GET_SAMPLE_TEXT";
+		public static final String EXTRA_SAMPLE_TEXT = "sampleText";
+		public static final String EXTRA_AVAILABLE_VOICES = "availableVoices";
+		public static final String EXTRA_UNAVAILABLE_VOICES = "unavailableVoices";
+		@Deprecated
+		public static final String EXTRA_VOICE_DATA_ROOT_DIRECTORY = "dataRoot";
+		@Deprecated
+		public static final String EXTRA_VOICE_DATA_FILES = "dataFiles";
+		@Deprecated
+		public static final String EXTRA_VOICE_DATA_FILES_INFO = "dataFilesInfo";
+		@Deprecated
+		public static final String EXTRA_CHECK_VOICE_DATA_FOR = "checkVoiceDataFor";
+		@Deprecated
+		public static final String EXTRA_TTS_DATA_INSTALLED = "dataInstalled";
+		public static final String KEY_PARAM_RATE = "rate";
+		public static final String KEY_PARAM_VOICE_NAME = "voiceName";
+		public static final String KEY_PARAM_LANGUAGE = "language";
+		public static final String KEY_PARAM_COUNTRY = "country";
+		public static final String KEY_PARAM_VARIANT = "variant";
+		public static final String KEY_PARAM_ENGINE = "engine";
+		public static final String KEY_PARAM_PITCH = "pitch";
+		public static final String KEY_PARAM_STREAM = "streamType";
+		public static final String KEY_PARAM_AUDIO_ATTRIBUTES = "audioAttributes";
+		public static final String KEY_PARAM_UTTERANCE_ID = "utteranceId";
+		public static final String KEY_PARAM_VOLUME = "volume";
+		public static final String KEY_PARAM_PAN = "pan";
+		public static final String KEY_PARAM_SESSION_ID = "sessionId";
+		@Deprecated
+		public static final String KEY_FEATURE_NETWORK_SYNTHESIS = "networkTts";
+		@Deprecated
+		public static final String KEY_FEATURE_EMBEDDED_SYNTHESIS = "embeddedTts";
+		public static final String KEY_FEATURE_NETWORK_TIMEOUT_MS = "networkTimeoutMs";
+		public static final String KEY_FEATURE_NETWORK_RETRIES_COUNT = "networkRetriesCount";
+		public static final String KEY_FEATURE_NOT_INSTALLED = "notInstalled";
+	}
+
+	/* what the engine's activity for Engine.ACTION_CHECK_TTS_DATA answers: the languages as «eng-USA» */
+	public static android.content.Intent atlCheckTtsData() {
+		java.util.ArrayList<String> available = new java.util.ArrayList<>();
+		for (Voice voice : ATLVoices.all()) {
+			String country = ATLVoices.iso3Country(voice.getLocale());
+			String name = ATLVoices.iso3Language(voice.getLocale()) + (country.isEmpty() ? "" : "-" + country);
+			if (!available.contains(name))
+				available.add(name);
+		}
+		return new android.content.Intent().putStringArrayListExtra(Engine.EXTRA_AVAILABLE_VOICES, available)
+		           .putStringArrayListExtra(Engine.EXTRA_UNAVAILABLE_VOICES, new java.util.ArrayList<String>());
 	}
 }

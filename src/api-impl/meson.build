@@ -1939,6 +1939,8 @@ srcs = [
 	'android/speech/RecognitionSupportCallback.java',
 	'android/speech/RecognizerIntent.java',
 	'android/speech/SpeechRecognizer.java',
+	'android/speech/tts/ATLSpeaker.java',
+	'android/speech/tts/ATLVoices.java',
 	'android/speech/tts/TextToSpeech.java',
 	'android/speech/tts/UtteranceProgressListener.java',
 	'android/speech/tts/Voice.java',

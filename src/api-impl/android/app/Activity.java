@@ -186,6 +186,36 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		ATLLoadedApp.applyConfigurationToResources(sys_config);
 	}
 
+	/** The activity a launcher starts, null if there is none. */
+	private static String launcherActivity() {
+		String className = null;
+		int best = 0;
+		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
+			if (!activity.info.enabled)
+				continue;
+			for (PackageParser.IntentInfo filter : activity.intents) {
+				int score = !filter.hasAction(Intent.ACTION_MAIN) ? 0
+				            : filter.hasCategory(Intent.CATEGORY_LAUNCHER) ? 3
+				            : filter.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) ? 2 // an app for TVs only
+				            : filter.hasCategory(Intent.CATEGORY_HOME) ? 1 : 0; // a home screen
+				if (score > best) {
+					className = activity.info.targetActivity != null ? activity.info.targetActivity : activity.className;
+					best = score;
+				}
+			}
+			if (best == 3)
+				break;
+		}
+		return className;
+	}
+
+	/** Before the Application is created: an app may keep the size of the screen it finds then (React Native). */
+	public static void atlShapeFirstWindow() {
+		String className = launcherActivity();
+		if (className != null)
+			shapeFirstWindow(className);
+	}
+
 	/**
 	 * Helper function to be called from native code to construct main activity
 	 *
@@ -207,30 +237,22 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				className = file.getComponent().getClassName();
 			}
 		}
-		if (className == null) {
+		if (className == null && uri == null) {
+			className = launcherActivity();
+		} else if (className == null) {
 			int best = 0;
 			for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
 				if (!activity.info.enabled)
 					continue;
 				for (PackageParser.IntentInfo filter : activity.intents) {
 					Slog.i(TAG, filter.toString());
-					int score;
-					if (uri == null)
-						score = !filter.hasAction(Intent.ACTION_MAIN) ? 0
-						        : filter.hasCategory(Intent.CATEGORY_LAUNCHER) ? 3
-						        : filter.hasCategory(Intent.CATEGORY_LEANBACK_LAUNCHER) ? 2 // an app for TVs only
-						        : filter.hasCategory(Intent.CATEGORY_HOME) ? 1 : 0; // a home screen
-					else if (filter.hasCategory(Intent.CATEGORY_DEFAULT))
-						score = filter.match(intent.getAction(), intent.getType(), uri.getScheme(), uri, intent.getCategories(), TAG);
-					else
-						score = 0;
+					int score = filter.hasCategory(Intent.CATEGORY_DEFAULT)
+					                ? filter.match(intent.getAction(), intent.getType(), uri.getScheme(), uri, intent.getCategories(), TAG) : 0;
 					if (score > best) {
 						className = activity.info.targetActivity != null ? activity.info.targetActivity : activity.className;
 						best = score;
 					}
 				}
-				if (uri == null && best == 3)
-					break;
 			}
 		} else {
 			className = className.replace('/', '.');
@@ -801,6 +823,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 					deliverActivityResult(requestCode, resultCode, data);
 				}
 			}).show();
+		} else if (android.speech.tts.TextToSpeech.Engine.ACTION_CHECK_TTS_DATA.equals(intent.getAction())) {
+			Intent data = android.speech.tts.TextToSpeech.atlCheckTtsData();
+			boolean voices = !data.getStringArrayListExtra(android.speech.tts.TextToSpeech.Engine.EXTRA_AVAILABLE_VOICES).isEmpty();
+			new Handler(Looper.getMainLooper()).post(() -> deliverActivityResult(requestCode, voices ? android.speech.tts.TextToSpeech.Engine.CHECK_VOICE_DATA_PASS
+			                                                                                   : android.speech.tts.TextToSpeech.Engine.CHECK_VOICE_DATA_FAIL, data));
 		} else if (CameraCapture.handles(intent) && android.hardware.Camera.getNumberOfCameras() > 0) {
 			new CameraCapture(this, intent, new CameraCapture.Listener() {
 				@Override
