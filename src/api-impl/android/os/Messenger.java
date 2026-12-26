@@ -57,24 +57,7 @@ public final class Messenger implements Parcelable {
 	 * @return Returns the IBinder backing this Messenger.
 	 */
 	public IBinder getBinder() {
-		// return mTarget.asBinder();
-		return new IBinder() {
-			@Override
-			public String getInterfaceDescriptor() {
-				return "android.os.IMessenger";
-			}
-			@Override
-			public IInterface queryLocalInterface(String descriptor) {
-				return null;
-			}
-			@Override
-			public boolean transact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
-				mTarget.send(Message.CREATOR.createFromParcel(data));
-				reply.writeNoException();
-				reply.setDataPosition(0);
-				return true;
-			}
-		};
+		return mTarget.asBinder();
 	}
 
 	/**
@@ -82,19 +65,18 @@ public final class Messenger implements Parcelable {
 	 * is returned then they both point to the same Handler.
 	 */
 	public boolean equals(Object otherObj) {
-		/*if (otherObj == null) {
-		    return false;
+		if (otherObj == null) {
+			return false;
 		}
 		try {
-		    return mTarget.asBinder().equals(((Messenger)otherObj)
-			    .mTarget.asBinder());
+			return mTarget.asBinder().equals(((Messenger)otherObj).mTarget.asBinder());
 		} catch (ClassCastException e) {
-		}*/
+		}
 		return false;
 	}
 
 	public int hashCode() {
-		return 0; // mTarget.asBinder().hashCode();
+		return mTarget.asBinder().hashCode();
 	}
 
 	public int describeContents() {
@@ -108,24 +90,12 @@ public final class Messenger implements Parcelable {
 	 * @param target The IBinder this Messenger should communicate with.
 	 */
 	public Messenger(IBinder target) {
-		mTarget = new IMessenger() {
-			@Override
-			public void send(Message msg) throws RemoteException {
-				Parcel data = Parcel.obtain();
-				Parcel reply = Parcel.obtain();
-				msg.writeToParcel(data, 0);
-				data.setDataPosition(0);
-				target.transact(1, data, reply, 0);
-				reply.readException();
-				data.recycle();
-				reply.recycle();
-			}
-		};
+		mTarget = IMessenger.Stub.asInterface(target);
 	}
 
 	/* AOSP Messenger.writeToParcel() / CREATOR */
 	public void writeToParcel(Parcel out, int flags) {
-		out.writeStrongBinder(getBinder());
+		out.writeStrongBinder(mTarget.asBinder());
 	}
 
 	public static final Parcelable.Creator<Messenger> CREATOR = new Parcelable.Creator<Messenger>() {
