@@ -142,8 +142,8 @@ public final class DisplayManager {
 
 	/* AOSP DisplayManager.createVirtualDisplay(): VirtualDisplayConfig.Builder checks the arguments, then
 	 * DisplayManagerGlobal.createVirtualDisplayWrapper() returns null when the display service gives no display
-	 * id ("Could not create virtual display"); ATL has no display service that creates virtual displays (as
-	 * MediaProjection.createVirtualDisplay()) */
+	 * id ("Could not create virtual display"). ATL has no display service that draws into a surface, but a display
+	 * without one shows nothing on Android either (VirtualDisplay) */
 	public VirtualDisplay createVirtualDisplay(String name, int width, int height, int densityDpi,
 	                                           android.view.Surface surface, int flags) {
 		return createVirtualDisplay(name, width, height, densityDpi, surface, flags, null, null);
@@ -164,12 +164,14 @@ public final class DisplayManager {
 		if (densityDpi <= 0) {
 			throw new IllegalArgumentException("Virtual display density must be positive");
 		}
+		if (surface == null)
+			return VirtualDisplay.createOff(name, width, height, densityDpi);
 		android.util.Log.e("DisplayManager", "Could not create virtual display: " + name);
 		return null;
 	}
 
 	/* AOSP DisplayManager.createVirtualDisplay(VirtualDisplayConfig, Handler, Callback): same outcome as the
-	 * argument variant (the config was already checked by its Builder), no display service -> null */
+	 * argument variant (the config was already checked by its Builder) */
 	public VirtualDisplay createVirtualDisplay(VirtualDisplayConfig config) {
 		return createVirtualDisplay(config, null, null);
 	}
@@ -178,8 +180,8 @@ public final class DisplayManager {
 		if (config == null) {
 			throw new IllegalArgumentException("config must not be null");
 		}
-		android.util.Log.e("DisplayManager", "Could not create virtual display: " + config.getName());
-		return null;
+		return createVirtualDisplay(config.getName(), config.getWidth(), config.getHeight(), config.getDensityDpi(),
+		                            config.getSurface(), config.getFlags(), callback, handler);
 	}
 
 	/* AOSP DisplayManager.MATCH_CONTENT_FRAMERATE_* */

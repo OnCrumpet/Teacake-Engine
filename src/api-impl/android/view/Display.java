@@ -6,7 +6,7 @@ import android.graphics.Rect;
 import android.util.DisplayMetrics;
 
 @Export
-public final class Display {
+public class Display /* final in AOSP; VirtualDisplay has one of its own */ {
 	// constants of API 36 that native code and reflection look up by name
 	public static final int FLAG_PRESENTATION = 8;
 	public static final int FLAG_PRIVATE = 4;
