@@ -1150,8 +1150,8 @@ static void fit_back_buffer(ATLSurface *atl_surface, struct ANativeWindow *nativ
 	struct atl_surface_buffer *buffer = atl_surface->back_buffer;
 	if (!buffer || (atl_surface->remote && atl_surface->remote->remote_gone))
 		return;
-	int width = ANativeWindow_getWidth(native_window);
-	int height = ANativeWindow_getHeight(native_window);
+	int width = atl_native_window_buffer_width(native_window);
+	int height = atl_native_window_buffer_height(native_window);
 	if (width <= 0 || height <= 0 || (width == buffer->width && height == buffer->height))
 		return;
 	GLint previous_texture, previous_renderbuffer;

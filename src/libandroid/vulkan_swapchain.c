@@ -126,8 +126,8 @@ static VkResult atl_vkGetPhysicalDeviceSurfaceSupportKHR(VkPhysicalDevice pdev, 
 /* AOSP GetPhysicalDeviceSurfaceCapabilities2KHR() for a window without a transform hint */
 static void remote_capabilities(struct remote_surface *surface, VkSurfaceCapabilitiesKHR *capabilities)
 {
-	uint32_t width = ANativeWindow_getWidth(surface->window);
-	uint32_t height = ANativeWindow_getHeight(surface->window);
+	uint32_t width = atl_native_window_buffer_width(surface->window);
+	uint32_t height = atl_native_window_buffer_height(surface->window);
 	capabilities->minImageCount = MIN_IMAGES;
 	capabilities->maxImageCount = MAX_IMAGES;
 	capabilities->currentExtent = (VkExtent2D){width, height};
@@ -227,7 +227,7 @@ static VkResult atl_vkGetPhysicalDevicePresentRectanglesKHR(VkPhysicalDevice pde
 	if (*count < 1)
 		return VK_INCOMPLETE;
 	*count = 1;
-	rects[0] = (VkRect2D){{0, 0}, {ANativeWindow_getWidth(surface->window), ANativeWindow_getHeight(surface->window)}};
+	rects[0] = (VkRect2D){{0, 0}, {atl_native_window_buffer_width(surface->window), atl_native_window_buffer_height(surface->window)}};
 	return VK_SUCCESS;
 }
 

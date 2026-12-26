@@ -1391,6 +1391,11 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	@Override
 	public void setGravity(int gravity) {
+		/* AOSP: the missing half is START or TOP; Material's text fields place their label by getGravity() */
+		if ((gravity & Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK) == 0)
+			gravity |= Gravity.START;
+		if ((gravity & Gravity.VERTICAL_GRAVITY_MASK) == 0)
+			gravity |= Gravity.TOP;
 		this.gravity = gravity;
 		applyAlignment();
 	}

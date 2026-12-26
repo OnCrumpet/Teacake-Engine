@@ -174,12 +174,22 @@ void ANativeWindow_release(struct ANativeWindow *native_window)
 	}
 }
 
+/* AOSP NATIVE_WINDOW_DEFAULT_WIDTH: the size of the next buffer, the one set with
+ * ANativeWindow_setBuffersGeometry() or else the window's */
+int32_t atl_native_window_buffer_width(struct ANativeWindow *native_window)
+{
+	return native_window->cpu.width ? native_window->cpu.width : ANativeWindow_getWidth(native_window);
+}
+
+int32_t atl_native_window_buffer_height(struct ANativeWindow *native_window)
+{
+	return native_window->cpu.height ? native_window->cpu.height : ANativeWindow_getHeight(native_window);
+}
+
+/* AOSP NATIVE_WINDOW_WIDTH: the consumer's default buffer size (the window's, an ImageReader's), whatever
+ * ANativeWindow_setBuffersGeometry() set: sokol sets half of it in each frame (Open Golf) */
 int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window)
 {
-	/* AOSP Surface::query(NATIVE_WINDOW_WIDTH): the size set with ANativeWindow_setBuffersGeometry(), else the
-	 * consumer's default buffer size (an ImageReader's size) */
-	if (native_window->cpu.width)
-		return native_window->cpu.width;
 	if (native_window->image_reader)
 		return native_window->width;
 	if (native_window->remote_fd >= 0) {
@@ -191,8 +201,6 @@ int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window)
 
 int32_t ANativeWindow_getHeight(struct ANativeWindow *native_window)
 {
-	if (native_window->cpu.height)
-		return native_window->cpu.height;
 	if (native_window->image_reader)
 		return native_window->height;
 	if (native_window->remote_fd >= 0) {
@@ -489,8 +497,8 @@ int32_t ANativeWindow_lock(ANativeWindow *window, ANativeWindow_Buffer *outBuffe
 {
 	if (window->cpu.locked)
 		return -EINVAL;
-	int width = ANativeWindow_getWidth(window);
-	int height = ANativeWindow_getHeight(window);
+	int width = atl_native_window_buffer_width(window);
+	int height = atl_native_window_buffer_height(window);
 	int format = ANativeWindow_getFormat(window);
 	if (width <= 0 || height <= 0)
 		return -EINVAL;
@@ -1011,8 +1019,8 @@ VkResult bionic_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice physi
 		struct ANativeWindow *native_window = vk_surface_native_windows ? g_hash_table_lookup(vk_surface_native_windows, surface) : NULL;
 		g_mutex_unlock(&vk_surface_lock);
 		if (native_window) {
-			pSurfaceCapabilities->currentExtent.width = ANativeWindow_getWidth(native_window);
-			pSurfaceCapabilities->currentExtent.height = ANativeWindow_getHeight(native_window);
+			pSurfaceCapabilities->currentExtent.width = atl_native_window_buffer_width(native_window);
+			pSurfaceCapabilities->currentExtent.height = atl_native_window_buffer_height(native_window);
 			/* MapLibre checks `supportedTransforms != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR` and otherwise treats
 			 * the surface as uninitialized. Vulkan controlled surface transforms are not directly supported in
 			 * Wayland and we would need to emulated them with wl_surface::set_buffer_transform if ever needed. */

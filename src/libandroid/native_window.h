@@ -89,3 +89,5 @@ void ANativeWindow_acquire(struct ANativeWindow *native_window);
 void ANativeWindow_release(struct ANativeWindow *native_window);
 int32_t ANativeWindow_getWidth(struct ANativeWindow *native_window);
 int32_t ANativeWindow_getHeight(struct ANativeWindow *native_window);
+int32_t atl_native_window_buffer_width(struct ANativeWindow *native_window);
+int32_t atl_native_window_buffer_height(struct ANativeWindow *native_window);
