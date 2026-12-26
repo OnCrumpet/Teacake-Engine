@@ -296,11 +296,16 @@ public class WebSettings {
 		return allowFileAccessFromFileURLs;
 	}
 
+	/* Android's sans-serif is Roboto (native_constructor() has set it already); to WebKit it is the desktop's font */
+	private static String webKitFont(String font) {
+		return "sans-serif".equals(font) ? "Roboto" : font;
+	}
+
 	/* AOSP WebSettings.setStandardFontFamily(): WebKit default-font-family */
 	public void setStandardFontFamily(String font) {
 		standardFontFamily = font;
 		if (webView != null && font != null)
-			webView.setWebKitSetting("default-font-family", font);
+			webView.setWebKitSetting("default-font-family", webKitFont(font));
 	}
 
 	public String getStandardFontFamily() {
@@ -322,7 +327,7 @@ public class WebSettings {
 	public void setSansSerifFontFamily(String font) {
 		sansSerifFontFamily = font;
 		if (webView != null && font != null)
-			webView.setWebKitSetting("sans-serif-font-family", font);
+			webView.setWebKitSetting("sans-serif-font-family", webKitFont(font));
 	}
 
 	public String getSansSerifFontFamily() {

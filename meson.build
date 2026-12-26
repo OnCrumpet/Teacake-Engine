@@ -224,9 +224,10 @@ subdir('protocol')
 webext_dir = get_option('libdir') / 'android_translation_layer/webext'
 # ATL finds its data, its WebView extension and a native bridge installed with it relative to the directory of
 # libtranslation_layer_main.so (atl_install_path()), so that the installation can be moved as a whole (AppImage)
+webext_dir_abs = get_option('prefix') / webext_dir
 natives_dir = get_option('prefix') / get_option('libdir') / 'java/dex/android_translation_layer/natives'
 datadir_rel = fs.relative_to(get_option('prefix') / get_option('datadir'), natives_dir)
-webext_rel = fs.relative_to(get_option('prefix') / webext_dir, natives_dir)
+webext_rel = fs.relative_to(webext_dir_abs, natives_dir)
 native_bridge = get_option('native_bridge')
 if native_bridge.startswith(get_option('prefix') + '/')
 	native_bridge = fs.relative_to(native_bridge, natives_dir)
@@ -427,7 +428,8 @@ shared_library('atl_media', [
 
 # the web process extension of WebView (shouldInterceptRequest), loaded by WebKit's web process
 shared_module('atl_webext', 'src/webext/atl_webext.c',
-              dependencies: dependency('webkitgtk-web-process-extension-6.0'),
+              dependencies: [ dependency('webkitgtk-web-process-extension-6.0'), dependency('fontconfig'), dependency('dl') ],
+              c_args: '-DATL_FONTS_DIR="' + fs.relative_to(get_option('prefix') / get_option('datadir') / 'atl/fonts', webext_dir_abs) + '"',
               install: true,
               install_dir: webext_dir)
 

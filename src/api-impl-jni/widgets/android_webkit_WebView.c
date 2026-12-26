@@ -2561,6 +2561,9 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	}
 	WebKitSettings *settings = webkit_settings_new();
 	webkit_settings_set_enable_smooth_scrolling(settings, FALSE);
+	// Android's fonts; atl_webext.c brings Roboto to the web process
+	webkit_settings_set_default_font_family(settings, "Roboto");
+	webkit_settings_set_sans_serif_font_family(settings, "Roboto");
 	// getUserMedia() is there in Android's WebView (the page asks, onPermissionRequest() decides)
 	webkit_settings_set_enable_media_stream(settings, TRUE);
 	enable_chromium_features(settings);

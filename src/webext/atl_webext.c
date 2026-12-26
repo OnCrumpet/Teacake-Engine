@@ -14,9 +14,11 @@
  * scripts, each run as a script of its own. */
 
 #define _GNU_SOURCE
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
+#include <fontconfig/fontconfig.h>
 #include <gio/gio.h>
 #include <gio/gunixsocketaddress.h>
 #include <webkit/webkit-web-process-extension.h>
@@ -201,8 +203,29 @@ static void page_created_cb(WebKitWebProcessExtension *extension, WebKitWebPage 
 	g_signal_connect(page, "user-message-received", G_CALLBACK(user_message_received_cb), NULL);
 }
 
+/* Roboto for the pages, as add_android_fonts() does it for the app: pages name it, and it is Android's sans-serif */
+static void add_roboto(void)
+{
+	Dl_info info;
+	if (!dladdr(add_roboto, &info) || !info.dli_fname)
+		return;
+	g_autofree char *dir = g_path_get_dirname(info.dli_fname);
+	g_autofree char *path = g_build_filename(dir, ATL_FONTS_DIR, "Roboto-Regular.ttf", NULL);
+	if (!FcConfigAppFontAddFile(FcConfigGetCurrent(), (const FcChar8 *)path))
+		return;
+	/* the names that fonts.xml of AOSP's frameworks/base gives sans-serif too */
+	static const char *const names[] = {"Arial", "Helvetica", "Tahoma", "Verdana"};
+	g_autoptr(GString) rules = g_string_new("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig>");
+	for (int i = 0; i < G_N_ELEMENTS(names); i++)
+		g_string_append_printf(rules, "<match target=\"pattern\"><test name=\"family\" qual=\"first\"><string>%s</string></test>"
+		                       "<edit name=\"family\" mode=\"assign\" binding=\"same\"><string>Roboto</string></edit></match>", names[i]);
+	g_string_append(rules, "</fontconfig>");
+	FcConfigParseAndLoadFromMemory(FcConfigGetCurrent(), (const FcChar8 *)rules->str, FcTrue);
+}
+
 G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebKitWebProcessExtension *extension, GVariant *user_data)
 {
+	add_roboto();
 	g_autoptr(GSocketClient) client = g_socket_client_new();
 	/* the path can be longer than the 107 bytes a socket's address has room for (see intercept_setup()) */
 	g_autofree char *dir = g_path_get_dirname(g_variant_get_string(user_data, NULL));
