@@ -295,29 +295,56 @@ public final class IoBridge {
         }
     }
 
+    /**
+     * The IPv6 option of a socket, or its IPv4 twin where the kernel has no IPv6 and all sockets are
+     * IPv4 ones. IPv4 answers with the address of the multicast interface instead of its index: 0,
+     * no particular one, stands for it (KouChat).
+     */
+    private static int getIPv6Option(FileDescriptor fd, int option) throws ErrnoException {
+        try {
+            return Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, option);
+        } catch (ErrnoException e) {
+            if (e.errno != EOPNOTSUPP && e.errno != ENOPROTOOPT) {
+                throw e;
+            }
+            if (option == IPV6_MULTICAST_IF) {
+                return 0;
+            } else if (option == IPV6_MULTICAST_LOOP) {
+                return Libcore.os.getsockoptByte(fd, IPPROTO_IP, IP_MULTICAST_LOOP);
+            } else if (option == IPV6_MULTICAST_HOPS) {
+                return Libcore.os.getsockoptByte(fd, IPPROTO_IP, IP_MULTICAST_TTL);
+            } else if (option == IPV6_UNICAST_HOPS) {
+                return Libcore.os.getsockoptInt(fd, IPPROTO_IP, IP_TTL);
+            } else if (option == IPV6_TCLASS) {
+                return Libcore.os.getsockoptInt(fd, IPPROTO_IP, IP_TOS);
+            }
+            throw e;
+        }
+    }
+
     private static Object getSocketOptionErrno(FileDescriptor fd, int option) throws ErrnoException, SocketException {
         switch (option) {
         case SocketOptions.IP_MULTICAST_IF:
         case SocketOptions.IP_MULTICAST_IF2:
-            return Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_IF);
+            return getIPv6Option(fd, IPV6_MULTICAST_IF);
         case SocketOptions.IP_MULTICAST_LOOP:
             // Since setting this from java.net always sets IPv4 and IPv6 to the same value,
             // it doesn't matter which we return.
             // NOTE: getsockopt's return value means "isEnabled", while OpenJDK code java.net
             // requires a value that means "isDisabled" so we NEGATE the system call value here.
-            return !booleanFromInt(Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_LOOP));
+            return !booleanFromInt(getIPv6Option(fd, IPV6_MULTICAST_LOOP));
         case IoBridge.JAVA_IP_MULTICAST_TTL:
             // Since setting this from java.net always sets IPv4 and IPv6 to the same value,
             // it doesn't matter which we return.
-            return Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, IPV6_MULTICAST_HOPS);
+            return getIPv6Option(fd, IPV6_MULTICAST_HOPS);
         case IoBridge.JAVA_IP_TTL:
             // Since setting this from java.net always sets IPv4 and IPv6 to the same value,
             // it doesn't matter which we return.
-            return Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, IPV6_UNICAST_HOPS);
+            return getIPv6Option(fd, IPV6_UNICAST_HOPS);
         case SocketOptions.IP_TOS:
             // Since setting this from java.net always sets IPv4 and IPv6 to the same value,
             // it doesn't matter which we return.
-            return Libcore.os.getsockoptInt(fd, IPPROTO_IPV6, IPV6_TCLASS);
+            return getIPv6Option(fd, IPV6_TCLASS);
         case SocketOptions.SO_BROADCAST:
             return booleanFromInt(Libcore.os.getsockoptInt(fd, SOL_SOCKET, SO_BROADCAST));
         case SocketOptions.SO_KEEPALIVE:
