@@ -667,6 +667,9 @@ static void intercept_respond(WebKitURISchemeRequest *request, GBytes *bytes)
 				soup_message_headers_append(headers, *header, g_strstrip(policy ? policy : colon + 1));
 			}
 		}
+		/* like Chromium's WebView; "X-Content-Type-Options: nosniff" is checked against the header (Starling) */
+		if (line[2][0])
+			soup_message_headers_replace(headers, "Content-Type", line[2]);
 		/* on Android the response belongs to the URL the page asked for; here the scheme is another origin, which
 		 * the page's fetch() and XMLHttpRequest may read only with this */
 		if (!soup_message_headers_get_one(headers, "Access-Control-Allow-Origin"))

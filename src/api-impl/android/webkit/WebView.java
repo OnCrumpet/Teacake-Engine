@@ -2324,8 +2324,8 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	public static android.content.pm.PackageInfo getCurrentWebViewPackage() {
 		android.content.pm.PackageInfo info = new android.content.pm.PackageInfo();
 		info.packageName = "org.webkit.webkitgtk";
-		info.versionName = "120.0.6099.230";
-		info.versionCode = 609923000;
+		info.versionName = "140.0.7339.207";
+		info.versionCode = 733920700;
 		return info;
 	}
 

@@ -39,6 +39,12 @@ static void lost_connection(GError *error)
 static gboolean send_request_cb(WebKitWebPage *page, WebKitURIRequest *request, WebKitURIResponse *redirected_response, gpointer user_data)
 {
 	const char *uri = webkit_uri_request_get_uri(request);
+	/* a page of the app's assets may name others with their whole URL on Android (Tor VPN's help) */
+	if (g_str_has_prefix(uri, "file:///android_asset/")) {
+		g_autofree char *asset = g_strconcat("android-asset:///assets/", uri + strlen("file:///android_asset/"), NULL);
+		webkit_uri_request_set_uri(request, asset);
+		return FALSE;
+	}
 	if (!connection || redirected_response || !(g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:")))
 		return FALSE;
 	const char *method = webkit_uri_request_get_http_method(request);

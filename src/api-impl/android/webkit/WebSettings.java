@@ -93,12 +93,12 @@ public class WebSettings {
 	}
 
 	/* the string of an Android System WebView, built from what ATL reports as android.os.Build. Apps read the Chrome
-	 * major version from it (Jellyfin refuses below 80); 120 is the last Chrome whose reduced user agent still names
-	 * the model. WebKitGTK sends it too (WebView sets it on its WebKitSettings), so the app's pages see the user
+	 * major version from it (Jellyfin refuses below 80, Starling below 133); WebKitGTK 2.54 has what web pages may
+	 * expect from Chrome 140. WebKitGTK sends it too (WebView sets it on its WebKitSettings), so the app's pages see the user
 	 * agent the app was told about */
 	static String defaultUserAgent() {
 		return "Mozilla/5.0 (Linux; Android " + android.os.Build.VERSION.RELEASE + "; " + android.os.Build.MODEL + " Build/" +
-		       android.os.Build.ID + "; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36";
+		       android.os.Build.ID + "; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/140.0.0.0 Mobile Safari/537.36";
 	}
 
 	public static String getDefaultUserAgent(android.content.Context context) {
