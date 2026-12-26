@@ -100,8 +100,10 @@ static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	gboolean clip = wrapper && wrapper->clip_to_padding && (padding->left || padding->top || padding->right || padding->bottom) &&
 	                gtk_widget_get_first_child(widget) && gtk_widget_compute_point(parent, widget, &GRAPHENE_POINT_INIT(padding->left, padding->top), &origin);
 	if (clip)
-		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(origin.x, origin.y, MAX(wrapper->real_width - padding->left - padding->right, 0),
-		                                                    MAX(wrapper->real_height - padding->top - padding->bottom, 0)));
+		/* the root view of a window is laid out by GTK, not by View.layout(): it has the size of its widget */
+		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(origin.x, origin.y,
+		                                                    MAX((wrapper->laid_out ? wrapper->real_width : gtk_widget_get_width(parent)) - padding->left - padding->right, 0),
+		                                                    MAX((wrapper->laid_out ? wrapper->real_height : gtk_widget_get_height(parent)) - padding->top - padding->bottom, 0)));
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		wrapper_widget_snapshot_shadow(widget, child, snapshot);
 		gtk_widget_snapshot_child(widget, child, snapshot);
