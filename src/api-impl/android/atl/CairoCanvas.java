@@ -101,7 +101,7 @@ public class CairoCanvas extends GskCanvas {
 	@Override protected native void native_scale(long canvas, float sx, float sy);
 	@Override protected native void native_concat(long canvas, long matrix);
 	@Override protected native void native_clipRect(long canvas, float left, float top, float right, float bottom);
-	@Override protected native void native_clipPath(long canvas, long path, int fill_rule, boolean inverse);
+	@Override protected native void native_clipPath(long canvas, long path, int fill_rule, boolean inverse, boolean has_area, float left, float top, float right, float bottom);
 	@Override protected native void native_pop(long canvas, int pop_count);
 	@Override protected native void native_pushOpacity(long canvas, float opacity);
 	@Override protected native boolean native_pushColorFilter(long canvas, long paint);

@@ -754,12 +754,16 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRenderNode(JNIEnv 
 	gtk_snapshot_append_node(snapshot, node);
 }
 
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule, jboolean inverse)
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule, jboolean inverse, jboolean has_area, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	GskPath *path = _PTR(path_ptr);
 	/* an inverse fill type clips to everything outside the path */
 	gtk_snapshot_push_mask(snapshot, inverse ? GSK_MASK_MODE_INVERTED_ALPHA : GSK_MASK_MODE_ALPHA);
+	if (has_area)
+		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top));
 	gtk_snapshot_append_fill(snapshot, path, fill_rule, &(GdkRGBA){1, 1, 1, 1});
+	if (has_area)
+		gtk_snapshot_pop(snapshot);
 	gtk_snapshot_pop(snapshot);
 }

@@ -885,7 +885,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1clipRect(JNIEnv *env
 /* An inverse fill type clips to everything outside the path: a large rectangle around the path with the even-odd
  * rule. For a path that covers parts several times with the winding rule (overlapping contours) that clips out
  * less than Skia does. */
-JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1clipPath(JNIEnv *env, jobject this, jlong canvas_ptr, jlong path_ptr, jint fill_rule, jboolean inverse)
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1clipPath(JNIEnv *env, jobject this, jlong canvas_ptr, jlong path_ptr, jint fill_rule, jboolean inverse, jboolean has_area, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
 	struct canvas *c = _PTR(canvas_ptr);
 	cairo_t *cr = c->cr;

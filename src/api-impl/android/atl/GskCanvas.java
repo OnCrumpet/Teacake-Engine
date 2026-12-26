@@ -375,17 +375,33 @@ public class GskCanvas extends DisplayListCanvas {
 		return narrowClip(new RectF(left, top, right, bottom));
 	}
 
+	private static final float MAX_MASK_EXTENT = 16000;
+
 	@Override
 	public boolean clipPath(Path path) {
-		native_clipPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, path.isInverseFillType());
+		RectF bounds = new RectF();
+		path.computeBounds(bounds, true);
+		/* GTK redraws too little below a mask of more than 32767 pixels: what was drawn before stays (GTK 4.24). Such a
+		 * path, as clipOutRect() makes it, is cut to the area that can be seen */
+		RectF area = null;
+		if (Math.max(Math.max(-bounds.left, bounds.right), Math.max(-bounds.top, bounds.bottom)) > MAX_MASK_EXTENT) {
+			updateLocal();
+			area = new RectF(local_clip);
+			if (!clipped)
+				area.inset(-4096, -4096);
+			if (!area.intersect(-MAX_MASK_EXTENT, -MAX_MASK_EXTENT, MAX_MASK_EXTENT, MAX_MASK_EXTENT) && !local_clip.isEmpty())
+				area.set(local_clip); // scrolled far away
+		}
+		if (area != null)
+			native_clipPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, path.isInverseFillType(), true, area.left, area.top, area.right, area.bottom);
+		else
+			native_clipPath(snapshot, path.getGskPath(), path.getFillType().fill_rule, path.isInverseFillType(), false, 0, 0, 0, 0);
 		int save_count = getSaveCount();
 		if (push_history == null)
 			push_history = new int[save_count + 1];
 		else if (push_history.length <= save_count)
 			push_history = Arrays.copyOf(push_history, save_count + 1);
 		push_history[save_count]++;
-		RectF bounds = new RectF();
-		path.computeBounds(bounds, true);
 		return path.isInverseFillType() || narrowClip(bounds);
 	}
 
@@ -987,7 +1003,7 @@ public class GskCanvas extends DisplayListCanvas {
 	protected native void native_scale(long snapshot, float sx, float sy);
 	protected native void native_concat(long snapshot, long matrix);
 	protected native void native_clipRect(long snapshot, float left, float top, float right, float bottom);
-	protected native void native_clipPath(long snapshot, long path, int fill_rule, boolean inverse);
+	protected native void native_clipPath(long snapshot, long path, int fill_rule, boolean inverse, boolean has_area, float left, float top, float right, float bottom);
 	protected native void native_pop(long snapshot, int pop_count);
 
 	protected native void native_pushOpacity(long snapshot, float opacity);
