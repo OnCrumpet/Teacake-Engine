@@ -30,6 +30,8 @@ import android.view.InputQueue;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewTreeObserver.OnGlobalLayoutListener;
 // import android.view.inputmethod.InputMethodManager;
 import java.io.File;
@@ -122,6 +124,30 @@ public class NativeActivity extends Activity implements SurfaceHolder.Callback2,
 		}
 	}
 
+	/* On Android the window's surface is the native code's, and views that the app sets nevertheless (SatDump: a text
+	 * field for the on-screen keyboard) are laid out and get focus but are never drawn. Here the native code draws to
+	 * a view, which has to stay, above the app's. */
+	@Override
+	public void setContentView(View view) {
+		if (mNativeContentView == null || view == mNativeContentView || getWindow().atlGetSurfaceCallback() != this) {
+			super.setContentView(view);
+			return;
+		}
+		ViewGroup parent = (ViewGroup) mNativeContentView.getParent();
+		if (atl_content != null)
+			parent.removeView(atl_content);
+		atl_content = view;
+		if (view != null)
+			parent.addView(view, 0);
+	}
+
+	@Override
+	public void setContentView(int layoutResID) {
+		setContentView(getLayoutInflater().inflate(layoutResID, null));
+	}
+
+	private View atl_content;
+
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		String libname = "main";
@@ -130,7 +156,7 @@ public class NativeActivity extends Activity implements SurfaceHolder.Callback2,
 
 		//mIMM = (InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
 
-		//getWindow().takeSurface(this);
+		getWindow().takeSurface(this);
 		getWindow().takeInputQueue(this);
 		//getWindow().setFormat(PixelFormat.RGB_565);
 		//getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED

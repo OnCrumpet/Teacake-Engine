@@ -1541,7 +1541,17 @@ public class Window {
 		dispatchWindowAttributesChanged(params);
 	}
 
-	public void takeSurface(SurfaceHolder.Callback2 callback) {}
+	/* ATL: NativeActivity, the usual caller, draws to a view of its own instead; see its setContentView() */
+	private SurfaceHolder.Callback2 atl_surface_callback;
+
+	public void takeSurface(SurfaceHolder.Callback2 callback) {
+		atl_surface_callback = callback;
+	}
+
+	/** @hide */
+	public SurfaceHolder.Callback2 atlGetSurfaceCallback() {
+		return atl_surface_callback;
+	}
 
 	/* AOSP PhoneWindow.setStatusBarColor()/setNavigationBarColor(): ATL's window has no system bars to color, the
 	 * colors are kept for the getters (initially the theme's, as PhoneWindow.generateLayout() reads them) */
