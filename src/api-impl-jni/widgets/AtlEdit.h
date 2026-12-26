@@ -45,6 +45,9 @@ int atl_edit_get_content_height(AtlEdit *edit, int width);
 /* the cursor's rectangle in the edit's coordinates */
 gboolean atl_edit_get_cursor(AtlEdit *edit, graphene_rect_t *rect);
 
+/* the offset closest to a point in the edit's coordinates */
+int atl_edit_get_offset_at(AtlEdit *edit, float x, float y);
+
 /* the look of a part of a text of several lines (the character spans); they replace the ones from before */
 enum atl_edit_style {
 	ATL_EDIT_FOREGROUND, /* value: ARGB */

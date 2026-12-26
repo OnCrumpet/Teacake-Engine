@@ -273,10 +273,63 @@ public class EditText extends TextView {
 		if (!touchOnGtkPath) {
 			if (event.getActionMasked() == MotionEvent.ACTION_UP)
 				requestFocus();
+			placeCursor(event);
 			super.onTouchEvent(event);
 			return true;
 		}
 		return native_gtkEventPropagation();
+	}
+
+	/* What the GtkText does with a touch, for one that it does not get (Compose draws the views that it embeds in an
+	 * order of its own, UnicodePad), as AOSP's Editor: the mouse places the cursor when it goes down, and selects when
+	 * it is dragged, a finger places it when it goes up; a second click selects the word */
+	private int mTouchDownOffset;
+	private float mTouchDownX, mTouchDownY;
+	private long mTouchUpTime;
+	private boolean mTouchMoved, mTouchDouble;
+
+	private void placeCursor(MotionEvent event) {
+		final boolean mouse = event.isFromSource(InputDevice.SOURCE_MOUSE);
+		final int slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+		final boolean near = Math.abs(event.getX() - mTouchDownX) <= slop && Math.abs(event.getY() - mTouchDownY) <= slop;
+		switch (event.getActionMasked()) {
+			case MotionEvent.ACTION_DOWN:
+				mTouchDouble = near && event.getEventTime() - mTouchUpTime < android.view.ViewConfiguration.getDoubleTapTimeout();
+				mTouchDownX = event.getX();
+				mTouchDownY = event.getY();
+				mTouchDownOffset = offsetAt(event);
+				mTouchMoved = false;
+				if (mouse && !mTouchDouble)
+					setSelection(mTouchDownOffset);
+				break;
+			case MotionEvent.ACTION_MOVE:
+				mTouchMoved |= !near;
+				if (mouse && mTouchMoved)
+					setSelection(mTouchDownOffset, offsetAt(event));
+				break;
+			case MotionEvent.ACTION_UP:
+				mTouchUpTime = event.getEventTime();
+				if (mTouchMoved)
+					break;
+				if (mTouchDouble)
+					selectWordAt(mTouchDownOffset);
+				else if (!mouse && event.getEventTime() - event.getDownTime() < android.view.ViewConfiguration.getLongPressTimeout())
+					setSelection(mTouchDownOffset);
+				break;
+		}
+	}
+
+	private int offsetAt(MotionEvent event) {
+		return toUtf16(native_getText(widget), native_getOffsetAt(widget, event.getX(), event.getY()));
+	}
+
+	private void selectWordAt(int offset) {
+		final String text = nativeText();
+		final android.text.method.WordIterator words = getWordIterator();
+		words.setCharSequence(text, 0, text.length());
+		final int start = words.getBeginning(offset), end = words.getEnd(offset);
+		if (start != java.text.BreakIterator.DONE && end != java.text.BreakIterator.DONE && start < end)
+			setSelection(start, end);
 	}
 
 	/* As on AOSP the EditText has one Editable, made by the editable factory when the text is set; typing changes
@@ -543,6 +596,8 @@ public class EditText extends TextView {
 	public boolean performLongClick() {
 		if (super.performLongClick())
 			return true;
+		if (!touchOnGtkPath)
+			setSelection(mTouchDownOffset);
 		if (!editTextSelection().performLongClickAtCursor())
 			return false;
 		performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -712,6 +767,8 @@ public class EditText extends TextView {
 
 	private native int[] native_getSelectionBounds(long widget);
 	private native void native_setSelectionBounds(long widget, int start, int end);
+	/* the character closest to a point of the view */
+	private native int native_getOffsetAt(long widget, float x, float y);
 
 	/* the selection for threads that must not ask GTK (OpenCalc inserts the digits from one); sendSelectionChanged()
 	 * keeps it up to date. No initializers: TextView's constructor may set the selection. */

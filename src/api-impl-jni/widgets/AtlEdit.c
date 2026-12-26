@@ -568,6 +568,30 @@ gboolean atl_edit_get_cursor(AtlEdit *edit, graphene_rect_t *rect)
 	return gtk_widget_compute_bounds(edit->view, GTK_WIDGET(edit), rect) && (graphene_rect_init(rect, rect->origin.x + x, rect->origin.y + y, 1, strong.height), TRUE);
 }
 
+int atl_edit_get_offset_at(AtlEdit *edit, float x, float y)
+{
+	GtkWidget *inner = atl_edit_inner(GTK_WIDGET(edit));
+	graphene_point_t point;
+	if (!gtk_widget_compute_point(GTK_WIDGET(edit), inner, &GRAPHENE_POINT_INIT(x, y), &point))
+		return 0;
+	if (edit->text) {
+		/* a GtkText tells no one but the screen readers where its letters are */
+		unsigned int offset;
+		GtkAccessibleTextInterface *iface = GTK_ACCESSIBLE_TEXT_GET_IFACE(edit->text);
+		return iface->get_offset && iface->get_offset(GTK_ACCESSIBLE_TEXT(edit->text), &point, &offset) ? offset : 0;
+	}
+	int buffer_x, buffer_y;
+	GtkTextIter iter;
+	gtk_text_view_window_to_buffer_coords(GTK_TEXT_VIEW(edit->view), GTK_TEXT_WINDOW_WIDGET, point.x, point.y, &buffer_x, &buffer_y);
+	gtk_text_view_get_iter_at_position(GTK_TEXT_VIEW(edit->view), &iter, NULL, buffer_x, buffer_y);
+	/* the letter under the point; its right half belongs to the next one's edge */
+	GdkRectangle letter;
+	gtk_text_view_get_iter_location(GTK_TEXT_VIEW(edit->view), &iter, &letter);
+	if (!gtk_text_iter_ends_line(&iter) && letter.width > 0 && buffer_x > letter.x + letter.width / 2)
+		gtk_text_iter_forward_cursor_position(&iter);
+	return gtk_text_iter_get_offset(&iter);
+}
+
 /* ---- spans ---- */
 
 void atl_edit_set_spans(AtlEdit *edit, const struct atl_edit_span *spans, int count)

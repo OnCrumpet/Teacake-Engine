@@ -187,6 +187,15 @@ JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSelectionBounds(J
 	atl_edit_select(edit, start, end);
 }
 
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getOffsetAt(JNIEnv *env, jobject this, jlong widget_ptr, jfloat x, jfloat y)
+{
+	GtkWidget *edit = GTK_WIDGET(_PTR(widget_ptr));
+	graphene_point_t point;
+	if (!gtk_widget_compute_point(gtk_widget_get_parent(edit), edit, &GRAPHENE_POINT_INIT(x, y), &point))
+		return 0;
+	return atl_edit_get_offset_at(ATL_EDIT(edit), point.x, point.y);
+}
+
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setFiltered(JNIEnv *env, jobject this, jlong widget_ptr, jboolean filtered)
 {
 	atl_edit_set_filtered(ATL_EDIT(_PTR(widget_ptr)), filtered);
