@@ -774,13 +774,23 @@ public class WolfSSLEngine extends SSLEngine {
             closed = false;
         }
 
+        /* rest of the last record's plaintext; the full buffer may as well
+         * have been all of it, then the next record is due in this call */
+        if (this.morePlain && getTotalOutputSize(out, ofst, length) > 0) {
+            produced = RecvAppData(in, out, ofst, length);
+            if (produced > 0) {
+                return new SSLEngineResult(Status.OK, hs, 0, produced);
+            }
+            produced = 0;
+        }
+
         sz = in.remaining();
         if (inBoundOpen && outBoundOpen) {
             /* As the JDK and Conscrypt: one record for each call, and none of
              * an incomplete one. .NET takes BUFFER_UNDERFLOW together with
              * consumed bytes for a full buffer of zeros. */
-            sz = this.morePlain ? 0 : getRecordSize(in);
-            if (sz == 0 && this.toReadSz == 0 && !this.morePlain &&
+            sz = getRecordSize(in);
+            if (sz == 0 && this.toReadSz == 0 &&
                 (this.handshakeFinished ||
                  hs == SSLEngineResult.HandshakeStatus.NEED_UNWRAP)) {
                 return new SSLEngineResult(Status.BUFFER_UNDERFLOW, hs, 0, 0);
