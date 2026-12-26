@@ -578,8 +578,8 @@ static bool font_has_own_hinting(PangoFont *font)
 /* The PangoContext to draw the paint's text in the font desc with. Android's Skia loads glyphs with FreeType with
  * hinting for HINTING_ON (the default, SkFontHinting::kNormal: FT_LOAD_TARGET_NORMAL) but never with the autohinter
  * (FT_LOAD_NO_AUTOHINT, SkFontHost_FreeType.cpp), and without hinting for HINTING_OFF. ATL draws text without hinting
- * (main.c); with HINTING_ON a font that hints itself is drawn with a context with full hinting (FT_LOAD_TARGET_NORMAL
- * in cairo), a font without hints stays unhinted. The font is the one Pango chooses for the description on top of the
+ * (main.c); with HINTING_ON a font that hints itself is drawn with a context with slight hinting (see
+ * atl_pango_context_hinted()), a font without hints stays unhinted. The font is the one Pango chooses for the description on top of the
  * context's (as a PangoLayout does: without a family that is Roboto, the default font); the answer is kept in the
  * paint for that description. */
 PangoContext *android_paint_pango_context(struct AndroidPaint *paint, const PangoFontDescription *desc)

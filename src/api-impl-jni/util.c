@@ -689,8 +689,11 @@ PangoContext *atl_pango_context(void)
 
 static GPrivate thread_hinted_pango_context = G_PRIVATE_INIT(g_object_unref);
 
-/* Like atl_pango_context(), with the same font map, resolution and font options, but full hinting: for the text of
- * a Paint with HINTING_ON in a font that hints itself (android_paint_pango_context()) */
+/* Like atl_pango_context(), with the same font map, resolution and font options, but slight hinting: for the text of
+ * a Paint with HINTING_ON in a font that hints itself (android_paint_pango_context()). With full or medium hinting
+ * GTK 4.24 puts each glyph at whole pixels and cuts the right edge of some (the n of "Home screen" in Josefin Sans,
+ * Grace Launcher); slight hinting moves outlines up and down only, as FreeType's interpreter for a font's own hints
+ * does on Android. */
 PangoContext *atl_pango_context_hinted(void)
 {
 	PangoContext *context = g_private_get(&thread_hinted_pango_context);
@@ -698,7 +701,7 @@ PangoContext *atl_pango_context_hinted(void)
 	if (!context) {
 		const cairo_font_options_t *base_options = pango_cairo_context_get_font_options(base);
 		cairo_font_options_t *options = base_options ? cairo_font_options_copy(base_options) : cairo_font_options_create();
-		cairo_font_options_set_hint_style(options, CAIRO_HINT_STYLE_FULL);
+		cairo_font_options_set_hint_style(options, CAIRO_HINT_STYLE_SLIGHT);
 		context = pango_font_map_create_context(pango_context_get_font_map(base));
 		pango_context_set_font_description(context, pango_context_get_font_description(base));
 		pango_context_set_language(context, pango_context_get_language(base));
