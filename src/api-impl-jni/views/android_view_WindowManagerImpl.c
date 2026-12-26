@@ -117,7 +117,7 @@ static void add_window_style(GtkPopover *popover)
 	static gboolean provider_added = FALSE;
 	if (!provider_added) {
 		GtkCssProvider *css_provider = gtk_css_provider_new();
-		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; }");
+		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; border-radius: 0; }");
 		gtk_style_context_add_provider_for_display(gtk_widget_get_display(GTK_WIDGET(popover)), GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 		g_object_unref(css_provider);
 		provider_added = TRUE;

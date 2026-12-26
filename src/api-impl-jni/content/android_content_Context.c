@@ -198,7 +198,7 @@ static void appearance_read(void)
 
 /* the window was resized: take the screen size of the configuration (and the window size that
  * DisplayMetrics reports) from its new size, like at the start from the window size option */
-JNIEXPORT void JNICALL Java_android_content_Context_native_1updateConfigFromWindow(JNIEnv *env, jclass this, jlong window_ptr, jobject config)
+JNIEXPORT void JNICALL Java_android_content_Context_native_1updateDisplaySize(JNIEnv *env, jclass this, jlong window_ptr)
 {
 	GtkWidget *window = _PTR(window_ptr);
 	/* without the title bar, and without the navigation bar, which is in a box below the activities (main.c) */
@@ -208,6 +208,12 @@ JNIEXPORT void JNICALL Java_android_content_Context_native_1updateConfigFromWind
 	jclass display = (*env)->FindClass(env, "android/view/Display");
 	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_width", "I"), gtk_widget_get_width(content));
 	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_height", "I"), gtk_widget_get_height(content));
+}
+
+JNIEXPORT void JNICALL Java_android_content_Context_native_1updateConfigFromWindow(JNIEnv *env, jclass this, jlong window_ptr, jobject config)
+{
+	GtkWidget *window = _PTR(window_ptr);
+	Java_android_content_Context_native_1updateDisplaySize(env, this, window_ptr);
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
 	GdkMonitor *monitor = surface ? gdk_display_get_monitor_at_surface(gtk_widget_get_display(window), surface) : NULL;
 	if (!monitor)

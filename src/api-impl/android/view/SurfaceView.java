@@ -373,11 +373,13 @@ public class SurfaceView extends View {
 	 * it) or above it; what the view draws (background, onDraw(), children, foreground) is on the window. When ATL
 	 * draws the view through Java (it draws something itself, e.g. after setWillNotDraw(false)), the surface's
 	 * widget goes into the same drawing: before the view's own drawing, or after it for a surface above the window */
+	private boolean atl_drawsWithoutSurface; // set by the native code (draw_surface_view()), which draws the surface itself
+
 	@Override
 	public void draw(android.graphics.Canvas canvas) {
 		/* a render thread that draws the view into the surface's own canvas (a common mistake that works on Android)
 		 * gets only what the view draws */
-		boolean surface = canvas instanceof android.atl.GskCanvas && widget != 0 && android.os.Looper.getMainLooper().isCurrentThread();
+		boolean surface = !atl_drawsWithoutSurface && canvas instanceof android.atl.GskCanvas && widget != 0 && android.os.Looper.getMainLooper().isCurrentThread();
 		if (surface && !isAboveParent())
 			android.atl.GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawContent(widget, snapshot));
 		super.draw(canvas);

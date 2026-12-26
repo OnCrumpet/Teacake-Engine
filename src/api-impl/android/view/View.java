@@ -3366,13 +3366,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		int oldT = top;
 		int oldR = left + oldWidth;
 		int oldB = top + oldHeight;
+		/* AOSP View.setFrame(): the frame first, then sizeChange(): apps ask for getWidth() in onSizeChanged() (JUCE) */
+		bottom = top + height;
+		right = left + width;
 		if (changed) {
 			onSizeChanged(width, height, oldWidth, oldHeight);
 			if (needsOutline())
 				invalidateOutline();
 		}
-		bottom = top + height;
-		right = left + width;
 		if (this instanceof ViewGroup) {
 			for (View child : ((ViewGroup)this).children)
 				child.layouted = false;

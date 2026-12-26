@@ -99,6 +99,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		if (a.getBoolean(com.android.internal.R.styleable.ViewGroup_touchscreenBlocksFocus, false))
 			setTouchscreenBlocksFocus(true);
 		setClipChildren(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipChildren, true));
+		setClipToPadding(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipToPadding, true));
 		/* AOSP ViewGroup.initFromAttributes(): android:layoutAnimation */
 		int layoutAnimationId = a.getResourceId(com.android.internal.R.styleable.ViewGroup_layoutAnimation, -1);
 		if (layoutAnimationId > 0)
@@ -1715,8 +1716,12 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	}
 
 	public void setClipToPadding(boolean clipToPadding) {
+		if (mClipToPadding == clipToPadding)
+			return;
 		mClipToPadding = clipToPadding;
+		gtk(() -> native_setClipToPadding(widget, clipToPadding));
 	}
+	private native void native_setClipToPadding(long widget, boolean clipToPadding);
 
 	/* AOSP View.findViewById() is generic, so the found view needs no cast */
 	@SuppressWarnings("unchecked")

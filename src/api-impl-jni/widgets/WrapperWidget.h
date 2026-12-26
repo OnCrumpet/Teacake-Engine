@@ -33,6 +33,12 @@ struct _WrapperWidget {
 	int hover_x;
 	int hover_y;
 	bool have_custom_draw_method;
+	/* a SurfaceView that draws something itself: a new frame of its surface does not draw the view again, see
+	 * draw_surface_view() */
+	gboolean is_surface_view;
+	gboolean view_changed;
+	int view_node_width, view_node_height;
+	GskRenderNode *view_node;
 	bool have_custom_computeScroll;
 	/* elevation shadow around the view's outline, drawn when shadow_z > 0 */
 	graphene_rect_t shadow_rect;
@@ -49,6 +55,9 @@ struct _WrapperWidget {
 	/* clipping like AOSP: clipChildren of the view (as a parent, default on) clips each child to
 	 * its bounds; setClipBounds() and setClipToOutline() clip the view itself */
 	gboolean clip_children;
+	/* clipToPadding (default on): a view group cuts its children off at its padding */
+	gboolean clip_to_padding;
+	GtkBorder group_padding;
 	gboolean fades_edges;
 	gboolean passes_pointer; // the running gesture is for the web view below, see pick_web_view_below()
 	gboolean has_clip_bounds;

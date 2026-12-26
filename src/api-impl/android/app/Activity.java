@@ -1516,11 +1516,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		if (appResources != resources)
 			appResources.updateConfiguration(newConfig, metrics);
 
-		int handled = 0;
-		try {
-			handled = getPackageManager().getActivityInfo(getComponentName(), 0).getRealConfigChanged();
-		} catch (PackageManager.NameNotFoundException e) {
-		}
+		int handled = handledConfigChanges();
 		/* ActivityThread.reportSizeConfigurations() */
 		if (mSizeConfigurations == null)
 			mSizeConfigurations = new SizeConfigurationBuckets(resources.getSizeConfigurations());
@@ -1530,6 +1526,21 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		else if (shouldReportChange(oldConfig, newConfig, mSizeConfigurations, handled))
 			onConfigurationChanged(new Configuration(newConfig));
 		mCurrentConfig = new Configuration(newConfig);
+	}
+
+	/* The activity's configChanges. Phones change the smallest width and the size class of the screen only when
+	 * they are folded, so many apps name "screenSize" alone, and some end when they are relaunched (JUCE). A
+	 * desktop window changes all three as it is resized: who handles the one gets the others as well. */
+	private int handledConfigChanges() {
+		int handled;
+		try {
+			handled = getPackageManager().getActivityInfo(getComponentName(), 0).getRealConfigChanged();
+		} catch (PackageManager.NameNotFoundException e) {
+			return 0;
+		}
+		if ((handled & ActivityInfo.CONFIG_SCREEN_SIZE) != 0)
+			handled |= ActivityInfo.CONFIG_SMALLEST_SCREEN_SIZE | ActivityInfo.CONFIG_SCREEN_LAYOUT;
+		return handled;
 	}
 
 	/* Activity.mCurrentConfig: the configuration the activity was created with or last told about */
@@ -1568,11 +1579,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			return;
 		Configuration oldConfig = mCurrentConfig;
 		mCurrentConfig = newConfig;
-		int handled = 0;
-		try {
-			handled = getPackageManager().getActivityInfo(getComponentName(), 0).getRealConfigChanged();
-		} catch (PackageManager.NameNotFoundException e) {
-		}
+		int handled = handledConfigChanges();
 		if (mSizeConfigurations == null)
 			mSizeConfigurations = new SizeConfigurationBuckets(resources.getSizeConfigurations());
 		int changes = SizeConfigurationBuckets.filterDiff(diff, oldConfig, newConfig, mSizeConfigurations);

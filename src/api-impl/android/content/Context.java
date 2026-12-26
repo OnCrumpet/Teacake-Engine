@@ -323,6 +323,8 @@ public abstract class Context {
 	protected static native void native_updateConfig(Configuration config);
 	private static native double native_getMonitorScale();
 	protected static native void native_updateConfigFromWindow(long window, Configuration config);
+	/** the size of the Display alone, from the window */
+	public static native void native_updateDisplaySize(long window);
 	protected static native void nativeOpenFile(int fd);
 	/* appLabels/appIcons: other installed apps that take what is shared (ATLLoadedAppManager.shareTargets()); when
 	 * the user picks one, the sheet calls runShareAppTarget() with its index */

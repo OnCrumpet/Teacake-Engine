@@ -103,6 +103,7 @@ static void wrapper_widget_get_property(GObject *object, guint property_id, GVal
 static void wrapper_widget_init(WrapperWidget *wrapper_widget)
 {
 	wrapper_widget->clip_children = TRUE;
+	wrapper_widget->clip_to_padding = TRUE;
 }
 
 static void wrapper_widget_dispose(GObject *wrapper_widget)
@@ -110,6 +111,7 @@ static void wrapper_widget_dispose(GObject *wrapper_widget)
 	GtkWidget *widget = GTK_WIDGET(wrapper_widget);
 	g_clear_pointer(&WRAPPER_WIDGET(wrapper_widget)->outline_clip_path, gsk_path_unref);
 	g_clear_pointer(&WRAPPER_WIDGET(wrapper_widget)->shadow_path, gsk_path_unref);
+	g_clear_pointer(&WRAPPER_WIDGET(wrapper_widget)->view_node, gsk_render_node_unref);
 	GtkWidget *child = gtk_widget_get_first_child(widget);
 	while (child) {
 		GtkWidget *_child = gtk_widget_get_next_sibling(child);
@@ -485,6 +487,49 @@ static gboolean push_fading_edges(WrapperWidget *wrapper, GdkSnapshot *snapshot)
 	return TRUE;
 }
 
+/* AOSP: the frames of a SurfaceView's surface are composed below or above the window and never draw the view. Here
+ * GTK draws the widget for each frame, but what the view draws itself is kept until the view changes: JUCE renders a
+ * frame whenever its SurfaceView is drawn, and would render all the time. */
+static void draw_surface_view(WrapperWidget *wrapper, GdkSnapshot *snapshot)
+{
+	JNIEnv *env = get_jni_env();
+	if (wrapper->view_changed || !wrapper->view_node || wrapper->view_node_width != wrapper->real_width || wrapper->view_node_height != wrapper->real_height) {
+		wrapper->view_changed = FALSE;
+		g_clear_pointer(&wrapper->view_node, gsk_render_node_unref);
+		GdkSnapshot *view = gtk_snapshot_new();
+		_SET_LONG_FIELD(wrapper->canvas, "snapshot", _INTPTR(view));
+		_SET_INT_FIELD(wrapper->canvas, "width", wrapper->real_width);
+		_SET_INT_FIELD(wrapper->canvas, "height", wrapper->real_height);
+		_SET_BOOL_FIELD(wrapper->canvas, "drew_render_node", FALSE);
+		_SET_BOOL_FIELD(wrapper->jobj, "atl_drawsWithoutSurface", TRUE);
+		J__View__drawWithLayer(env, wrapper->jobj, wrapper->canvas);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+		_SET_BOOL_FIELD(wrapper->jobj, "atl_drawsWithoutSurface", FALSE);
+		J__GskCanvas__finishRecording(env, wrapper->canvas, wrapper->jobj);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+		wrapper->view_node = gtk_snapshot_free_to_node(view);
+		if (!wrapper->view_node)
+			wrapper->view_node = gsk_container_node_new(NULL, 0);
+		wrapper->view_node_width = wrapper->real_width;
+		wrapper->view_node_height = wrapper->real_height;
+		/* these may change without the view knowing */
+		if (_GET_BOOL_FIELD(wrapper->canvas, "drew_render_node") || wrapper->background)
+			wrapper->view_changed = TRUE;
+	}
+	gboolean surface_above = _GET_INT_FIELD(wrapper->jobj, "mRequestedSubLayer") >= 0; // SurfaceView.isAboveParent()
+	if (surface_above)
+		gtk_snapshot_append_node(snapshot, wrapper->view_node);
+	gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->child, snapshot);
+	if (!surface_above)
+		gtk_snapshot_append_node(snapshot, wrapper->view_node);
+}
+
 static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(widget);
@@ -551,7 +596,9 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	}
 	if (wrapper->fades_edges && wrapper->jobj && wrapper->real_width > 0 && wrapper->real_height > 0 && push_fading_edges(wrapper, snapshot))
 		clips++;
-	if (wrapper->have_custom_draw_method) {
+	if (wrapper->have_custom_draw_method && wrapper->is_surface_view) {
+		draw_surface_view(wrapper, snapshot);
+	} else if (wrapper->have_custom_draw_method) {
 		JNIEnv *env = get_jni_env();
 		/* AOSP: EdgeEffect.draw() stretches the RenderNode of the view it draws into; View clears the
 		 * stretch before each draw and hwui applies it when it draws the node. A view that stretched
@@ -735,6 +782,7 @@ void wrapper_widget_set_animating(WrapperWidget *wrapper, gboolean animating)
 
 void wrapper_widget_queue_draw(WrapperWidget *wrapper)
 {
+	wrapper->view_changed = TRUE;
 	if (wrapper->have_custom_draw_method) {
 		/* schedule the call to gtk_widget_queue_draw for a future event loop pass in case we're currently inside the snapshot */
 		/* GTK+ uses G_PRIORITY_HIGH_IDLE + 10 for resizing operations, and G_PRIORITY_HIGH_IDLE + 20 for redrawing operations. */

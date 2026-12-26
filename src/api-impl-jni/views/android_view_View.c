@@ -92,10 +92,22 @@ static void java_widget_dispose(GObject *java_widget)
 /* like GtkWidget's default, with the elevation shadow of each child below it */
 static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 {
+	/* AOSP ViewGroup.dispatchDraw(): the children end at the group's padding if clipToPadding is on */
+	GtkWidget *parent = gtk_widget_get_parent(widget);
+	WrapperWidget *wrapper = WRAPPER_IS_WIDGET(parent) ? WRAPPER_WIDGET(parent) : NULL;
+	const GtkBorder *padding = wrapper ? &wrapper->group_padding : NULL;
+	graphene_point_t origin;
+	gboolean clip = wrapper && wrapper->clip_to_padding && (padding->left || padding->top || padding->right || padding->bottom) &&
+	                gtk_widget_get_first_child(widget) && gtk_widget_compute_point(parent, widget, &GRAPHENE_POINT_INIT(padding->left, padding->top), &origin);
+	if (clip)
+		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(origin.x, origin.y, MAX(wrapper->real_width - padding->left - padding->right, 0),
+		                                                    MAX(wrapper->real_height - padding->top - padding->bottom, 0)));
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		wrapper_widget_snapshot_shadow(widget, child, snapshot);
 		gtk_widget_snapshot_child(widget, child, snapshot);
 	}
+	if (clip)
+		gtk_snapshot_pop(snapshot);
 }
 /* the widget that draws the view is no target either when the view lets the pointer through (wrapper_widget_contains()) */
 static gboolean java_widget_contains(GtkWidget *widget, double x, double y)
@@ -1120,6 +1132,11 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setPadding(JNIEnv *env, jo
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 	if (ATL_IS_ANDROID_LAYOUT(gtk_widget_get_layout_manager(widget))) {
+		GtkWidget *wrapper = gtk_widget_get_parent(widget);
+		if (WRAPPER_IS_WIDGET(wrapper)) {
+			WRAPPER_WIDGET(wrapper)->group_padding = (GtkBorder){.left = left, .right = right, .top = top, .bottom = bottom};
+			gtk_widget_queue_draw(widget);
+		}
 		return;
 	}
 

@@ -276,6 +276,9 @@ public class Window {
 			@Override
 			protected void onSizeChanged(int w, int h, int oldw, int oldh) {
 				super.onSizeChanged(w, h, oldw, oldh);
+				/* the listeners of the new layout may already ask how large the display is (JUCE) */
+				if (native_window != 0 && callback instanceof android.app.Activity)
+					Context.native_updateDisplaySize(native_window);
 				if ((oldw != 0 || oldh != 0) && callback instanceof android.app.Activity) {
 					removeCallbacks(configurationFollowsSize);
 					postDelayed(configurationFollowsSize, 400);

@@ -105,6 +105,13 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setBlockDescendantsFo
 	gtk_widget_set_can_focus(widget, !block && !g_object_get_data(G_OBJECT(widget), "atl-not-focusable"));
 }
 
+JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setClipToPadding(JNIEnv *env, jobject this, jlong widget_ptr, jboolean clip_to_padding)
+{
+	GtkWidget *wrapper = gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)));
+	WRAPPER_WIDGET(wrapper)->clip_to_padding = clip_to_padding;
+	gtk_widget_queue_draw(GTK_WIDGET(_PTR(widget_ptr)));
+}
+
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1setClipChildren(JNIEnv *env, jobject this, jlong widget_ptr, jboolean clip_children)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));

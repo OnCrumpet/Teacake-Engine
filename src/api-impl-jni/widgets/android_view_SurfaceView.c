@@ -318,6 +318,7 @@ JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1constructor(JNIEnv
 	g_object_set_data(G_OBJECT(graphics_offload), "atl-surface-view-widget", dummy);
 	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), graphics_offload);
 	wrapper_widget_set_jobject(WRAPPER_WIDGET(wrapper), env, this);
+	WRAPPER_WIDGET(wrapper)->is_surface_view = TRUE;
 	gtk_widget_set_hexpand(wrapper, true);
 	gtk_widget_set_vexpand(wrapper, true);
 
