@@ -245,7 +245,11 @@ JNIEXPORT void JNICALL Java_android_media_AudioTrack_native_1play(JNIEnv *env, j
 	}
 
 	/*--↓*/
-	snd_pcm_start(pcm_handle);
+	/* started without data the pulse plugin has a gap after the first buffer: then the first write starts it */
+	snd_pcm_uframes_t buffer_size, period_size;
+	if (snd_pcm_state(pcm_handle) != SND_PCM_STATE_PREPARED || snd_pcm_get_params(pcm_handle, &buffer_size, &period_size) < 0
+	    || snd_pcm_avail(pcm_handle) < (snd_pcm_sframes_t)buffer_size)
+		snd_pcm_start(pcm_handle);
 	snd_pcm_pause(pcm_handle, FALSE);
 	/*--↑*/
 	unuse_pcm(env, this);
@@ -268,7 +272,8 @@ static gboolean wait_for_room(snd_pcm_t *pcm_handle, int interrupt_fd)
 	struct pollfd fds[count + 1];
 	snd_pcm_poll_descriptors(pcm_handle, fds, count);
 	fds[count] = (struct pollfd){.fd = interrupt_fd, .events = POLLIN};
-	while (poll(fds, count + 1, -1) < 0) {
+	/* the pulse plugin sometimes misses to tell that there is room again, so this looks by itself after a while */
+	while (poll(fds, count + 1, 20) < 0) {
 		if (errno != EINTR)
 			return FALSE;
 	}
@@ -555,6 +560,8 @@ static int write_frames(JNIEnv *env, jobject this, snd_pcm_t *pcm_handle, const 
 			break;
 		}
 	}
+	if (playing && frames_written > 0 && snd_pcm_state(pcm_handle) == SND_PCM_STATE_PREPARED)
+		snd_pcm_start(pcm_handle); // play() came before the data
 	snd_pcm_nonblock(pcm_handle, 0);
 	free(scaled);
 	return frames_written;

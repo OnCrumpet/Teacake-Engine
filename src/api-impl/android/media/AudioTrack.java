@@ -125,7 +125,184 @@ public class AudioTrack implements AudioRouting {
 		mConfiguredAudioAttributes = new AudioAttributes.Builder().setLegacyStreamType(streamType).build();
 		mPlaybackRate = sampleRateInHz;
 		System.out.println("\n\n\nAudioTrack(" + streamType + ", " + sampleRateInHz + ", " + channelConfig + ", " + audioFormat + ", " + bufferSizeInBytes + ", " + mode + "); called\n\n\n\n");
-		native_constructor(streamType, sampleRateInHz, channelMask, channelCount, encoding, bufferSizeInBytes, mode);
+		int outputBufferSize = bufferSizeInBytes;
+		if (mode == MODE_STATIC && frameSize() > 0) {
+			staticFrames = bufferSizeInBytes / frameSize();
+			staticData = new byte[staticFrames * frameSize()];
+			/* the data waits in the track, so that the output's buffer can be short: loops and stop() act on it soon */
+			outputBufferSize = native_get_min_buff_size(sampleRateInHz, channelCount, encoding);
+		}
+		native_constructor(streamType, sampleRateInHz, channelMask, channelCount, encoding, outputBufferSize, mode);
+	}
+
+	/* MODE_STATIC, AOSP StaticAudioTrackServerProxy: write() fills one buffer, play() plays it from the position on, with
+	 * the loop. Here a thread hands it to the output while the track plays. */
+	private byte[] staticData;
+	private int staticFrames;
+	private boolean staticWritten;
+	private int staticPosition; // the next frame for the output
+	private int loopStart;
+	private int loopEnd;
+	private int loopCount; // the rounds to come, -1 for no end
+	private Thread staticFeeder;
+	private boolean staticEnded; // all of it went to the output since the last stop()
+
+	private int writeStatic(int frames, java.util.function.Consumer<ByteBuffer> data) {
+		if (frames > staticFrames)
+			frames = staticFrames;
+		synchronized (staticData) {
+			data.accept(ByteBuffer.wrap(staticData, 0, frames * frameSize()).order(java.nio.ByteOrder.nativeOrder()));
+			staticWritten = true;
+		}
+		return frames;
+	}
+
+	private void playStatic() {
+		synchronized (staticData) {
+			if (staticFeeder != null || staticEnded || pcm_handle == 0)
+				return;
+			staticFeeder = new Thread(this::feedStatic, "AudioTrack");
+			staticFeeder.setDaemon(true);
+			staticFeeder.setPriority(Thread.MAX_PRIORITY);
+			staticFeeder.start();
+		}
+	}
+
+	private void feedStatic() {
+		byte[] chunk = new byte[Math.max(1, sampleRateInHz / 50) * frameSize()];
+		while (true) {
+			int frames;
+			synchronized (staticData) {
+				if (loopCount != 0 && staticPosition == loopEnd) {
+					staticPosition = loopStart;
+					if (loopCount > 0)
+						loopCount--;
+				}
+				int end = loopCount != 0 && staticPosition < loopEnd ? loopEnd : staticFrames;
+				frames = Math.min(end - staticPosition, chunk.length / frameSize());
+				if (Thread.currentThread() != staticFeeder || playbackState != PLAYSTATE_PLAYING || pcm_handle == 0 || frames <= 0) {
+					if (Thread.currentThread() == staticFeeder) {
+						staticFeeder = null;
+						staticEnded = frames <= 0;
+					}
+					break;
+				}
+				System.arraycopy(staticData, staticPosition * frameSize(), chunk, 0, frames * frameSize());
+			}
+			updateEffect();
+			int written = native_write(chunk, 0, frames, volume, true);
+			synchronized (staticData) {
+				if (Thread.currentThread() != staticFeeder)
+					break; // stopped meanwhile
+				if (written > 0) {
+					staticPosition += written;
+					playbackHeadPosition += written;
+				}
+			}
+		}
+		/* the output starts by itself only once its buffer is full */
+		if (playbackState == PLAYSTATE_PLAYING)
+			native_play();
+	}
+
+	/* AOSP: a static track stops at once and starts over with the next play() */
+	private void rewindStatic(int position) {
+		Thread feeder;
+		synchronized (staticData) {
+			feeder = staticFeeder;
+			staticFeeder = null;
+			staticPosition = position;
+			staticEnded = false;
+		}
+		native_stop(); // wakes the thread
+		if (feeder != null && feeder != Thread.currentThread()) {
+			try {
+				feeder.join(200);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
+		native_flush();
+		playbackHeadPosition = 0;
+	}
+
+	/* the checks of AOSP's setLoopPoints(), setPlaybackHeadPosition() and reloadStaticData() */
+	private boolean staticAndQuiet() {
+		return mode == MODE_STATIC && getState() != STATE_UNINITIALIZED && playbackState != PLAYSTATE_PLAYING;
+	}
+
+	/* AOSP AudioTrack.setLoopPoints(): loopCount more rounds of the frames from start to end, -1 for no end, 0 for none */
+	public int setLoopPoints(int startInFrames, int endInFrames, int loopCount) {
+		if (!staticAndQuiet())
+			return ERROR_INVALID_OPERATION;
+		if (loopCount != 0 && !(0 <= startInFrames && startInFrames < staticFrames && startInFrames < endInFrames && endInFrames <= staticFrames && loopCount >= -1))
+			return ERROR_BAD_VALUE;
+		synchronized (staticData) {
+			loopStart = startInFrames;
+			loopEnd = endInFrames;
+			this.loopCount = loopCount;
+			if (loopCount != 0 && staticPosition >= loopEnd)
+				staticPosition = loopStart;
+			staticEnded = false;
+		}
+		return SUCCESS;
+	}
+
+	public int setPlaybackHeadPosition(int positionInFrames) {
+		if (!staticAndQuiet())
+			return ERROR_INVALID_OPERATION;
+		if (positionInFrames < 0 || positionInFrames > staticFrames)
+			return ERROR_BAD_VALUE;
+		rewindStatic(positionInFrames);
+		return SUCCESS;
+	}
+
+	public int reloadStaticData() {
+		if (!staticAndQuiet())
+			return ERROR_INVALID_OPERATION;
+		rewindStatic(0);
+		return SUCCESS;
+	}
+
+	/* onMarkerReached(): a thread that waits for the marker while the track plays */
+	private android.os.Handler mListenerHandler;
+	private final android.os.Looper mInitializationLooper = android.os.Looper.myLooper() != null ? android.os.Looper.myLooper() : android.os.Looper.getMainLooper();
+	private Thread markerThread;
+
+	private synchronized void watchMarker() {
+		if (mMarkerPosition <= 0 || periodic_update_listener == null || playbackState != PLAYSTATE_PLAYING || markerThread != null)
+			return;
+		markerThread = new Thread("AudioTrack marker") {
+			@Override
+			public void run() {
+				while (true) {
+					long ms;
+					synchronized (AudioTrack.this) {
+						int marker = mMarkerPosition;
+						final OnPlaybackPositionUpdateListener listener = periodic_update_listener;
+						if (marker <= 0 || listener == null || playbackState != PLAYSTATE_PLAYING || pcm_handle == 0) {
+							markerThread = null;
+							return;
+						}
+						int left = marker - getPlaybackHeadPosition();
+						if (left <= 0) {
+							markerThread = null;
+							mMarkerPosition = 0; // once
+							android.os.Handler handler = mListenerHandler != null ? mListenerHandler : new android.os.Handler(mInitializationLooper);
+							handler.post(() -> listener.onMarkerReached(AudioTrack.this));
+							return;
+						}
+						ms = Math.max(2, Math.min(100, left * 1000L / sampleRateInHz));
+					}
+					try {
+						sleep(ms);
+					} catch (InterruptedException e) {
+					}
+				}
+			}
+		};
+		markerThread.setDaemon(true);
+		markerThread.start();
 	}
 
 	public AudioTrack(int streamType, int sampleRateInHz, int channelConfig, int audioFormat, int bufferSizeInBytes, int mode, int sessionId) {
@@ -284,13 +461,15 @@ public class AudioTrack implements AudioRouting {
 	}
 
 	public void setPlaybackPositionUpdateListener(OnPlaybackPositionUpdateListener listener) {
-		this.periodic_update_listener = listener;
+		setPlaybackPositionUpdateListener(listener, null);
 	}
 
-	/* AOSP AudioTrack.setPlaybackPositionUpdateListener(listener, handler): ATL calls the listener from the
-	 * playback thread in either case, as for the variant without a handler */
+	/* AOSP AudioTrack.setPlaybackPositionUpdateListener(listener, handler): ATL calls onPeriodicNotification() from the
+	 * playback thread in either case, onMarkerReached() from the handler */
 	public void setPlaybackPositionUpdateListener(OnPlaybackPositionUpdateListener listener, android.os.Handler handler) {
-		setPlaybackPositionUpdateListener(listener);
+		this.mListenerHandler = handler;
+		this.periodic_update_listener = listener;
+		watchMarker();
 	}
 
 	/* AOSP AudioTrack.setPositionNotificationPeriod()/getPositionNotificationPeriod(): the period is kept; ATL calls
@@ -303,9 +482,7 @@ public class AudioTrack implements AudioRouting {
 		return SUCCESS;
 	}
 
-	/* AOSP AudioTrack.getNotificationMarkerPosition()/setNotificationMarkerPosition(): the marker is kept as
-	 * AudioTrack::setMarkerPosition() does; ATL's output has no thread that reports the marker as reached
-	 * (only the periodic notification of the native write path), so onMarkerReached() is not called */
+	/* AOSP AudioTrack.getNotificationMarkerPosition()/setNotificationMarkerPosition(), see watchMarker() */
 	public int getNotificationMarkerPosition() {
 		return mMarkerPosition;
 	}
@@ -315,6 +492,7 @@ public class AudioTrack implements AudioRouting {
 			return ERROR_INVALID_OPERATION;
 		}
 		mMarkerPosition = markerInFrames;
+		watchMarker();
 		return SUCCESS;
 	}
 
@@ -326,12 +504,18 @@ public class AudioTrack implements AudioRouting {
 		System.out.println("calling AudioTrack.play()\n");
 		playbackState = PLAYSTATE_PLAYING;
 		native_play();
+		if (staticData != null)
+			playStatic();
+		watchMarker();
 	}
 
 	/* like AOSP for streaming tracks: what was written before is still played out */
 	public void stop() {
 		playbackState = PLAYSTATE_STOPPED;
-		native_stop();
+		if (staticData != null)
+			rewindStatic(0);
+		else
+			native_stop();
 	}
 
 	/**
@@ -339,7 +523,7 @@ public class AudioTrack implements AudioRouting {
 	 * AOSP; the playback head position starts again at 0.
 	 */
 	public void flush() {
-		if (playbackState == PLAYSTATE_PLAYING)
+		if (playbackState == PLAYSTATE_PLAYING || mode == MODE_STATIC)
 			return;
 		native_flush();
 		playbackHeadPosition = 0;
@@ -363,7 +547,9 @@ public class AudioTrack implements AudioRouting {
 		if (mStateOverride >= 0)
 			return mStateOverride; // AOSP setState()
 		// the native constructor leaves pcm_handle at 0 when no PCM device could be opened
-		return pcm_handle != 0 ? STATE_INITIALIZED : STATE_UNINITIALIZED;
+		if (pcm_handle == 0)
+			return STATE_UNINITIALIZED;
+		return staticData != null && !staticWritten ? STATE_NO_STATIC_DATA : STATE_INITIALIZED;
 	}
 
 	/* AOSP AudioTrack.setState(): deprecated, sets the state as is */
@@ -456,6 +642,8 @@ public class AudioTrack implements AudioRouting {
 		}
 
 		int framesToWrite = sizeInBytes / frameSize();
+		if (staticData != null)
+			return writeStatic(framesToWrite, (b) -> b.put(audioData, offsetInBytes, b.remaining())) * frameSize();
 		updateEffect();
 		int ret = native_write(audioData, offsetInBytes, framesToWrite, volume, blocking(writeMode));
 		if (ret > 0) {
@@ -512,6 +700,8 @@ public class AudioTrack implements AudioRouting {
 			return ERROR_BAD_VALUE;
 		}
 		int framesToWrite = sizeInFloats / channelCount;
+		if (staticData != null)
+			return writeStatic(framesToWrite, (b) -> b.asFloatBuffer().put(audioData, offsetInFloats, b.remaining() / 4)) * channelCount;
 		updateEffect();
 		int ret = native_write(audioData, offsetInFloats, framesToWrite, volume, blocking(writeMode));
 		if (ret > 0) {
@@ -539,6 +729,8 @@ public class AudioTrack implements AudioRouting {
 		}
 
 		int framesToWrite = sizeInShorts * 2 / frameSize();
+		if (staticData != null)
+			return writeStatic(framesToWrite, (b) -> b.asShortBuffer().put(audioData, offsetInShorts, b.remaining() / 2)) * frameSize() / 2;
 		updateEffect();
 		int ret = native_write(audioData, offsetInShorts, framesToWrite, volume, blocking(writeMode));
 		if (ret > 0) {
@@ -657,7 +849,7 @@ public class AudioTrack implements AudioRouting {
 
 	/* AOSP AudioTrack.getBufferSizeInFrames(): the frames the buffer holds, here the ALSA buffer's */
 	public int getBufferSizeInFrames() {
-		return bufferSizeInFrames;
+		return staticData != null ? staticFrames : bufferSizeInFrames;
 	}
 
 	/* AOSP AudioTrack.setBufferSizeInFrames(): AudioTrack::setBufferSizeInFrames() answers with the size
@@ -1065,15 +1257,9 @@ public class AudioTrack implements AudioRouting {
 		return audioFormat == AudioFormat.ENCODING_DEFAULT ? AudioFormat.ENCODING_PCM_16BIT : audioFormat;
 	}
     /* AOSP 16 API; no backing hardware/service in ATL */
-    public int setLoopPoints(int arg0, int arg1, int arg2) { return 0; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
     public android.media.VolumeShaper createVolumeShaper(android.media.VolumeShaper.Configuration arg0) { return null; }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public int getStartThresholdInFrames() { return 0; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public int reloadStaticData() { return 0; }
-    /* AOSP 16 API; no backing hardware/service in ATL */
-    public int setPlaybackHeadPosition(int arg0) { return 0; }
     /* AOSP 16 API; no backing hardware/service in ATL */
     public int setPresentation(android.media.AudioPresentation arg0) { return 0; }
     /* AOSP 16 API; no backing hardware/service in ATL */
