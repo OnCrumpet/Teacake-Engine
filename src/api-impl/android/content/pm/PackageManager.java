@@ -3131,9 +3131,11 @@ public class PackageManager {
 			case FEATURE_PICTURE_IN_PICTURE:
 				return true;
 			/* the desktop's Bluetooth adapter through BlueZ (com.android.bluetooth.btservice.AdapterService);
-			 * BlueZ adapters do BR/EDR and LE */
+			 * BlueZ adapters do BR/EDR and LE. An app that asks for a device with Bluetooth gets an adapter that is off
+			 * where the desktop has none, see BluetoothAdapter.getDefaultAdapter() */
 			case FEATURE_BLUETOOTH:
 			case FEATURE_BLUETOOTH_LE:
+				return com.android.bluetooth.btservice.AdapterService.isAvailable() || com.android.bluetooth.btservice.AdapterService.isRequired();
 			case FEATURE_COMPANION_DEVICE_SETUP:
 				return com.android.bluetooth.btservice.AdapterService.isAvailable();
 			/* the neard NFC adapter (com.android.server.nfc.NeardAdapter) */
