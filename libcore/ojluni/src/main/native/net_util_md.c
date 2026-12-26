@@ -818,12 +818,25 @@ NET_InetAddressToSockaddr(JNIEnv *env, jobject iaObj, int port, struct sockaddr 
         {
             struct sockaddr_in *him4 = (struct sockaddr_in*)him;
             jint address;
-            if (family == IPv6) {
-              JNU_ThrowByName(env, JNU_JAVANETPKG "SocketException", "Protocol family unavailable");
-              return -1;
-            }
             memset((char *) him4, 0, sizeof(struct sockaddr_in));
-            address = getInetAddress_addr(env, iaObj);
+            if (family == IPv6) {
+                /* a kernel without IPv6: the addresses that mean this computer have their like in IPv4, and
+                 * InetAddress.anyLocalAddress() is always :: */
+                static const unsigned char any[16] = {0};
+                static const unsigned char loopback[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+                unsigned char caddr[16] = {0};
+                getInet6Address_ipaddress(env, iaObj, (char *)caddr);
+                if (memcmp(caddr, any, 16) == 0) {
+                    address = INADDR_ANY;
+                } else if (memcmp(caddr, loopback, 16) == 0) {
+                    address = INADDR_LOOPBACK;
+                } else {
+                    JNU_ThrowByName(env, JNU_JAVANETPKG "SocketException", "Protocol family unavailable");
+                    return -1;
+                }
+            } else {
+                address = getInetAddress_addr(env, iaObj);
+            }
             him4->sin_port = htons((short) port);
             him4->sin_addr.s_addr = (uint32_t) htonl(address);
             him4->sin_family = AF_INET;
