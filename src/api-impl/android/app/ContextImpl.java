@@ -364,6 +364,9 @@ public final class ContextImpl extends Context {
 			return null;
 		boolean web = "http".equals(scheme) || "https".equals(scheme);
 		boolean forUs = this.atl_loaded_app.pkg.packageName.equals(intent.getPackage());
+		/* a custom tab is meant for a browser: a web page packed as an app would open itself without end */
+		if (web && !forUs && intent.hasExtra("android.support.customtabs.extra.SESSION"))
+			return null;
 		String className = null;
 		int best = 0;
 		for (PackageParser.Activity activity : this.atl_loaded_app.pkg.activities) {

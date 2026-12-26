@@ -115,6 +115,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	private CharSequence mTransformed = "";
 	private BufferType mBufferType = BufferType.NORMAL;
 	private static final int ELLIPSIZE_NOT_SET = -1;
+	private boolean mFirstTextSet;
+
 	private static final int ELLIPSIZE_NONE = 0;
 	private static final int ELLIPSIZE_START = 1;
 	private static final int ELLIPSIZE_MIDDLE = 2;
@@ -146,6 +148,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			} else if (getClass().getClassLoader() != TextView.class.getClassLoader()) {
 				setText(""); // as AOSP, where every text view sets its text here: Iconify's prepare themselves in it
 			}
+			mFirstTextSet = true;
 			if (a.hasValue(com.android.internal.R.styleable.TextView_hint)) {
 				setHint(a.getText(com.android.internal.R.styleable.TextView_hint));
 			}
@@ -1663,6 +1666,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	public Layout getLayout() {
+		if (!mFirstTextSet)
+			return null; // as AOSP: apps' setText(), called from the constructor, tell by it that their own fields are not set yet
 		if (mParagraphText)
 			return paragraphLayout();
 		return new BoringLayout(getText(), getPaint(), getWidth(), Layout.Alignment.ALIGN_NORMAL, 1, 0, new BoringLayout.Metrics(), false);

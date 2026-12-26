@@ -3520,6 +3520,13 @@ public class PackageParser {
 			}
 		}
 
+		/* A web page packed as an app (a "trusted web activity") shows its page in the custom tab of a browser app,
+		 * and without one in a tab of any browser, unless it asks for the way of Android Browser Helper that
+		 * keeps it an app: a WebView in a window of its own. There is no browser app here. */
+		if (data != null && ("android.support.customtabs.trusted.DEFAULT_URL".equals(name)
+		                     || "android.support.customtabs.trusted.FALLBACK_STRATEGY".equals(name)))
+			data.putString("android.support.customtabs.trusted.FALLBACK_STRATEGY", "webview");
+
 		sa.recycle();
 
 		XmlUtils.skipCurrentTag(parser);
