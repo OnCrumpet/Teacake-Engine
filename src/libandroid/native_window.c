@@ -1032,6 +1032,12 @@ VkResult bionic_vkEnumerateInstanceExtensionProperties(const char *pLayerName, u
 
 VkResult bionic_vkCreateInstance(VkInstanceCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkInstance *pInstance)
 {
+	/* Chromium shares its pictures with Vulkan as hardware buffers (VK_ANDROID_external_memory_android_hardware_buffer),
+	 * which the drivers of PCs can't import, and shows white pages; without Vulkan it draws them with OpenGL ES */
+	const VkApplicationInfo *app_info = pCreateInfo->pApplicationInfo;
+	if (app_info && app_info->pApplicationName && !strcmp(app_info->pApplicationName, "Chromium"))
+		return VK_ERROR_INCOMPATIBLE_DRIVER;
+
 	/* the host knows no Android surface; its loader refuses an extension it does not know */
 	VkInstanceCreateInfo create_info = *pCreateInfo;
 	const char **enabled_exts = g_new(const char *, pCreateInfo->enabledExtensionCount + 3);
