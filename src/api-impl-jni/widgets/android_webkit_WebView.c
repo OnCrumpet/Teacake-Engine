@@ -1053,7 +1053,11 @@ static void post_set_stage(WebKitWebView *web_view, int stage)
 /* loadUrl("about:blank"): apps empty a WebView that way right before the load they want (react-native-webview does for
  * every new WebView). Chromium's second navigation then cancels the first, but WebKit has the empty page finish in
  * between, and what the app puts into the page from onPageFinished() is lost with it. So the empty page is loaded once the
- * app is done with its turn of the main loop, unless it started another load ("atl-blank-load", the source). */
+ * app is done with its turn of the main loop, unless it started another load ("atl-blank-load", the source). As a view's
+ * first page it waits longer, like for the renderer that a new view starts on Android: Joplin writes its page to a file
+ * before it loads it, 15 to 40 ms after the empty one. */
+#define FIRST_BLANK_DELAY 150 /* ms */
+
 static void blank_load_cancel(WebKitWebView *web_view)
 {
 	guint source = GPOINTER_TO_UINT(g_object_steal_data(G_OBJECT(web_view), "atl-blank-load"));
@@ -1201,7 +1205,8 @@ static void load_request(JNIEnv *env, jobject this, WebKitWebView *web_view, Web
 	if (strcmp(uri, "about:blank") == 0) {
 		// a main frame load that still waits for the app's answer is replaced too
 		g_object_set_data(G_OBJECT(web_view), "atl-main-frame-load", GUINT_TO_POINTER(GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(web_view), "atl-main-frame-load")) + 1));
-		guint source = g_idle_add_full(G_PRIORITY_DEFAULT, blank_load_start, g_object_ref(web_view), g_object_unref);
+		gboolean first = !webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(web_view));
+		guint source = g_timeout_add_full(G_PRIORITY_DEFAULT, first ? FIRST_BLANK_DELAY : 0, blank_load_start, g_object_ref(web_view), g_object_unref);
 		g_object_set_data(G_OBJECT(web_view), "atl-blank-load", GUINT_TO_POINTER(source));
 		return;
 	}
