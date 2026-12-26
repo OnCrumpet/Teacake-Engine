@@ -47,6 +47,9 @@ echo "Permission Denial: can't dump $1 due to missing android.permission.DUMP pe
 """
 
 
+NETWORK_PROGRAMS = ("ip", "ifconfig", "ping", "ping6")
+NETTOOLS = Path(__file__).with_name("nettools.py")
+
 # The fonts that apps know by name, fontconfig's pattern for what this system has in their place, and their
 # language and script in Android's list of fonts, where they stand in for signs that the font of a text lacks
 FONTS = {
@@ -255,6 +258,11 @@ def _programs(paths: Paths, sdk: int, programs: Path) -> None:
     getprop.chmod(0o755)
     (programs / "dumpsys").write_text(DUMPSYS, encoding="utf-8")
     (programs / "dumpsys").chmod(0o755)
+    for name in NETWORK_PROGRAMS:
+        if not (programs / name).is_symlink():            # the runtime has none
+            (programs / name).write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I "{NETTOOLS}" {name} "$@"\n',
+                                         encoding="utf-8")
+            (programs / name).chmod(0o755)
 
 
 FONT_FOLDERS = ("/usr/share/fonts", "/usr/local/share/fonts", "/run/host/fonts", "/run/host/local-fonts",
