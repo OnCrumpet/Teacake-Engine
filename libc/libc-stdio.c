@@ -80,8 +80,8 @@ int bionic_setvbuf(FILE *f, char *buf, int mode, size_t size) { return setvbuf(b
 void bionic_setbuf(FILE *f, char *buf) { setbuf(bionic_file_to_glibc_file(f), buf); }
 int bionic_fclose(FILE *f) { return fclose(bionic_file_to_glibc_file(f)); }
 /* BOINC's client sends its stderr to a file this way */
-FILE *bionic_freopen(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)); }
-FILE *bionic_freopen64(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)); }
+FILE *bionic_freopen(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)) ? f : NULL; }
+FILE *bionic_freopen64(const char *path, const char *mode, FILE *f) { return freopen(path, mode, bionic_file_to_glibc_file(f)) ? f : NULL; }
 size_t bionic_fread(void *ptr, size_t size, size_t nmemb, FILE *f) { return fread(ptr, size, nmemb, bionic_file_to_glibc_file(f)); }
 char *bionic_fgets(char *s, int n, FILE *f) { return fgets(s, n, bionic_file_to_glibc_file(f)); }
 wint_t bionic_fgetwc(FILE *f) { return fgetwc(bionic_file_to_glibc_file(f)); }

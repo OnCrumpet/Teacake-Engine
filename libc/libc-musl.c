@@ -265,7 +265,8 @@ FILE * bionic_fopen64(char *filename, const char *opentype)
 
 FILE * bionic_freopen64(const char *filename, const char *opentype, FILE *stream)
 {
-	return freopen(filename, opentype, bionic_file_to_glibc_file(stream));
+	/* the same stream comes back, also for stdout and stderr, whose addresses only the app knows (Re:instead) */
+	return freopen(filename, opentype, bionic_file_to_glibc_file(stream)) ? stream : NULL;
 }
 
 int bionic_scandir64(const char *dir, struct dirent ***namelist, int (*selector)(const struct dirent *), int (*cmp) (const struct dirent **, const struct dirent **))
@@ -613,7 +614,8 @@ void bionic_rewind(FILE *stream)
 
 FILE * bionic_freopen(const char *filename, const char *opentype, FILE *stream)
 {
-	return freopen(filename, opentype, bionic_file_to_glibc_file(stream));
+	/* the same stream comes back, also for stdout and stderr, whose addresses only the app knows (Re:instead) */
+	return freopen(filename, opentype, bionic_file_to_glibc_file(stream)) ? stream : NULL;
 }
 
 int bionic___freadable(FILE *stream)
