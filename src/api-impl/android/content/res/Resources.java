@@ -2521,8 +2521,9 @@ public class Resources {
 						XmlResourceParser rp = loadXmlResourceParser(
 						    file, id, value.assetCookie, "drawable");
 						try {
-							// the colors of a state list may be used as a drawable (sgtpuzzles)
-							if (file.startsWith("res/color/"))
+							// AOSP ResourcesImpl.loadDrawableForCookie(): the colors of a state list may be used as a
+							// drawable (sgtpuzzles); the file may be in res/color-v31 or have a shortened name
+							if (id != 0 && "color".equals(getResourceTypeName(id)))
 								dr = new ColorStateListDrawable(ColorStateList.createFromXml(this, rp, theme));
 						} catch (Exception e) {
 							rp.close();
