@@ -34,6 +34,7 @@
 #include <sqlite3.h>
 #include <unicode/ucol.h>
 #include <unicode/uiter.h>
+#include <unicode/uregex.h>
 #include <unicode/utypes.h>
 
 #include "../defines.h"
@@ -135,6 +136,45 @@ static int register_localized_collators(sqlite3 *handle, const char *systemLocal
 	return SQLITE_OK;
 }
 
+static void close_regexp(void *regexp)
+{
+	uregex_close(regexp);
+}
+
+/* text REGEXP pattern: the whole text matches, NULL gives NULL. Android's SQLite has it from SQLite's ICU extension
+ * (icu.c, icuRegexpFunc()); the compiled pattern stays with the statement. */
+static void icu_regexp(sqlite3_context *context, int argc, sqlite3_value **argv)
+{
+	UErrorCode status = U_ZERO_ERROR;
+	const UChar *text = sqlite3_value_text16(argv[1]);
+	if (!text)
+		return;
+	int text_length = sqlite3_value_bytes16(argv[1]) / sizeof(UChar);
+	URegularExpression *regexp = sqlite3_get_auxdata(context, 0);
+	if (!regexp) {
+		const UChar *pattern = sqlite3_value_text16(argv[0]);
+		if (!pattern)
+			return;
+		regexp = uregex_open(pattern, sqlite3_value_bytes16(argv[0]) / sizeof(UChar), 0, NULL, &status);
+		if (U_SUCCESS(status)) {
+			sqlite3_set_auxdata(context, 0, regexp, close_regexp);
+			regexp = sqlite3_get_auxdata(context, 0);
+		}
+		if (!regexp) {
+			sqlite3_result_error(context, "ICU error: uregex_open()", -1);
+			return;
+		}
+	}
+	uregex_setText(regexp, text, text_length, &status);
+	UBool matches = uregex_matches(regexp, 0, &status);
+	if (U_FAILURE(status)) {
+		sqlite3_result_error(context, "ICU error: uregex_matches()", -1);
+		return;
+	}
+	uregex_setText(regexp, NULL, 0, &status);
+	sqlite3_result_int(context, matches ? 1 : 0);
+}
+
 static int register_android_functions(sqlite3 *handle)
 {
 	UErrorCode status = U_ZERO_ERROR;
@@ -145,6 +185,9 @@ static int register_android_functions(sqlite3 *handle)
 	}
 
 	int err = sqlite3_create_collation_v2(handle, "UNICODE", SQLITE_UTF8, collator, collate8, localized_collator_dtor);
+	if (err != SQLITE_OK)
+		return err;
+	err = sqlite3_create_function(handle, "regexp", 2, SQLITE_ANY | SQLITE_DETERMINISTIC, NULL, icu_regexp, NULL, NULL);
 	if (err != SQLITE_OK)
 		return err;
 	/* sqlite3_android.cpp: PHONE_NUMBERS_EQUAL (telephony and contacts providers) */

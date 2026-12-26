@@ -8,6 +8,9 @@ import java.util.Properties;
 import libcore.io.IoUtils;
 
 public class SystemProperties {
+	public static final int PROP_NAME_MAX = Integer.MAX_VALUE; // AOSP: no limit since Android 8
+	public static final int PROP_VALUE_MAX = 91;
+
 	private static final Properties properties = new Properties();
 	/* fillers of board makers for fields they leave unset (before the static block, which uses it) */
 	private static final java.util.Set<String> DMI_PLACEHOLDERS = new java.util.HashSet<>(java.util.Arrays.asList(
