@@ -78,6 +78,8 @@ cairo_t *atl_snapshot_append_cairo(GtkSnapshot *snapshot, const graphene_rect_t 
 void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds);
 void atl_snapshot_texture_scale(float scale_x, float scale_y);
 gboolean atl_snapshot_wants_texture_scale(void);
+void atl_snapshot_texture_nearest(void);
+GdkTexture *atl_texture_part(GdkTexture *texture, int x, int y, int width, int height);
 GdkTexture *atl_texture_for_renderer(GdkTexture *texture);
 /* the factor of a scaling: with NaN or infinity cairo stops drawing the whole window */
 static inline float atl_scale(float factor)

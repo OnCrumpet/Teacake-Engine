@@ -78,8 +78,8 @@ public class CairoCanvas extends GskCanvas {
 	private static native void native_destroy(long canvas);
 	private static native void native_setPaint(long canvas, int mode, boolean antialias, boolean filter);
 
-	@Override protected native void native_drawBitmap(long canvas, long surface, int x, int y, int width, int height, long paint);
-	@Override protected native void native_drawBitmap(long canvas, long surface, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
+	@Override protected native void native_drawBitmap(long canvas, long surface, float x, float y, float width, float height, long paint);
+	@Override protected native void native_drawBitmap(long canvas, long surface, float x, float y, float width, float height, int src_x, int src_y, int src_width, int src_height, long paint);
 	@Override protected native void native_drawRect(long canvas, float left, float top, float right, float bottom, long paint);
 	@Override protected native void native_strokeRect(long canvas, float left, float top, float right, float bottom, long paint);
 	@Override protected native void native_drawPath(long canvas, long path, int fill_rule, boolean inverse, long paint);

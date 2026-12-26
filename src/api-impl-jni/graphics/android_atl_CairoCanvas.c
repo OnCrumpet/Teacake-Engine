@@ -538,7 +538,7 @@ static void paint_image(cairo_t *cr, cairo_pattern_t *pattern, cairo_surface_t *
 /* drawBitmap(): the source rectangle of the image scaled into the destination rectangle, sampled like hwui
  * (Paint.sampling(): bilinear with FILTER_BITMAP_FLAG, else nearest; SkCanvas::kFast_SrcRectConstraint, so the
  * filter may read pixels around the source rectangle) */
-static void draw_image(struct canvas *c, cairo_surface_t *image, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, struct AndroidPaint *paint)
+static void draw_image(struct canvas *c, cairo_surface_t *image, float x, float y, float width, float height, int src_x, int src_y, int src_width, int src_height, struct AndroidPaint *paint)
 {
 	cairo_t *cr = c->cr;
 	if (src_width <= 0 || src_height <= 0 || width <= 0 || height <= 0)
@@ -563,13 +563,13 @@ static void draw_image(struct canvas *c, cairo_surface_t *image, int x, int y, i
 	end_draw(c, paint, group, false);
 }
 
-JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawBitmap__JJIIIIJ(JNIEnv *env, jobject this, jlong canvas_ptr, jlong surface_ptr, jint x, jint y, jint width, jint height, jlong paint_ptr)
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawBitmap__JJFFFFJ(JNIEnv *env, jobject this, jlong canvas_ptr, jlong surface_ptr, jfloat x, jfloat y, jfloat width, jfloat height, jlong paint_ptr)
 {
 	cairo_surface_t *image = _PTR(surface_ptr);
 	draw_image(_PTR(canvas_ptr), image, x, y, width, height, 0, 0, cairo_image_surface_get_width(image), cairo_image_surface_get_height(image), _PTR(paint_ptr));
 }
 
-JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawBitmap__JJIIIIIIIIJ(JNIEnv *env, jobject this, jlong canvas_ptr, jlong surface_ptr, jint x, jint y, jint width, jint height, jint src_x, jint src_y, jint src_width, jint src_height, jlong paint_ptr)
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawBitmap__JJFFFFIIIIJ(JNIEnv *env, jobject this, jlong canvas_ptr, jlong surface_ptr, jfloat x, jfloat y, jfloat width, jfloat height, jint src_x, jint src_y, jint src_width, jint src_height, jlong paint_ptr)
 {
 	draw_image(_PTR(canvas_ptr), _PTR(surface_ptr), x, y, width, height, src_x, src_y, src_width, src_height, _PTR(paint_ptr));
 }

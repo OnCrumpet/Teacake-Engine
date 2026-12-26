@@ -192,6 +192,7 @@ public class Surface implements android.os.Parcelable {
 		android.atl.GskCanvas canvas = new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
 		canvas.width = atl_width;
 		canvas.height = atl_height;
+		canvas.clipped = true;
 		canvas.offscreen = true; // its picture is rendered on its own: Porter-Duff modes see only the surface
 		return canvas;
 	}

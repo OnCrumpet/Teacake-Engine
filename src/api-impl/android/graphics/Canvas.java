@@ -39,6 +39,9 @@ public class Canvas {
 		long surface = bitmap.getSurfaceForWrite();
 		if (surface != this.surface) {
 			gsk_canvas = new android.atl.CairoCanvas(surface);
+			gsk_canvas.width = bitmap.getWidth();
+			gsk_canvas.height = bitmap.getHeight();
+			gsk_canvas.clipped = true;
 			this.surface = surface;
 		}
 	}
@@ -418,8 +421,7 @@ public class Canvas {
 	 * @param paint  The paint used to draw the bitmap (may be null)
 	 */
 	public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
-		Rect dst = new Rect((int)left, (int)top, (int)left + bitmap.getScaledWidth(this), (int)top + bitmap.getScaledHeight(this));
-		drawBitmap(bitmap, null, dst, paint);
+		drawBitmap(bitmap, null, left, top, left + bitmap.getScaledWidth(this), top + bitmap.getScaledHeight(this), paint);
 	}
 
 	/**
@@ -445,7 +447,15 @@ public class Canvas {
 	 * @param paint  May be null. The paint used to draw the bitmap
 	 */
 	public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {
-		drawBitmap(bitmap, src, new Rect((int)dst.left, (int)dst.top, (int)dst.right, (int)dst.bottom), paint);
+		drawBitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
+	}
+
+	/** @hide all others end here */
+	protected void drawBitmap(Bitmap bitmap, Rect src, float left, float top, float right, float bottom, Paint paint) {
+		synchronized (this.bitmap) {
+			bind();
+			gsk_canvas.drawBitmap(bitmap, src, new RectF(left, top, right, bottom), paint);
+		}
 	}
 
 	/**
@@ -471,10 +481,7 @@ public class Canvas {
 	 * @param paint  May be null. The paint used to draw the bitmap
 	 */
 	public void drawBitmap(Bitmap bitmap, Rect src, Rect dst, Paint paint) {
-		synchronized (this.bitmap) {
-			bind();
-			gsk_canvas.drawBitmap(bitmap, src, dst, paint);
-		}
+		drawBitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
 	}
 
 	/**
@@ -882,6 +889,12 @@ public class Canvas {
 	}
 
 	public boolean getClipBounds(Rect outRect) {
+		if (bitmap != null) {
+			synchronized (bitmap) {
+				bind();
+				return gsk_canvas.getClipBounds(outRect);
+			}
+		}
 		/* UGLY HACK */
 		outRect.set(0, 0, Resources.getSystem().getDisplayMetrics().widthPixels, Resources.getSystem().getDisplayMetrics().heightPixels);
 		return true;
@@ -932,7 +945,7 @@ public class Canvas {
 	}
 
 	public boolean quickReject(float left, float top, float right, float bottom, EdgeType edgeType) {
-		return false;
+		return quickReject(left, top, right, bottom);
 	}
 
 	/* API 29/30 */
@@ -994,17 +1007,21 @@ public class Canvas {
 		drawPath(path, paint);
 	}
 
-	/* never rejecting is always correct, it only skips an optimization */
 	public boolean quickReject(float left, float top, float right, float bottom) {
-		return false;
+		if (bitmap == null)
+			return false;
+		synchronized (bitmap) {
+			bind();
+			return gsk_canvas.quickReject(left, top, right, bottom);
+		}
 	}
 
 	public boolean quickReject(RectF rect) {
-		return false;
+		return quickReject(rect.left, rect.top, rect.right, rect.bottom);
 	}
 
 	public boolean quickReject(RectF rect, EdgeType type) {
-		return false;
+		return quickReject(rect);
 	}
 
 	public boolean quickReject(Path path, EdgeType type) {

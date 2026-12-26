@@ -451,6 +451,14 @@ void atl_snapshot_texture_scale(float scale_x, float scale_y)
 	next_texture_scale[1] = scale_y * MAX(atl_display_info.scale_factor, 1);
 }
 
+/* the next atl_snapshot_append_texture() in this thread enlarges pixels to squares (a Paint without FILTER_BITMAP_FLAG) */
+static __thread gboolean next_texture_nearest;
+
+void atl_snapshot_texture_nearest(void)
+{
+	next_texture_nearest = TRUE;
+}
+
 gboolean atl_snapshot_wants_texture_scale(void)
 {
 	return draws_with_cairo();
@@ -467,6 +475,24 @@ cairo_t *atl_snapshot_append_cairo(GtkSnapshot *snapshot, const graphene_rect_t 
 	return cr;
 }
 
+/* the pixels of a texture in one of cairo's formats as a surface */
+static cairo_surface_t *texture_surface(GdkTexture *texture)
+{
+	/* the downloader hands out the texture's own bytes when no conversion is needed */
+	GdkMemoryFormat format = gdk_texture_get_format(texture);
+	GdkTextureDownloader *downloader = gdk_texture_downloader_new(texture);
+	gdk_texture_downloader_set_format(downloader, format);
+	gsize stride;
+	GBytes *bytes = gdk_texture_downloader_download_bytes(downloader, &stride);
+	gdk_texture_downloader_free(downloader);
+	cairo_surface_t *surface = cairo_image_surface_create_for_data((guchar *)g_bytes_get_data(bytes, NULL),
+	                                                               format == GDK_MEMORY_B8G8R8X8 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32,
+	                                                               gdk_texture_get_width(texture), gdk_texture_get_height(texture), stride);
+	static const cairo_user_data_key_t bytes_key;
+	cairo_surface_set_user_data(surface, &bytes_key, bytes, (cairo_destroy_func_t)g_bytes_unref);
+	return surface;
+}
+
 /* gtk_snapshot_append_texture(), which draws nothing for a rectangle without a size (cairo stops drawing the whole
  * window for such a one). GSK's cairo renderer copies and converts all pixels of a texture each time it draws a part
  * of it; a picture of some size is drawn from its pixels instead. */
@@ -475,14 +501,19 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	float w = bounds->size.width, h = bounds->size.height;
 	float scale_x = next_texture_scale[0], scale_y = next_texture_scale[1];
 	next_texture_scale[0] = next_texture_scale[1] = 0;
+	gboolean nearest = next_texture_nearest;
+	next_texture_nearest = FALSE;
 	int width = gdk_texture_get_width(texture), height = gdk_texture_get_height(texture);
 	if (!(w > 0 && h > 0 && isfinite(w) && isfinite(h) && isfinite(bounds->origin.x) && isfinite(bounds->origin.y)))
 		return;
 	if (scale_x > 0 && scale_y > 0 && MIN(w * scale_x, h * scale_y) < 0.01f) // nor for such a small one: cairo's number format overflows
 		return;
-	if (!draws_with_cairo() || !GDK_IS_MEMORY_TEXTURE(texture) || (gint64)width * height < CAIRO_SURFACE_MIN_PIXELS
+	if (!draws_with_cairo() || !GDK_IS_MEMORY_TEXTURE(texture) || ((gint64)width * height < CAIRO_SURFACE_MIN_PIXELS && !nearest)
 	    || width > G_MAXSHORT || height > G_MAXSHORT || G_BYTE_ORDER != G_LITTLE_ENDIAN) {
-		gtk_snapshot_append_texture(snapshot, texture, bounds);
+		if (nearest)
+			gtk_snapshot_append_scaled_texture(snapshot, texture, GSK_SCALING_FILTER_NEAREST, bounds);
+		else
+			gtk_snapshot_append_texture(snapshot, texture, bounds);
 		return;
 	}
 
@@ -519,26 +550,27 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	}
 	g_mutex_unlock(&mutex);
 
-	/* the downloader hands out the texture's own bytes when no conversion is needed */
-	GdkMemoryFormat format = gdk_texture_get_format(pixels);
-	GdkTextureDownloader *downloader = gdk_texture_downloader_new(pixels);
-	gdk_texture_downloader_set_format(downloader, format);
-	gsize stride;
-	GBytes *bytes = gdk_texture_downloader_download_bytes(downloader, &stride);
-	gdk_texture_downloader_free(downloader);
-	cairo_surface_t *surface = cairo_image_surface_create_for_data((guchar *)g_bytes_get_data(bytes, NULL),
-	                                                               format == GDK_MEMORY_B8G8R8X8 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32,
-	                                                               gdk_texture_get_width(pixels), gdk_texture_get_height(pixels), stride);
-	static const cairo_user_data_key_t bytes_key, texture_key;
-	cairo_surface_set_user_data(surface, &bytes_key, bytes, (cairo_destroy_func_t)g_bytes_unref);
-	cairo_surface_set_user_data(surface, &texture_key, pixels, g_object_unref);
-
 	cairo_t *cr = atl_snapshot_append_cairo(snapshot, bounds);
+	static const cairo_user_data_key_t pixels_key;
+	cairo_surface_set_user_data(cairo_get_target(cr), &pixels_key, g_object_ref(pixels), g_object_unref);
+	/* The node records a snapshot of the surface, and cairo copies all pixels for its snapshots once the surface goes
+	 * away. So the texture keeps one surface for all places that show it, in every frame. */
+	static GMutex surface_mutex;
+	const GQuark surface_quark = g_quark_from_static_string("atl-cairo-surface");
+	g_mutex_lock(&surface_mutex);
+	cairo_surface_t *surface = g_object_get_qdata(G_OBJECT(pixels), surface_quark);
+	if (!surface) {
+		surface = texture_surface(pixels);
+		g_object_set_qdata_full(G_OBJECT(pixels), surface_quark, surface, (GDestroyNotify)cairo_surface_destroy);
+	}
 	cairo_pattern_t *pattern = cairo_pattern_create_for_surface(surface);
-	cairo_surface_destroy(surface);
 	cairo_pattern_set_extend(pattern, CAIRO_EXTEND_PAD);
-	if (scale_x > 0) // the default looks at more pixels to make a picture smaller, which the copy has done
+	if (nearest) {
+		cairo_pattern_set_filter(pattern, CAIRO_FILTER_NEAREST);
+		cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE); // else lines show between tiles that do not end at whole pixels
+	} else if (scale_x > 0) { // the default looks at more pixels to make a picture smaller, which the copy has done
 		cairo_pattern_set_filter(pattern, CAIRO_FILTER_BILINEAR);
+	}
 	cairo_matrix_t matrix;
 	cairo_matrix_init_scale(&matrix, gdk_texture_get_width(pixels) / w, gdk_texture_get_height(pixels) / h);
 	cairo_matrix_translate(&matrix, -bounds->origin.x, -bounds->origin.y);
@@ -548,6 +580,79 @@ void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, con
 	cairo_rectangle(cr, bounds->origin.x, bounds->origin.y, w, h);
 	cairo_fill(cr);
 	cairo_destroy(cr);
+	g_mutex_unlock(&surface_mutex);
+	g_object_unref(pixels);
+}
+
+struct texture_part {
+	int x, y, width, height;
+};
+
+static guint texture_part_hash(gconstpointer key)
+{
+	const struct texture_part *part = key;
+	return ((part->x * 31u + part->y) * 31u + part->width) * 31u + part->height;
+}
+
+static gboolean texture_part_equal(gconstpointer a, gconstpointer b)
+{
+	return !memcmp(a, b, sizeof(struct texture_part));
+}
+
+#define MAX_TEXTURE_PARTS 4096
+
+/* A small part of a texture as a texture of its own on the same pixels, for maps of tiles from one picture: GSK's
+ * cairo renderer goes through all pixels of a texture for each place that shows a part of it. The same part is the
+ * same texture in the next frame, so GSK sees what has not changed. NULL: draw the whole texture under a clip. A new
+ * reference. */
+GdkTexture *atl_texture_part(GdkTexture *texture, int x, int y, int width, int height)
+{
+	if (!draws_with_cairo() || !GDK_IS_MEMORY_TEXTURE(texture) || width <= 0 || height <= 0
+	    || (gint64)width * height >= CAIRO_SURFACE_MIN_PIXELS || x < 0 || y < 0
+	    || x > gdk_texture_get_width(texture) - width || y > gdk_texture_get_height(texture) - height)
+		return NULL;
+	GdkMemoryFormat format = gdk_texture_get_format(texture);
+	switch (format) {
+		case GDK_MEMORY_B8G8R8A8_PREMULTIPLIED:
+		case GDK_MEMORY_R8G8B8A8_PREMULTIPLIED:
+		case GDK_MEMORY_B8G8R8A8:
+		case GDK_MEMORY_R8G8B8A8:
+		case GDK_MEMORY_B8G8R8X8:
+		case GDK_MEMORY_R8G8B8X8:
+			break;
+		default:
+			return NULL;
+	}
+
+	static GMutex mutex;
+	const GQuark quark = g_quark_from_static_string("atl-texture-parts");
+	const struct texture_part key = {x, y, width, height};
+	g_mutex_lock(&mutex);
+	GHashTable *parts = g_object_get_qdata(G_OBJECT(texture), quark);
+	if (!parts) {
+		parts = g_hash_table_new_full(texture_part_hash, texture_part_equal, g_free, g_object_unref);
+		g_object_set_qdata_full(G_OBJECT(texture), quark, parts, (GDestroyNotify)g_hash_table_unref);
+	}
+	GdkTexture *part = g_hash_table_lookup(parts, &key);
+	if (part) {
+		g_object_ref(part);
+	} else {
+		/* the downloader hands out the texture's own bytes when no conversion is needed */
+		GdkTextureDownloader *downloader = gdk_texture_downloader_new(texture);
+		gdk_texture_downloader_set_format(downloader, format);
+		gsize stride;
+		GBytes *bytes = gdk_texture_downloader_download_bytes(downloader, &stride);
+		gdk_texture_downloader_free(downloader);
+		GBytes *part_bytes = g_bytes_new_from_bytes(bytes, y * stride + x * 4, (height - 1) * stride + width * 4);
+		g_bytes_unref(bytes);
+		part = gdk_memory_texture_new(width, height, format, part_bytes, stride);
+		g_bytes_unref(part_bytes);
+		if (g_hash_table_size(parts) >= MAX_TEXTURE_PARTS)
+			g_hash_table_remove_all(parts);
+		g_hash_table_insert(parts, g_memdup2(&key, sizeof(key)), g_object_ref(part));
+	}
+	g_mutex_unlock(&mutex);
+	return part;
 }
 
 /* The PangoContext for text in the current thread. Pango font maps are not thread-safe: only the main thread uses

@@ -5,6 +5,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.util.Enumeration;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -41,12 +43,14 @@ import org.objectweb.asm.tree.VarInsnNode;
  *   logs       short body with a stub text (stub, not implemented, unimplemented, TODO, FIXME)
  * Constructors, static initializers, abstract, native, bridge and synthetic methods are left alone. TABLE gets one
  * line per stub: id, class, method, signature, kind.
+ *
+ * The lambdas of all classes become classes of their own on the way (see LambdaClasses).
  */
 public class StubHitsInstrumenter {
 	static final String HITS = "android/atl/ATLStubHits";
 	static final Pattern STUBTEXT = Pattern.compile("stub|not implemented|unimplemented|\\btodo\\b|fixme", Pattern.CASE_INSENSITIVE);
 	static final int SHORT = 24; // instructions of a "short" body (atl-doctor: at most 3 statements, no loop)
-	static int next = 0;
+	static int next = 0, lambdaCount = 0;
 
 	public static void main(String[] args) throws IOException {
 		if (args.length != 3) {
@@ -59,16 +63,24 @@ public class StubHitsInstrumenter {
 			for (Enumeration<? extends ZipEntry> e = in.entries(); e.hasMoreElements();) {
 				ZipEntry ze = e.nextElement();
 				byte[] data = read(in.getInputStream(ze));
+				Map<String, byte[]> lambdas = new TreeMap<>();
 				if (ze.getName().endsWith(".class"))
-					data = instrument(data, table);
-				ZipEntry oe = new ZipEntry(ze.getName());
-				oe.setTime(ze.getTime()); // reproducible like the input
-				out.putNextEntry(oe);
-				out.write(data);
-				out.closeEntry();
+					data = instrument(data, table, lambdas);
+				write(out, ze.getName(), ze.getTime(), data);
+				for (Map.Entry<String, byte[]> lambda : lambdas.entrySet())
+					write(out, lambda.getKey() + ".class", ze.getTime(), lambda.getValue());
+				lambdaCount += lambdas.size();
 			}
 		}
-		System.err.println("stub hits: " + next + " stub methods instrumented");
+		System.err.println("stub hits: " + next + " stub methods instrumented, " + lambdaCount + " lambdas made classes");
+	}
+
+	static void write(ZipOutputStream out, String name, long time, byte[] data) throws IOException {
+		ZipEntry e = new ZipEntry(name);
+		e.setTime(time); // reproducible like the input
+		out.putNextEntry(e);
+		out.write(data);
+		out.closeEntry();
 	}
 
 	static byte[] read(InputStream is) throws IOException {
@@ -79,12 +91,13 @@ public class StubHitsInstrumenter {
 		return b.toByteArray();
 	}
 
-	static byte[] instrument(byte[] data, PrintWriter table) {
+	static byte[] instrument(byte[] data, PrintWriter table, Map<String, byte[]> lambdas) {
 		ClassNode cn = new ClassNode();
 		new ClassReader(data).accept(cn, 0);
 		if (cn.name.equals(HITS) || (cn.access & Opcodes.ACC_INTERFACE) != 0 && cn.methods.isEmpty())
 			return data;
-		boolean changed = false;
+		lambdas.putAll(LambdaClasses.convert(cn));
+		boolean changed = !lambdas.isEmpty();
 		for (MethodNode m : cn.methods) {
 			String kind = kind(m);
 			if (kind == null)

@@ -873,6 +873,11 @@ public class Paint {
 		return native_get_font_metrics_int(paint, fmi);
 	}
 
+	/** @hide */
+	public boolean atl_hasShadowLayer() {
+		return shadow_layer_radius > 0;
+	}
+
 	public void setShadowLayer(float radius, float dx, float dy, int shadowColor) {
 		setShadowLayer(radius, dx, dy, Color.pack(shadowColor));
 	}

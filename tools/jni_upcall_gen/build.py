@@ -11,6 +11,7 @@ MVN_TMP_DIR = "/dev/shm/junk"
 srcs = [
 	"JNIUpcallWrapperGenerator.java",
 	"StubHitsInstrumenter.java",
+	"LambdaClasses.java",
 ]
 
 deps = [

@@ -305,6 +305,7 @@ public class SurfaceView extends View {
 			GskCanvas canvas = new GskCanvas(native_createSnapshot());
 			canvas.width = surfaceWidth();
 			canvas.height = surfaceHeight();
+			canvas.clipped = true;
 			canvas.offscreen = true; // as in Surface.lockCanvas()
 			return canvas;
 		}

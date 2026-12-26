@@ -27,6 +27,14 @@ public class GskCanvas extends DisplayListCanvas {
 	/* AOSP RecordingCanvas: the size of what is recorded (the view or render node), set before drawing */
 	public int width = 0;
 	public int height = 0;
+	/* nothing that is drawn outside of that size shows: the parent clips its children, or it is a surface */
+	public boolean clipped = false;
+	/* the clip of each save level in the coordinates of the view, null for the size above */
+	private final java.util.ArrayList<RectF> clip_stack = new java.util.ArrayList<>();
+	/* the current matrix and the clip seen through it; valid until one of the two changes */
+	private final float[] matrix_values = new float[9];
+	private final RectF local_clip = new RectF();
+	private boolean local_valid;
 	private static Boolean can_composite;
 
 	/* GTK >= 4.22: Porter-Duff modes are drawn with GSK composite nodes */
@@ -47,6 +55,7 @@ public class GskCanvas extends DisplayListCanvas {
 	public GskCanvas(long snapshot) {
 		this.snapshot = snapshot;
 		state_stack.push(new Matrix());
+		clip_stack.add(null);
 		/* the unit of a GTK snapshot is a logical pixel, which ATL gives the device density */
 		setDensity(android.util.DisplayMetrics.DENSITY_DEVICE);
 	}
@@ -66,6 +75,16 @@ public class GskCanvas extends DisplayListCanvas {
 	 * that draws with this canvas has drawn. */
 	@Export
 	public void finishRecording(Object owner) {
+		try {
+			closeRecording(owner);
+		} finally {
+			state_stack.peek().reset();
+			clip_stack.set(clip_stack.size() - 1, null);
+			local_valid = false;
+		}
+	}
+
+	private void closeRecording(Object owner) {
 		int saves = getSaveCount() - 1;
 		int clips = (push_history != null && push_history.length > 1) ? push_history[1] : 0;
 		if (saves == 0 && clips == 0)
@@ -97,6 +116,7 @@ public class GskCanvas extends DisplayListCanvas {
 	public int save() {
 		native_save(snapshot);
 		state_stack.push(new Matrix(state_stack.peek()));
+		clip_stack.add(clip_stack.get(clip_stack.size() - 1));
 		return getSaveCount() - 1;
 	}
 
@@ -114,6 +134,8 @@ public class GskCanvas extends DisplayListCanvas {
 			layers--;
 		}
 		state_stack.pop();
+		clip_stack.remove(clip_stack.size() - 1);
+		local_valid = false;
 		native_restore(snapshot);
 	}
 
@@ -299,12 +321,14 @@ public class GskCanvas extends DisplayListCanvas {
 	public void translate(float dx, float dy) {
 		native_translate(snapshot, dx, dy);
 		state_stack.peek().preTranslate(dx, dy);
+		local_valid = false;
 	}
 
 	@Override
 	public void rotate(float degrees) {
 		native_rotate(snapshot, degrees);
 		state_stack.peek().preRotate(degrees);
+		local_valid = false;
 	}
 
 	@Override
@@ -316,6 +340,7 @@ public class GskCanvas extends DisplayListCanvas {
 			native_scale(snapshot, sx, sy);
 		}
 		state_stack.peek().preScale(sx, sy);
+		local_valid = false;
 	}
 
 	@Override
@@ -329,6 +354,7 @@ public class GskCanvas extends DisplayListCanvas {
 			else
 				native_concat(snapshot, matrix.native_instance);
 			state_stack.peek().preConcat(matrix);
+			local_valid = false;
 		}
 	}
 
@@ -346,7 +372,7 @@ public class GskCanvas extends DisplayListCanvas {
 		else if (push_history.length <= save_count)
 			push_history = Arrays.copyOf(push_history, save_count + 1);
 		push_history[save_count]++;
-		return right > left && bottom > top;
+		return narrowClip(new RectF(left, top, right, bottom));
 	}
 
 	@Override
@@ -360,22 +386,155 @@ public class GskCanvas extends DisplayListCanvas {
 		push_history[save_count]++;
 		RectF bounds = new RectF();
 		path.computeBounds(bounds, true);
-		return path.isInverseFillType() || !bounds.isEmpty();
+		return path.isInverseFillType() || narrowClip(bounds);
+	}
+
+	/* keeps the bounds of what the clip leaves; false if that is nothing */
+	private boolean narrowClip(RectF rect) {
+		int top = clip_stack.size() - 1;
+		RectF clip = clip_stack.get(top);
+		if (clip == null && width > 0 && height > 0)
+			clip = new RectF(0, 0, width, height);
+		boolean empty = !(rect.right > rect.left && rect.bottom > rect.top);
+		if (!empty) {
+			state_stack.peek().mapRect(rect);
+			empty = clip != null && !rect.intersect(clip);
+		}
+		if (empty)
+			rect.set(0, 0, 0, 0);
+		clip_stack.set(top, rect);
+		local_valid = false;
+		return !empty;
+	}
+
+	/* fills matrix_values and local_clip; without a known size the clip has no bounds */
+	private void updateLocal() {
+		if (local_valid)
+			return;
+		Matrix matrix = state_stack.peek();
+		matrix.getValues(matrix_values);
+		RectF clip = clip_stack.get(clip_stack.size() - 1);
+		if (clip != null)
+			local_clip.set(clip);
+		else if (width > 0 && height > 0)
+			local_clip.set(0, 0, width, height);
+		else
+			local_clip.set(-1e9f, -1e9f, 1e9f, 1e9f);
+		if (!local_clip.isEmpty()) {
+			Matrix inverse = new Matrix();
+			if (matrix_values[6] != 0 || matrix_values[7] != 0) // perspective
+				local_clip.set(-1e9f, -1e9f, 1e9f, 1e9f);
+			else if (matrix.invert(inverse))
+				inverse.mapRect(local_clip);
+			else
+				local_clip.setEmpty();
+		}
+		local_valid = true;
+	}
+
+	/* AOSP SkiaCanvas::getClipBounds() */
+	@Override
+	public boolean getClipBounds(Rect outRect) {
+		if (clip_stack.get(clip_stack.size() - 1) == null && (width <= 0 || height <= 0))
+			return super.getClipBounds(outRect);
+		updateLocal();
+		if (outRect != null)
+			outRect.set(Math.round(local_clip.left), Math.round(local_clip.top), Math.round(local_clip.right), Math.round(local_clip.bottom));
+		return !local_clip.isEmpty();
+	}
+
+	/* AOSP SkCanvas::quickReject(): surely nothing of the area is inside of the clip */
+	@Override
+	public boolean quickReject(float left, float top, float right, float bottom) {
+		updateLocal();
+		return !(left < local_clip.right && right > local_clip.left && top < local_clip.bottom && bottom > local_clip.top);
+	}
+
+	@Override
+	public boolean quickReject(float left, float top, float right, float bottom, EdgeType type) {
+		return quickReject(left, top, right, bottom);
+	}
+
+	@Override
+	public boolean quickReject(RectF rect) {
+		return quickReject(rect.left, rect.top, rect.right, rect.bottom);
+	}
+
+	@Override
+	public boolean quickReject(RectF rect, EdgeType type) {
+		return quickReject(rect);
+	}
+
+	@Override
+	public boolean quickReject(Path path) {
+		if (path.isInverseFillType())
+			return false;
+		RectF bounds = new RectF();
+		path.computeBounds(bounds, true);
+		return quickReject(bounds);
+	}
+
+	@Override
+	public boolean quickReject(Path path, EdgeType type) {
+		return quickReject(path);
+	}
+
+	/* whether a drawing that covers just this area can be left out. A game may draw its whole map and leave it to
+	 * the canvas to find the tiles in the window (Andropolis: 12000 for each picture) */
+	private boolean unseen(float left, float top, float right, float bottom, Paint paint) {
+		if (!clipped || (paint != null && (paint.getMaskFilter() != null || paint.atl_hasShadowLayer())))
+			return false;
+		return quickReject(left - 1, top - 1, right + 1, bottom + 1);
 	}
 
 	@Override
 	public void drawBitmap(Bitmap bitmap, Rect src, Rect dst, Paint paint) {
+		drawBitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
+	}
+
+	@Override
+	public void drawBitmap(Bitmap bitmap, Rect src, RectF dst, Paint paint) {
+		drawBitmap(bitmap, src, dst.left, dst.top, dst.right, dst.bottom, paint);
+	}
+
+	/* Skia without antialiasing fills the pixels whose centers are inside, so tiles that share an edge leave no line
+	 * between them wherever that edge falls: v, moved to the nearest edge of a pixel.
+	 * Unfiltered pictures are laid out in squares as well and get the same with antialiasing */
+	private static float snap(float v, float scale, float translate) {
+		return (Math.round(v * scale + translate) - translate) / scale;
+	}
+
+	@Override
+	protected void drawBitmap(Bitmap bitmap, Rect src, float dst_left, float dst_top, float dst_right, float dst_bottom, Paint paint) {
 		/* AOSP BaseCanvas.throwIfCannotDraw() (its recycled check is left out: ATL's own code may still draw
 		 * bitmaps it has recycled internally) */
 		if (!bitmap.isPremultiplied() && bitmap.getConfig() == Bitmap.Config.ARGB_8888 && bitmap.hasAlpha())
 			throw new RuntimeException("Canvas: trying to use a non-premultiplied bitmap " + bitmap);
+		if (unseen(dst_left, dst_top, dst_right, dst_bottom, paint))
+			return;
+		final float left, top, right, bottom;
+		updateLocal();
+		if ((paint == null || !paint.isAntiAlias() || !paint.isFilterBitmap()) && matrix_values[1] == 0 && matrix_values[3] == 0 && matrix_values[0] != 0 && matrix_values[4] != 0
+		    && matrix_values[6] == 0 && matrix_values[7] == 0) {
+			left = snap(dst_left, matrix_values[0], matrix_values[2]);
+			top = snap(dst_top, matrix_values[4], matrix_values[5]);
+			right = snap(dst_right, matrix_values[0], matrix_values[2]);
+			bottom = snap(dst_bottom, matrix_values[4], matrix_values[5]);
+		} else {
+			left = dst_left;
+			top = dst_top;
+			right = dst_right;
+			bottom = dst_bottom;
+		}
+		if (!(right > left && bottom > top))
+			return;
 		/* Skia draws an alpha-only bitmap as a mask, any other one as its rectangle with the bitmap as shader */
 		if (drawComposited(paint, p -> {
 			if (bitmap.getConfig() == Bitmap.Config.ALPHA_8)
-				drawBitmap(bitmap, src, dst, p);
+				drawBitmap(bitmap, src, left, top, right, bottom, p);
 			else
-				native_drawRect(snapshot, dst.left, dst.top, dst.right, dst.bottom, p.paint);
-		}, p -> drawBitmap(bitmap, src, dst, p)))
+				native_drawRect(snapshot, left, top, right, bottom, p.paint);
+		}, p -> drawBitmap(bitmap, src, left, top, right, bottom, p)))
 			return;
 		/* an alpha-only bitmap is a mask for the paint's color or shader (the native cairo drawing does the color itself) */
 		if (bitmap.getConfig() == Bitmap.Config.ALPHA_8 && paint != null && !drawing_mask && (draws(paint.getShader()) || !drawsBlendMode())) {
@@ -386,27 +545,31 @@ public class GskCanvas extends DisplayListCanvas {
 			native_pushMask(snapshot, false);
 			drawing_mask = true;
 			try {
-				drawBitmap(bitmap, src, dst, coverageOf(paint));
+				drawBitmap(bitmap, src, left, top, right, bottom, coverageOf(paint));
 			} finally {
 				drawing_mask = false;
 			}
 			native_pop(snapshot, 1);
-			if (!fillWithShader(dst.left, dst.top, dst.right, dst.bottom, fill))
-				native_drawRect(snapshot, dst.left, dst.top, dst.right, dst.bottom, fill.paint);
+			if (!fillWithShader(left, top, right, bottom, fill))
+				native_drawRect(snapshot, left, top, right, bottom, fill.paint);
 			native_pop(snapshot, 1);
 			return;
 		}
 		/* under the bitmap's lock: another thread may change its pixels meanwhile (see Bitmap) */
 		synchronized (bitmap) {
 			if (WANTS_BITMAP_SCALE && !(this instanceof CairoCanvas)) {
-				float[] m = new float[9];
-				state_stack.peek().getValues(m);
-				native_set_bitmap_scale((float)Math.hypot(m[0], m[3]), (float)Math.hypot(m[1], m[4]));
+				native_set_bitmap_scale((float)Math.hypot(matrix_values[0], matrix_values[3]), (float)Math.hypot(matrix_values[1], matrix_values[4]));
+			}
+			/* a picture without FILTER_BITMAP_FLAG is enlarged to squares; made smaller, it is filtered all the same */
+			if (paint != null && !paint.isFilterBitmap() && !(this instanceof CairoCanvas)) {
+				int src_width = src == null ? bitmap.getWidth() : src.width(), src_height = src == null ? bitmap.getHeight() : src.height();
+				if (Math.hypot(matrix_values[0], matrix_values[3]) * (right - left) >= src_width && Math.hypot(matrix_values[1], matrix_values[4]) * (bottom - top) >= src_height)
+					native_set_bitmap_nearest();
 			}
 			if (src == null)
-				native_drawBitmap(snapshot, imageOf(bitmap), dst.left, dst.top, dst.width(), dst.height(), paint != null ? paint.paint : default_paint.paint);
+				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, paint != null ? paint.paint : default_paint.paint);
 			else
-				native_drawBitmap(snapshot, imageOf(bitmap), dst.left, dst.top, dst.width(), dst.height(), src.left, src.top, src.width(), src.height(), paint != null ? paint.paint : default_paint.paint);
+				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, src.left, src.top, src.width(), src.height(), paint != null ? paint.paint : default_paint.paint);
 		}
 	}
 
@@ -580,6 +743,8 @@ public class GskCanvas extends DisplayListCanvas {
 
 	@Override
 	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
+		if (paint != null && paint.getStyle() == Paint.Style.FILL && unseen(Math.min(left, right), Math.min(top, bottom), Math.max(left, right), Math.max(top, bottom), paint))
+			return;
 		if (drawComposited(paint, p -> drawRect(left, top, right, bottom, p), p -> drawRect(left, top, right, bottom, p)))
 			return;
 		/* without a layer (or GTK < 4.22) a Porter-Duff mode is left out, see drawComposited() */
@@ -761,9 +926,10 @@ public class GskCanvas extends DisplayListCanvas {
 	/* without a graphics card the size in which a bitmap appears is needed to draw it quickly */
 	private static final boolean WANTS_BITMAP_SCALE = native_wants_bitmap_scale();
 	private static native boolean native_wants_bitmap_scale();
+	private static native void native_set_bitmap_nearest();
 	private static native void native_set_bitmap_scale(float scale_x, float scale_y);
-	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, long paint);
-	protected native void native_drawBitmap(long snapshot, long texture, int x, int y, int width, int height, int src_x, int src_y, int src_width, int src_height, long paint);
+	protected native void native_drawBitmap(long snapshot, long texture, float x, float y, float width, float height, long paint);
+	protected native void native_drawBitmap(long snapshot, long texture, float x, float y, float width, float height, int src_x, int src_y, int src_width, int src_height, long paint);
 	protected native void native_strokeRect(long snapshot, float left, float top, float right, float bottom, long paint);
 	protected native void native_drawRect(long snapshot, float left, float top, float right, float bottom, long paint);
 	protected native void native_drawPath(long snapshot, long path, int fill_rule, boolean inverse, long paint);

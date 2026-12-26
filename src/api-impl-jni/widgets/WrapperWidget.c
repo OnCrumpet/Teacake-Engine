@@ -568,6 +568,7 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	}
 	/* AOSP order: the bounds (if the parent clips its children), the clip bounds, the outline */
 	int clips = 0;
+	gboolean clips_bounds = FALSE;
 	gboolean effect_moves = wrapper->effect_offset.x != 0 || wrapper->effect_offset.y != 0;
 	if (effect_moves) {
 		gtk_snapshot_save(snapshot);
@@ -582,6 +583,7 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	if ((wrapper->laid_out || (wrapper->real_height > 0 && wrapper->real_width > 0)) && parent_clips_children(widget)) {
 		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(0, 0, wrapper->real_width, wrapper->real_height));
 		clips++;
+		clips_bounds = TRUE;
 	}
 	if (wrapper->has_clip_bounds) {
 		gtk_snapshot_push_clip(snapshot, &wrapper->clip_bounds);
@@ -610,6 +612,7 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		/* AOSP: the view records into a canvas of its own size (Canvas.getWidth()/getHeight()) */
 		_SET_INT_FIELD(wrapper->canvas, "width", wrapper->real_width);
 		_SET_INT_FIELD(wrapper->canvas, "height", wrapper->real_height);
+		_SET_BOOL_FIELD(wrapper->canvas, "clipped", clips_bounds);
 		_SET_BOOL_FIELD(wrapper->canvas, "drew_render_node", FALSE);
 		J__View__drawWithLayer(env, wrapper->jobj, wrapper->canvas);
 		if ((*env)->ExceptionCheck(env)) {
