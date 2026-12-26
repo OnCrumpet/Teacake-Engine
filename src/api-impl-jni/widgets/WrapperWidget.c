@@ -187,7 +187,9 @@ void wrapper_widget_allocate(GtkWidget *widget, int width, int height, int basel
 
 		JNIEnv *env;
 		(*wrapper->jvm)->GetEnv(wrapper->jvm, (void **)&env, JNI_VERSION_1_6);
+		wrapper->computing_scroll = true;
 		J__View__computeScroll(env, wrapper->jobj);
+		wrapper->computing_scroll = false;
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
@@ -783,6 +785,13 @@ void wrapper_widget_set_animating(WrapperWidget *wrapper, gboolean animating)
 	}
 }
 
+static gboolean scroll_on(GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data)
+{
+	WRAPPER_WIDGET(widget)->scroll_goes_on = false;
+	gtk_widget_queue_allocate(widget);
+	return G_SOURCE_REMOVE;
+}
+
 void wrapper_widget_queue_draw(WrapperWidget *wrapper)
 {
 	wrapper->view_changed = TRUE;
@@ -795,7 +804,13 @@ void wrapper_widget_queue_draw(WrapperWidget *wrapper)
 	if (wrapper->child)
 		gtk_widget_queue_draw(wrapper->child);
 	if (wrapper->have_custom_computeScroll) {
-		atl_safe_gtk_widget_queue_allocate(GTK_WIDGET(wrapper));
+		if (!wrapper->computing_scroll) {
+			atl_safe_gtk_widget_queue_allocate(GTK_WIDGET(wrapper));
+		} else if (!wrapper->scroll_goes_on) {
+			/* GTK takes no request for an allocation from within the allocation */
+			wrapper->scroll_goes_on = true;
+			gtk_widget_add_tick_callback(GTK_WIDGET(wrapper), scroll_on, NULL, NULL);
+		}
 	}
 }
 

@@ -99,11 +99,32 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * (AOSP: ActivityResultItem, ActivityThread.handleSendResult()) */
 	private ArrayList<ResultInfo> mPendingResults;
 
+	/* AOSP: the activity whose window holds this one (LocalActivityManager), null for one with a window of its own */
+	private Activity mParent;
+
+	/** AOSP ActivityThread.startActivityNow(), Activity.attach(): an activity in a window of its parent */
+	static Activity createChild(Activity parent, Intent intent) throws ReflectiveOperationException {
+		Activity activity = ATLLoadedApp.getPrimaryApplication().createActivity(intent.getComponent().getClassName(), intent);
+		activity.mParent = parent;
+		activity.window.setContainer(parent.window);
+		return activity;
+	}
+
+	/* the activity with the window that this one is in */
+	private Activity topLevel() {
+		Activity activity = this;
+		while (activity.mParent != null)
+			activity = activity.mParent;
+		return activity;
+	}
+
 	private static final class ResultInfo {
+		final Activity target; // the one that asked, or a child of the one that gets the results
 		final int requestCode;
 		final int resultCode;
 		final Intent data;
-		ResultInfo(int requestCode, int resultCode, Intent data) {
+		ResultInfo(Activity target, int requestCode, int resultCode, Intent data) {
+			this.target = target;
 			this.requestCode = requestCode;
 			this.resultCode = resultCode;
 			this.data = data;
@@ -511,7 +532,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	protected void onResume() {
-		android.atl.ATLViewDump.resumed(this); // debugging aid (atl-doctor)
+		android.atl.ATLViewDump.resumed(topLevel()); // debugging aid (atl-doctor)
 		Slog.i(TAG, "- onResume - yay!");
 
 		dispatchActivityResumed();
@@ -672,10 +693,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	/* what finish() of the started activity does in ActivityRecord.finishIfPossible(): queue the result for
 	 * the activity that started it */
 	private void addPendingResult(int requestCode, int resultCode, Intent data) {
-		synchronized (this) {
-			if (mPendingResults == null)
-				mPendingResults = new ArrayList<ResultInfo>();
-			mPendingResults.add(new ResultInfo(requestCode, resultCode, data));
+		Activity receiver = topLevel();
+		synchronized (receiver) {
+			if (receiver.mPendingResults == null)
+				receiver.mPendingResults = new ArrayList<ResultInfo>();
+			receiver.mPendingResults.add(new ResultInfo(this, requestCode, resultCode, data));
 		}
 	}
 
@@ -692,7 +714,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			return;
 		for (ResultInfo ri : results) {
 			try {
-				dispatchActivityResult(null, ri.requestCode, ri.resultCode, ri.data, "ACTIVITY_RESULT");
+				ri.target.dispatchActivityResult(null, ri.requestCode, ri.resultCode, ri.data, "ACTIVITY_RESULT");
 			} catch (Exception e) {
 				throw new RuntimeException("Failure delivering result " + ri.resultCode + " (request " + ri.requestCode
 				                           + ") to activity " + getComponentName().toShortString() + ": " + e.toString(), e);
@@ -806,7 +828,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 					nativePauseCurrentActivity(intent);
 					final Activity activity;
 					try {
-						activity = internalCreateActivity(intent.getComponent().getClassName(), getWindow().native_window, intent);
+						activity = internalCreateActivity(intent.getComponent().getClassName(), topLevel().getWindow().native_window, intent);
 					} catch (ReflectiveOperationException e) {
 						nativeResumeCurrentActivity();
 						deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
@@ -1024,6 +1046,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * nothing */
 	@Export
 	public void finish() {
+		if (mParent != null) {
+			mParent.finishFromChild(this);
+			return;
+		}
 		int resultCode;
 		Intent resultData;
 		synchronized (this) {
@@ -1093,6 +1119,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	public Object onRetainNonConfigurationInstance() {
 		return null;
+	}
+
+	void setLastNonConfigurationInstance(Object instance) {
+		if (instance == null)
+			return;
+		mLastNonConfigurationInstances = new NonConfigurationInstances();
+		mLastNonConfigurationInstances.activity = instance;
 	}
 
 	HashMap<String, Object> getLastNonConfigurationChildInstances() {
@@ -1396,6 +1429,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				win.setTitle(title);
 			if (mActionBar != null)
 				mActionBar.setWindowTitle(title);
+			if (mParent != null)
+				mParent.onChildTitleChanged(this, title);
 		}
 	}
 
@@ -1517,6 +1552,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	/* the relaunch of the activity for a configuration change (ActivityThread.handleRelaunchActivity()
 	 * with configChanges) */
 	private void recreate(int configChanges) {
+		if (mParent != null)
+			throw new IllegalStateException("Can only be called on top-level activity");
 		mConfigChangeFlags |= configChanges;
 		mChangingConfigurations = true;
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
@@ -1592,6 +1629,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * change, otherwise ActivityThread.shouldReportChange() decides on onConfigurationChanged(). */
 	@Export
 	void ensureActivityConfiguration() {
+		if (mParent != null)
+			return; // the activity with the window follows it
 		followOrientation(isPortraitOnly());
 		ensureActivityConfiguration(getResources().getConfiguration());
 	}
@@ -1652,7 +1691,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		return (~handledConfigChanges & diff) == 0;
 	}
 
-	private Bundle performSaveInstanceState() {
+	Bundle performSaveInstanceState() {
 		Bundle outState = new Bundle();
 		dispatchActivityPreSaveInstanceState(outState);
 		onSaveInstanceState(outState);
@@ -1699,7 +1738,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	public final Activity getParent() {
-		return null;
+		return mParent;
 	}
 
 	public boolean hasWindowFocus() {
@@ -2415,7 +2454,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/* called from native code instead of onCreate() etc., with the pre and post callbacks around them */
 	@Export
-	private void performCreate(Bundle savedInstanceState) {
+	void performCreate(Bundle savedInstanceState) {
 		mFragments.attachHost(null /*parent*/);
 		mCanEnterPictureInPicture = true;
 		mCurrentConfig = new Configuration(getResources().getConfiguration());
@@ -2457,7 +2496,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	@Export
-	private void performStart() {
+	void performStart() {
 		dispatchActivityPreStarted();
 		mFragments.noteStateNotSaved();
 		mFragments.execPendingActions();
@@ -2527,7 +2566,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/* like AOSP: a stopped activity that comes back gets onRestart() before onStart() */
 	@Export
-	private void performRestart() {
+	void performRestart() {
 		mCanEnterPictureInPicture = true;
 		/* AOSP performRestart(): the cursors that were deactivated when the activity stopped, or that changed,
 		 * are requeried; one that cannot be requeried fails an app targeting API 14 and later */
@@ -2551,7 +2590,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	@Export
-	private void performResume() {
+	void performResume() {
 		android.app.usage.UsageStatsManager.reportEvent(this, android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED);
 		/* the activities of an app share one GtkWindow, which knows only the Window of the activity that
 		 * registered last (weakly, and that one is gone once its activity has finished): the lookup of a
@@ -2572,7 +2611,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	@Export
-	private void performPause() {
+	void performPause() {
 		dispatchActivityPrePaused();
 		mFragments.dispatchPause();
 		onPause();
@@ -2584,7 +2623,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	/* like AOSP's callActivityOnStop(): unless it is finishing, the activity saves its state when it is
 	 * stopped, after onStop() for apps targeting API 28 and later, before it for older ones */
 	@Export
-	private void performStop(boolean saveState) {
+	void performStop(boolean saveState) {
 		// Disallow entering picture-in-picture after the activity has been stopped
 		mCanEnterPictureInPicture = false;
 		saveState = saveState && !finishing;
@@ -2633,7 +2672,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	@Export
-	private void performDestroy() {
+	void performDestroy() {
 		/* destroyed without finish() (its window closed): the starter in another process gets RESULT_CANCELED */
 		if (remoteCaller != null && !finishing)
 			remoteCaller.finished(RESULT_CANCELED, null);

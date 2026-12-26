@@ -1,17 +1,18 @@
 package android.app;
 
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TabHost;
 import android.widget.TabWidget;
+import android.widget.TextView;
 
 /**
  * AOSP TabActivity (android16 core/java/android/app/TabActivity.java): the content must hold a TabHost with id
  * android.R.id.tabhost, which is set up in onContentChanged(); without content of its own the activity gets
- * AOSP's R.layout.tab_content. Not ported: onChildTitleChanged() (needs the LocalActivityManager of ActivityGroup,
- * which ATL's ActivityGroup does not have).
+ * AOSP's R.layout.tab_content.
  */
 public class TabActivity extends ActivityGroup {
 	private TabHost mTabHost;
@@ -94,8 +95,7 @@ public class TabActivity extends ActivityGroup {
 			    "Your content must have a TabHost whose id attribute is " +
 			    "'android.R.id.tabhost'");
 		}
-		/* AOSP: mTabHost.setup(getLocalActivityManager()); ATL's ActivityGroup has no LocalActivityManager */
-		mTabHost.setup();
+		mTabHost.setup(getLocalActivityManager());
 	}
 
 	private void ensureTabHost() {
@@ -124,6 +124,16 @@ public class TabActivity extends ActivityGroup {
 		tabHost.addView(linearLayout, new FrameLayout.LayoutParams(
 		    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 		return tabHost;
+	}
+
+	@Override
+	protected void onChildTitleChanged(Activity childActivity, CharSequence title) {
+		// Dorky implementation until we can have multiple activities running.
+		if (getLocalActivityManager().getCurrentActivity() == childActivity) {
+			View tabView = mTabHost.getCurrentTabView();
+			if (tabView instanceof TextView)
+				((TextView)tabView).setText(title);
+		}
 	}
 
 	/**

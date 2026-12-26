@@ -40,6 +40,8 @@ struct _WrapperWidget {
 	int view_node_width, view_node_height;
 	GskRenderNode *view_node;
 	bool have_custom_computeScroll;
+	bool computing_scroll;
+	bool scroll_goes_on; // computeScroll() invalidated the view: it comes again with the next frame
 	/* elevation shadow around the view's outline, drawn when shadow_z > 0 */
 	graphene_rect_t shadow_rect;
 	float shadow_radius;

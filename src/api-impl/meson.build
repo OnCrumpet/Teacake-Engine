@@ -2811,6 +2811,8 @@ srcs = [
 	'android/widget/CursorFilter.java',
 	'android/widget/CursorTreeAdapter.java',
 	'android/widget/DatePicker.java',
+	'android/widget/DatePickerCalendarDelegate.java',
+	'android/widget/DatePickerSpinnerDelegate.java',
 	'android/widget/EdgeEffect.java',
 	'android/widget/EditText.java',
 	'android/widget/ErrorPopup.java',

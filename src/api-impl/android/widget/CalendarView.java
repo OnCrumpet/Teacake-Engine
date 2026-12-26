@@ -22,7 +22,7 @@ public class CalendarView extends FrameLayout {
 	private static final String DATE_FORMAT = "MM/dd/yyyy";
 
 	private final Calendar mDate = Calendar.getInstance();
-	private final DatePicker mPicker;
+	private final DatePickerCalendarDelegate mPicker;
 	private OnDateChangeListener mOnDateChangeListener;
 
 	public CalendarView(Context context) {
@@ -39,7 +39,7 @@ public class CalendarView extends FrameLayout {
 
 	public CalendarView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		super(context, attrs, defStyleAttr, defStyleRes);
-		mPicker = new DatePicker(context);
+		mPicker = new DatePickerCalendarDelegate(null, context);
 		addView(mPicker, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 		mPicker.init(mDate.get(Calendar.YEAR), mDate.get(Calendar.MONTH), mDate.get(Calendar.DAY_OF_MONTH), (view, year, month, day) -> {
 			if (mDate.get(Calendar.YEAR) == year && mDate.get(Calendar.MONTH) == month && mDate.get(Calendar.DAY_OF_MONTH) == day)

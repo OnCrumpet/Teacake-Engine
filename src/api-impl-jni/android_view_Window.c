@@ -3,6 +3,8 @@
 #include "defines.h"
 #include "util.h"
 
+#include "widgets/WrapperWidget.h"
+
 #include "generated_headers/android_view_Window.h"
 
 JNIEXPORT void JNICALL Java_android_view_Window_set_1title(JNIEnv *env, jobject this, jlong window, jstring title_jstr)
@@ -44,6 +46,12 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1layout(JNIEnv *env, jobject
 JNIEXPORT void JNICALL Java_android_view_Window_set_1jobject(JNIEnv *env, jclass this, jlong window, jobject window_jobj)
 {
 	g_object_set_data(G_OBJECT(window), "jobject", _WEAK_REF(window_jobj));
+}
+
+/* the decor view of a window in another window (LocalActivityManager): that one's decor view takes the touches */
+JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1embedded(JNIEnv *env, jclass this, jlong decor_widget)
+{
+	WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(decor_widget))))->touch_root = FALSE;
 }
 
 JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window)

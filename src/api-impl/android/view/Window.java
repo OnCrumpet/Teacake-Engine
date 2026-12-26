@@ -281,7 +281,7 @@ public class Window {
 				/* the listeners of the new layout may already ask how large the display is (JUCE) */
 				if (native_window != 0 && callback instanceof android.app.Activity)
 					Context.native_updateDisplaySize(native_window);
-				if ((oldw != 0 || oldh != 0) && callback instanceof android.app.Activity) {
+				if ((oldw != 0 || oldh != 0) && callback instanceof android.app.Activity && mContainer == null) {
 					removeCallbacks(configurationFollowsSize);
 					postDelayed(configurationFollowsSize, 400);
 				}
@@ -1199,6 +1199,18 @@ public class Window {
 			return Window.this;
 		}
 
+		/* the window of a page in another one's (LocalActivityManager): its callback gets the keys first. A window of
+		 * its own does that before its decor view, in dispatchKeyToWindow() */
+		@Override
+		public boolean dispatchKeyEvent(KeyEvent event) {
+			final Callback cb = getCallback();
+			return mContainer != null && cb != null ? cb.dispatchKeyEvent(event) : super.dispatchKeyEvent(event);
+		}
+
+		boolean superDispatchKeyEvent(KeyEvent event) {
+			return super.dispatchKeyEvent(event);
+		}
+
 		boolean superDispatchTouchEvent(MotionEvent event) {
 			return super.dispatchTouchEvent(event);
 		}
@@ -1218,7 +1230,7 @@ public class Window {
 	}
 
 	public boolean superDispatchKeyEvent(KeyEvent event) {
-		return decorView.dispatchKeyEvent(event);
+		return ((DecorView)decorView).superDispatchKeyEvent(event);
 	}
 
 	/* like PhoneWindow.superDispatchKeyShortcutEvent() */
@@ -1630,6 +1642,7 @@ public class Window {
 			// Embedded screens never have a title.
 			mFeatures |= 1 << FEATURE_NO_TITLE;
 			container.mHasChildren = true;
+			native_set_embedded(decorView.gtkWidget());
 		}
 	}
 
@@ -2124,6 +2137,7 @@ public class Window {
 	private native void set_title(long native_window, String title);
 	public native void set_layout(long native_window, int width, int height);
 	private static native void set_jobject(long ptr, Window obj);
+	private static native void native_set_embedded(long decor_widget);
 	private native void remove_gtk_background(long native_window);
 	private native void set_screen_brightness(float brightness);
 	private native void native_set_drop_target(long decor_widget);
