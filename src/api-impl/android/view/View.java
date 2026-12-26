@@ -3495,7 +3495,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/* hidden in AOSP, looked up by AppCompat via reflection; the optional fitting is for PhoneWindow's
 	 * content listener, which ATL's window has no counterpart for */
-	public void makeOptionalFitsSystemWindows() {}
+	/* AppCompat's and the platform's window layouts */
+	public void makeOptionalFitsSystemWindows() {
+		setFlags(OPTIONAL_FITS_SYSTEM_WINDOWS, OPTIONAL_FITS_SYSTEM_WINDOWS);
+	}
 
 
 	/* AOSP View.setScrollContainer()/isScrollContainer(): PFLAG_SCROLL_CONTAINER, counted (PFLAG_SCROLL_CONTAINER_ADDED)
@@ -7695,8 +7698,12 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	/* AOSP View.fitSystemWindowsInt() and computeSystemWindowInsets() (not optional): the view takes all of
-	 * the system window insets as its padding (applyInsets()) */
+	 * the system window insets as its padding (applyInsets()). An optional one leaves them to its children where the
+	 * app draws from edge to edge, as every app does in a window without system bars: Acode's content learns only
+	 * with them that its view for the status bar has no height */
 	private boolean fitSystemWindowsInt(Rect insets) {
+		if ((mViewFlags & OPTIONAL_FITS_SYSTEM_WINDOWS) != 0)
+			return false;
 		if ((mViewFlags & FITS_SYSTEM_WINDOWS) == FITS_SYSTEM_WINDOWS) {
 			setPadding(insets.left, insets.top, insets.right, insets.bottom);
 			return new WindowInsets(insets).consumeSystemWindowInsets().isSystemWindowInsetsConsumed();

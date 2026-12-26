@@ -99,10 +99,7 @@ public final class SurfaceSyncGroup {
 	/* AOSP add(AttachedSurfaceControl, Runnable): the control's own sync group; AttachedSurfaceControl.getOrCreateSurfaceSyncGroup()
 	 * returns null by default and ATL's controls have none, so there is nothing to wait for */
 	public boolean add(@Nullable android.view.AttachedSurfaceControl attachedSurfaceControl, @Nullable Runnable runnable) {
-		if (attachedSurfaceControl == null) {
-			return false;
-		}
-		return false;
+		return attachedSurfaceControl != null; // Media3 ends the app where a view cannot be added
 	}
 
 	private boolean setParent(SurfaceSyncGroup parent) {

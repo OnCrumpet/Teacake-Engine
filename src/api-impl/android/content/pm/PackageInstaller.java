@@ -545,8 +545,15 @@ public class PackageInstaller {
 		}
 		if ("market".equals(data.getScheme())) {
 			String store = marketApp(intent);
-			if (store == null)
-				throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
+			if (store == null) {
+				/* without a store app its web page: many apps count on a store and end when there is none (RedTrigger) */
+				String query = data.getEncodedQuery();
+				if (query == null || !("details".equals(data.getHost()) || "search".equals(data.getHost())))
+					throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
+				String page = "details".equals(data.getHost()) ? "apps/details" : "search";
+				context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/" + page + "?" + query)));
+				return true;
+			}
 			android.atl.ATLLoadedAppManager.startInstalledApp(context.getPackageName(), store, data.toString());
 			return true;
 		}
