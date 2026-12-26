@@ -886,9 +886,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	public void setTypeface(Typeface tf) {
+		if (tf == typeface && tf == paint.getTypeface())
+			return;
 		typeface = tf;
 		paint.setTypeface(tf);
-		gtk(() -> native_setTypeface(widget, tf));
+		gtk(() -> native_setTypeface(widget, tf, getMeasuredWidth() > 0));
+		/* AppCompat sets a font of the app once it is loaded, after the text was measured with another one (PassVault) */
+		requestLayout();
 	}
 	/* AOSP keeps the spacing for its layouts and getLineHeight(); the GtkLabel does not space its lines by it */
 	private float mSpacingMult = 1.0f;
@@ -1469,7 +1473,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	};
 
 	private native void native_setCompoundDrawablePadding(long widget, int pad);
-	private native void native_setTypeface(long widget, Typeface tf);
+	private native void native_setTypeface(long widget, Typeface tf, boolean measured);
 
 	protected native void native_setCompoundDrawables(long widget, Drawable left, Drawable top, Drawable right, Drawable bottom);
 

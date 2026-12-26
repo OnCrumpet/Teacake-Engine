@@ -94,7 +94,26 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTextColor(JNIEnv 
 
 /* family, weight and slant of the typeface as per-widget CSS, which also reaches the
  * label of buttons and the text of entries; the family is only known for app fonts */
-JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTypeface(JNIEnv *env, jobject this, jlong widget_ptr, jobject typeface)
+/* A label that was measured before learns its new font from CSS only in the next frame; the view measures it again
+ * sooner and would keep the width of the old font. */
+static void change_font_now(GtkLabel *label, const char *family, int weight, gboolean italic)
+{
+	PangoContext *context = gtk_widget_get_pango_context(GTK_WIDGET(label));
+	PangoFontDescription *font = pango_font_description_copy(pango_context_get_font_description(context));
+	if (family)
+		pango_font_description_set_family(font, family);
+	pango_font_description_set_weight(font, weight);
+	pango_font_description_set_style(font, italic ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
+	pango_context_set_font_description(context, font);
+	pango_font_description_free(font);
+	/* new attributes drop the layout of the label */
+	PangoAttrList *old_attrs = gtk_label_get_attributes(label);
+	PangoAttrList *attrs = old_attrs ? pango_attr_list_copy(old_attrs) : pango_attr_list_new();
+	gtk_label_set_attributes(label, attrs);
+	pango_attr_list_unref(attrs);
+}
+
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTypeface(JNIEnv *env, jobject this, jlong widget_ptr, jobject typeface, jboolean measured)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 	GtkStyleContext *style_context = gtk_widget_get_style_context(widget);
@@ -108,6 +127,9 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTypeface(JNIEnv *
 
 	jstring family = _GET_OBJ_FIELD(typeface, "family", "Ljava/lang/String;");
 	const char *family_str = family ? (*env)->GetStringUTFChars(env, family, NULL) : NULL;
+	GtkLabel *label = measured ? box_get_label(env, widget) : NULL;
+	if (label)
+		change_font_now(label, family_str, _GET_INT_FIELD(typeface, "weight"), _GET_BOOL_FIELD(typeface, "italic"));
 	char *family_css = family_str ? g_markup_printf_escaped("font-family: \"%s\";", family_str) : g_strdup("");
 	if (family_str)
 		(*env)->ReleaseStringUTFChars(env, family, family_str);
