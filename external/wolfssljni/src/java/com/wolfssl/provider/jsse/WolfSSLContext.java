@@ -233,6 +233,24 @@ public class WolfSSLContext extends SSLContextSpi {
         }
     }
 
+    /**
+     * The key itself for one from AndroidKeyStore, which does not hand out its
+     * encoded form. Android's TLS signs with such a key through a Signature;
+     * native wolfSSL wants the key, which ATL keeps inside.
+     */
+    private static PrivateKey keyMaterial(PrivateKey key) throws Exception {
+        for (Class<?> c = key == null ? null : key.getClass(); c != null;
+             c = c.getSuperclass()) {
+            if (c.getName().equals(
+                    "android.security.keystore.AndroidKeyStorePrivateKey")) {
+                java.lang.reflect.Field inner = c.getDeclaredField("key");
+                inner.setAccessible(true);
+                return (PrivateKey)inner.get(key);
+            }
+        }
+        return key;
+    }
+
     private void LoadClientKeyAndCertChain() throws Exception {
 
         int ret, offset;
@@ -273,10 +291,13 @@ public class WolfSSLContext extends SSLContextSpi {
         }
 
         /* client private key */
-        PrivateKey privKey = km.getPrivateKey(alias);
+        PrivateKey privKey = keyMaterial(km.getPrivateKey(alias));
 
         if (privKey != null) {
             byte[] privKeyEncoded = privKey.getEncoded();
+            if (privKeyEncoded == null) {
+                throw new Exception("Private key cannot be exported");
+            }
             if (!privKey.getFormat().equals("PKCS#8")) {
                 throw new Exception("Private key is not in PKCS#8 format");
             }
