@@ -28,6 +28,7 @@ MAX_RESTARTS = 5        # per start, against an app that restarts in a loop
 # status: ART's line for a fatal signal (runtime_common.cc HandleUnexpectedSignalCommonDump; when the dump itself
 # faults, the handler is re-entered and hard-exits with status 1), and the graphics driver losing the GPU.
 FATAL_SIGNAL_RE = re.compile(rb"Fatal signal (\d{1,2}) \(SIG")
+SELF_EXIT_RE = re.compile(rb"System\.exit called, status: \d+")      # ART: the app itself asked for the end
 GPU_LOST_RE = re.compile(rb"VK_ERROR_DEVICE_LOST|GPU faulted or hung")
 SCAN_OVERLAP = 64       # a line split between two reads
 
@@ -97,7 +98,8 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
             ended: dict | None = None, confine: Callable[[], None] | None = None,
             renew: Callable[[], tuple[dict[str, str], Callable[[], None] | None]] | None = None) -> int:
     """ATL's exit status (128+N for signal N, also when ART reported a fatal signal N and then hard-exited);
-    `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU;
+    `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU, and "itself": True if
+    the app called System.exit();
     `confine` runs in the new process before ATL (confine.py);
     `renew` gives the environment and `confine` anew when the app starts again: the user may have allowed more."""
     logf = None
@@ -128,6 +130,8 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
         rc = -seen["signal"]
     if ended is not None and seen.get("gpu_lost"):
         ended["gpu_lost"] = True
+    if ended is not None and seen.get("itself"):
+        ended["itself"] = True
     sig_name = None
     if rc < 0:
         try:
@@ -201,6 +205,8 @@ def _run_once(cmd: list[str], env: dict[str, str], log: Path | None, logf, seen:
                 seen.setdefault("signal", int(m.group(1)))
             if GPU_LOST_RE.search(text):
                 seen["gpu_lost"] = True
+            if SELF_EXIT_RE.search(text):
+                seen["itself"] = True
             tail = text[-SCAN_OVERLAP:]
         rc = proc.wait()
     finally:

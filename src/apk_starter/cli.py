@@ -808,7 +808,7 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
                 rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply, renew)
         else:
             rc = run_atl(cmd, child_env, None, {}, ended)
-        _tell_crash(env, info.label, rc, ended.get("gpu_lost", False))
+        _tell_crash(env, info.label, rc, ended.get("gpu_lost", False), ended.get("itself", False))
         return rc
     finally:
         if running is not None:                     # the app can be opened again while this process still compiles
@@ -981,11 +981,12 @@ def refresh_menu_entries(paths: Paths, lang: str | None, renewing: Callable[[str
     return renewed
 
 
-def _tell_crash(env: Mapping[str, str], label: str, rc: int, gpu_lost: bool = False) -> None:
+def _tell_crash(env: Mapping[str, str], label: str, rc: int, gpu_lost: bool = False,
+                itself: bool = False) -> None:
     """Started from the menu entry, a crash ends the window without a word: say it in a small window. The
     starter's window says it itself for the apps it starts (APK_STARTER_FROM_WINDOW)."""
     from .gui_model import crash_meaning
-    meaning = crash_meaning(True, rc, gpu_lost)
+    meaning = crash_meaning(True, rc, gpu_lost, itself)
     if meaning is None or env.get("APK_STARTER_FROM_WINDOW"):
         return
     from . import install_request

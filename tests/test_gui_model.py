@@ -106,6 +106,7 @@ def test_crash_meaning_only_for_real_crashes():
     assert crash_meaning(True, 0) is None and crash_meaning(True, 128 + 15) is None and crash_meaning(False, 15) is None
     assert "10" in crash_meaning(True, 10) and "ATL" in crash_meaning(True, 1)
     assert "3" in crash_meaning(True, 3)
+    assert "itself" in crash_meaning(True, 1, itself=True) and crash_meaning(True, 0, itself=True) is None
     assert crash_meaning(True, 128 + 11).startswith("SIGSEGV") and crash_meaning(False, 6).startswith("SIGABRT")
     assert "memory" in crash_meaning(True, 128 + 9)
     assert "GPU" in crash_meaning(True, 128 + 11, gpu_lost=True) and crash_meaning(True, 0, gpu_lost=True) is None
