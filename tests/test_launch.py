@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import struct
 import pytest
 
 from apk_starter.apkinfo import ApkInfo
@@ -113,3 +114,20 @@ def test_what_gtk_draws_with(tmp_path):
     (tmp_path / "nvidiactl").touch()
     choose_graphics(env, tmp_path)
     assert env == {"GSK_RENDERER": "gl", "GDK_DISABLE": "vulkan"}
+
+
+def test_font_gets_the_family_name_of_androids(tmp_path):
+    from apk_starter.androidroot import _renamed
+    head = bytes(8) + b"\1\2\3\4" + bytes(42)
+    tables = {b"glyf": b"abcde", b"head": head, b"name": b"old"}
+    start, directory, body = 12 + 16 * len(tables), b"", b""
+    for tag, content in tables.items():
+        directory += tag + struct.pack(">3I", 0, start + len(body), len(content))
+        body += content + bytes(-len(content) % 4)
+    font = tmp_path / "font.ttf"
+    font.write_bytes(b"\0\1\0\0" + struct.pack(">4H", len(tables), 0, 0, 0) + directory + body)
+    made = _renamed(font, "Droid Sans Mono")
+    assert "Droid Sans Mono".encode("utf-16-be") in made and b"old" not in made
+    assert sum(struct.unpack(f">{len(made) // 4}I", made)) & 0xffffffff == 0xb1b0afba     # as the spec asks for
+    font.write_bytes(b"OTTO" + font.read_bytes()[4:])
+    assert _renamed(font, "Droid Sans Mono") == b""

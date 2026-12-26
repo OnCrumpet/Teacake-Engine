@@ -153,8 +153,10 @@ def _run_once(cmd: list[str], env: dict[str, str], log: Path | None, logf, seen:
     """One ATL process: its exit status (negative: the signal) and the last byte of its output; `seen` gets
     the fatal signal ART reported and whether the GPU was lost. The output goes on to stderr (and the log)."""
     try:
+        # As on Android, where apps start in "/": Tuta finds its page only there, and the home folder's name is no app's
+        # business
         proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                preexec_fn=confine)
+                                preexec_fn=confine, cwd="/")
     except FileNotFoundError:
         if logf:
             logf.close()

@@ -77,6 +77,8 @@ FONTS = {
     "NotoColorEmoji.ttf": ("emoji", "und-Zsye"),
     "NotoSansSymbols-Regular-Subsetted2.ttf": ("sans:regular:charset=2939", "und-Zsym"),    # arrows of games
 }
+# The fonts whose family name is asked for as well, not only the file's
+NAMED = {"DroidSansMono.ttf": "Droid Sans Mono"}
 # Other names for the families, as in Android's fonts.xml (frameworks/base/data/fonts/fonts.xml)
 ALIASES = (("sans-serif-thin", 100), ("sans-serif-light", 300), ("sans-serif-medium", 500), ("sans-serif-black", 900),
            ("arial", 0), ("helvetica", 0), ("tahoma", 0), ("verdana", 0), ("sans-serif-condensed", 0))
@@ -119,6 +121,39 @@ def _time_zones(zoneinfo: Path, root: Path) -> None:
     _link(root / TZDATA[1], os.path.relpath(file, (root / TZDATA[1]).parent))
 
 
+def _renamed(font: Path, family: str) -> bytes:
+    """A TrueType font under another family name (Emacs looks for the name inside the files), b"" if it is another kind
+    of font. OpenType spec, "Organization of an OpenType Font" and "name"."""
+    data = font.read_bytes()
+    count = int.from_bytes(data[4:6], "big")
+    tables = {data[at:at + 4]: struct.unpack(">2I", data[at + 8:at + 16]) for at in range(12, 12 + 16 * count, 16)}
+    if data[:4] != b"\0\1\0\0" or b"glyf" not in tables:
+        return b""
+    contents = {tag: data[start:start + length] for tag, (start, length) in tables.items() if tag != b"DSIG"}
+    records, strings = b"", b""
+    for number, text in ((1, family), (2, "Regular"), (4, family), (6, family.replace(" ", ""))):
+        value = text.encode("utf-16-be")
+        records += struct.pack(">6H", 3, 1, 0x409, number, len(value), len(strings))
+        strings += value
+    contents[b"name"] = struct.pack(">3H", 0, 4, 6 + len(records)) + records + strings
+
+    def checksum(part: bytes) -> int:
+        part += b"\0" * (-len(part) % 4)
+        return sum(struct.unpack(f">{len(part) // 4}I", part)) & 0xffffffff
+
+    contents[b"head"] = contents[b"head"][:8] + bytes(4) + contents[b"head"][12:]        # its sum over the whole file
+    power = len(contents).bit_length() - 1
+    header = data[:4] + struct.pack(">4H", len(contents), 16 << power, power, 16 * (len(contents) - (1 << power)))
+    start, body = 12 + 16 * len(contents), b""
+    for tag, content in sorted(contents.items()):
+        header += tag + struct.pack(">3I", checksum(content), start + len(body), len(content))
+        body += content + b"\0" * (-len(content) % 4)
+    whole = bytearray(header + body)
+    at = start + body.index(contents[b"head"]) + 8
+    whole[at:at + 4] = struct.pack(">I", (0xb1b0afba - checksum(bytes(whole))) & 0xffffffff)
+    return bytes(whole)
+
+
 def _fonts(paths: Paths, system: Path) -> None:
     """/system/fonts and the list of its fonts, /system/etc/fonts.xml, which Flutter's apps read."""
     folder = system / "fonts"
@@ -133,7 +168,10 @@ def _fonts(paths: Paths, system: Path) -> None:
         file, _, index = process.communicate()[0].partition("\n")
         # A collection of fonts only if it is one: games ask for the font of a language by its number in there
         if file and (not name.endswith(".ttc") or file.endswith((".ttc", ".otc"))):
-            (folder / name).symlink_to(file)
+            if not (own := name in NAMED and _renamed(Path(file), NAMED[name])):
+                (folder / name).symlink_to(file)
+            else:
+                (folder / name).write_bytes(own)
             found[name] = file, int(index or 0) & 0xffff      # above it: a variable font's named instance
     roboto = paths.prefix / "share/atl/fonts/Roboto-Regular.ttf"
     if roboto.is_file():
