@@ -1055,6 +1055,9 @@ public final class LocationRequest implements Parcelable {
          */
         public @NonNull Builder setMinUpdateIntervalMillis(
                 @IntRange(from = 0) long minUpdateIntervalMillis) {
+            /* ATL: some versions of androidx' LocationRequestCompat hand on their own -1 for "not set" (Kotori) */
+            if (minUpdateIntervalMillis == IMPLICIT_MIN_UPDATE_INTERVAL)
+                return clearMinUpdateIntervalMillis();
             mMinUpdateIntervalMillis = Preconditions.checkArgumentInRange(minUpdateIntervalMillis,
                     0, Long.MAX_VALUE, "minUpdateIntervalMillis");
             return this;
