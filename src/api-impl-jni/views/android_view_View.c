@@ -6,6 +6,7 @@
 #include "../defines.h"
 #include "../util.h"
 
+#include "../../libandroid/choreographer.h"
 #include "../app/android_app_Activity.h"
 #include "../views/AndroidLayout.h"
 #include "../widgets/AtlEdit.h"
@@ -265,7 +266,9 @@ static bool call_ontouch_callback(WrapperWidget *wrapper, int action, struct poi
 	_SET_INT_FIELD(motion_event, "buttonState", button_state);
 	_SET_INT_FIELD(motion_event, "metaState", meta_state(event));
 
+	atl_main_thread_in_app(true);
 	ret = view_dispatch_motionevent(env, wrapper, phase, motion_event, event, action);
+	atl_main_thread_in_app(false);
 
 	(*env)->DeleteLocalRef(env, motion_event);
 
@@ -292,7 +295,9 @@ static void call_hover_callback(jobject this, int action, float x, float y, floa
 	jfloatArray coords = (*env)->NewFloatArray(env, 4);
 	(*env)->SetFloatArrayRegion(env, coords, 0, 4, (jfloat[]){x, y, raw_x, raw_y});
 	jobject motion_event = J_new__MotionEvent(env, SOURCE_MOUSE, action, (jlong)timestamp, ids, coords);
+	atl_main_thread_in_app(true);
 	J__View__dispatchHoverEventFromNative(env, this, motion_event);
+	atl_main_thread_in_app(false);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
@@ -653,7 +658,9 @@ static gboolean scroll_cb(GtkEventControllerScroll *controller, gdouble dx, gdou
 	/* a GTK widget that scrolls by itself (ScrollView, WebView) handles the event on GTK's path */
 	GdkEvent *outer = synthetic_propagation_failed;
 	synthetic_propagation_failed = NULL;
+	atl_main_thread_in_app(true);
 	gboolean ret = J__View__dispatchGenericMotionEvent(env, this, motion_event) && !synthetic_propagation_failed;
+	atl_main_thread_in_app(false);
 	synthetic_propagation_failed = outer;
 	gtk_scroll_target = NULL;
 	if ((*env)->ExceptionCheck(env)) {
@@ -750,7 +757,9 @@ static gboolean on_scroll_event(WrapperWidget *wrapper, GdkEvent *event)
 	GdkEvent *outer = synthetic_propagation_failed;
 	synthetic_propagation_failed = NULL;
 	gtk_scroll_target = NULL;
+	atl_main_thread_in_app(true);
 	gboolean handled = J__View__dispatchGenericMotionEvent(env, wrapper->jobj, motion_event);
+	atl_main_thread_in_app(false);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);

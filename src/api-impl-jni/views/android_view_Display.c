@@ -172,6 +172,7 @@ static void enter_monitor_cb(GdkSurface *surface, GdkMonitor *monitor, gpointer 
 static void before_paint_cb(GdkFrameClock *clock, gpointer user_data)
 {
 	atl_vsync_tick(gdk_frame_clock_get_frame_time(clock) * 1000);
+	atl_show_frames();
 }
 
 JNIEXPORT jlong JNICALL Java_android_view_Choreographer_native_1nextVsync(JNIEnv *env, jclass class, jlong last, jlong due)

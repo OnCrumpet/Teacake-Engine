@@ -3,6 +3,7 @@
 #include "../defines.h"
 #include "../util.h"
 
+#include "../../libandroid/choreographer.h"
 #include "WrapperWidget.h"
 #include "marshal.h"
 
@@ -273,6 +274,7 @@ static gboolean update_surface(GtkWidget *dummy)
 	JNIEnv *env = get_jni_env();
 	jobject view = surface_view_get_view(env, dummy);
 	if (view) {
+		atl_main_thread_in_app(true);
 		if (!d->created) {
 			d->created = TRUE;
 			J__SurfaceView__surfaceCreated(env, view);
@@ -282,6 +284,7 @@ static gboolean update_surface(GtkWidget *dummy)
 			d->height = height;
 			J__SurfaceView__surfaceChanged(env, view, 1 /*RGBA_8888*/, width, height);
 		}
+		atl_main_thread_in_app(false);
 		(*env)->DeleteLocalRef(env, view);
 	}
 
