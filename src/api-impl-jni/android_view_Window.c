@@ -48,10 +48,13 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1jobject(JNIEnv *env, jclass
 	g_object_set_data(G_OBJECT(window), "jobject", _WEAK_REF(window_jobj));
 }
 
-/* the decor view of a window in another window (LocalActivityManager): that one's decor view takes the touches */
+/* the decor view of a window in another window (LocalActivityManager): that one's decor view takes the touches;
+ * the keys that this one's views leave go to its Window.Callback first */
 JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1embedded(JNIEnv *env, jclass this, jlong decor_widget)
 {
-	WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(decor_widget))))->touch_root = FALSE;
+	WrapperWidget *wrapper = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(decor_widget))));
+	wrapper->touch_root = FALSE;
+	wrapper_widget_add_key_controller(wrapper, FALSE);
 }
 
 JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window)

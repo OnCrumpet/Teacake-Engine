@@ -1437,6 +1437,11 @@ static int find_view_traits(JNIEnv *env, jobject jobj)
 	if (_METHOD(class, "dispatchKeyEvent", "(Landroid/view/KeyEvent;)Z") != _CACHED_METHOD(View__dispatchKeyEvent)
 	    || _METHOD(class, "onKeyDown", "(ILandroid/view/KeyEvent;)Z") != _CACHED_METHOD(View__onKeyDown))
 		traits |= VIEW_TAKES_KEYS;
+	/* the window gets the keys after its views, see Window.dispatchKeyEventFromNative() */
+	jclass decor_class = (*env)->FindClass(env, "android/view/Window$DecorView");
+	if ((*env)->IsAssignableFrom(env, class, decor_class))
+		traits &= ~VIEW_TAKES_KEYS;
+	(*env)->DeleteLocalRef(env, decor_class);
 	if (_METHOD(class, "onGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__onGenericMotionEvent)
 	    || _METHOD(class, "dispatchGenericMotionEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(View__dispatchGenericMotionEvent))
 		traits |= VIEW_TAKES_GENERIC_MOTION;
