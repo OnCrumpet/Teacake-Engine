@@ -79,6 +79,9 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		@Override
 		public void requestLayout() {}
 
+		/* a window that shows nothing (see isUnseen()) and has no window of GTK */
+		boolean unseen;
+
 		/* like ViewRootImpl: the root view of the window; the focus search of a window is the focus search in it */
 		View root;
 
@@ -170,10 +173,36 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		view.getWindowVisibleDisplayFrame(displayFrame);
 		view.internalSetDefaultMeasureSpec(View.MeasureSpec.AT_MOST | displayFrame.width(), View.MeasureSpec.AT_MOST | displayFrame.height());
 		WindowManager.LayoutParams windowParams = (WindowManager.LayoutParams)params;
+		windowParent.unseen = isUnseen(windowParams);
+		if (windowParent.unseen)
+			layoutUnseen(view, windowParent);
+		else
+			show(view, windowParams);
+	}
+
+	/* apps add an invisible window that lets every touch through only to learn from its layout how large the
+	 * screen is and whether an app fills it (DataStats) */
+	private static boolean isUnseen(WindowManager.LayoutParams params) {
+		return params.alpha == 0 && (params.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0;
+	}
+
+	private static void layoutUnseen(View view, WindowViewParent parent) {
+		new Handler(Looper.getMainLooper()).post(() -> {
+			if (view.parent != parent || !parent.unseen)
+				return;
+			android.view.ViewGroup.LayoutParams params = view.getLayoutParams();
+			view.measure(ViewGroup.getChildMeasureSpec(View.MeasureSpec.makeMeasureSpec(Display.window_width, View.MeasureSpec.EXACTLY), 0, params.width),
+			             ViewGroup.getChildMeasureSpec(View.MeasureSpec.makeMeasureSpec(Display.window_height, View.MeasureSpec.EXACTLY), 0, params.height));
+			view.layout(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight());
+		});
+	}
+
+	private static void show(View view, WindowManager.LayoutParams windowParams) {
 		/* as on AOSP, a focusable window that is not FLAG_NOT_TOUCH_MODAL takes all touches, also
 		 * those outside of it (Compose's popups dismiss themselves on these) */
 		boolean touchModal = (windowParams.flags & (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)) == 0;
-		native_addView(view.gtkWidget(), view, windowParams.type, touchModal, absoluteGravity(view, windowParams), windowParams.x, windowParams.y, params.width, params.height);
+		native_addView(view.gtkWidget(), view, windowParams.type, touchModal, absoluteGravity(view, windowParams), windowParams.x, windowParams.y, windowParams.width, windowParams.height);
+		native_setLook(view.gtkWidget(), windowParams.alpha, (windowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0);
 	}
 
 	/* the gravity by which x and y place the window; ATL's LayoutParams have -1 for none set */
@@ -219,6 +248,16 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		view.getWindowVisibleDisplayFrame(displayFrame);
 		view.internalSetDefaultMeasureSpec(View.MeasureSpec.AT_MOST | displayFrame.width(), View.MeasureSpec.AT_MOST | displayFrame.height());
 		WindowManager.LayoutParams windowParams = (WindowManager.LayoutParams)view.getLayoutParams();
+		WindowViewParent parent = (WindowViewParent)view.parent;
+		if (parent.unseen) {
+			parent.unseen = isUnseen(windowParams);
+			if (parent.unseen)
+				layoutUnseen(view, parent);
+			else
+				show(view, windowParams);
+			return;
+		}
+		native_setLook(view.gtkWidget(), windowParams.alpha, (windowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0);
 		native_updateViewLayout(view.gtkWidget(), absoluteGravity(view, windowParams), windowParams.x, windowParams.y, windowParams.width, windowParams.height);
 	}
 
@@ -227,7 +266,8 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		android.atl.ATLViewDump.removeRoot(view); // debugging aid (atl-doctor)
 		WindowManagerGlobal.getInstance().viewRemoved(view);
 		view.dispatchDetachedFromWindow();
-		native_removeView(view.gtkWidget());
+		if (!(view.parent instanceof WindowViewParent && ((WindowViewParent)view.parent).unseen))
+			native_removeView(view.gtkWidget());
 		view.parent = null;
 	}
 
@@ -283,5 +323,6 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 
 	private static native void native_addView(long widget, View view, int type, boolean touchModal, int gravity, int x, int y, int width, int height);
 	private static native void native_updateViewLayout(long widget, int gravity, int x, int y, int width, int height);
+	private static native void native_setLook(long widget, float alpha, boolean touchable);
 	private static native void native_removeView(long widget);
 }

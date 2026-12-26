@@ -140,6 +140,22 @@ static void set_window_size(JNIEnv *env, GtkWidget *widget)
 	(*env)->DeleteLocalRef(env, view);
 }
 
+/* FLAG_NOT_TOUCHABLE: the pointer reaches what is below the window. GtkPopover sets its input region with
+ * each layout, so this comes after it. */
+static void on_surface_layout(GdkSurface *surface, int width, int height, GtkWidget *popover)
+{
+	if (gtk_widget_get_can_target(popover))
+		return;
+	cairo_region_t *nothing = cairo_region_create();
+	gdk_surface_set_input_region(surface, nothing);
+	cairo_region_destroy(nothing);
+}
+
+static void on_window_realize(GtkWidget *popover, gpointer user_data)
+{
+	g_signal_connect_object(gtk_native_get_surface(GTK_NATIVE(popover)), "layout", G_CALLBACK(on_surface_layout), popover, G_CONNECT_AFTER);
+}
+
 /* An added window is a popover in the widget of the app's window, like the popups of
  * PopupWindow: not in the current activity's page, which removes it while its views are detached
  * from the window (Compose removes its popups then), and with its top left corner at (x, y) as the
@@ -157,6 +173,7 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEn
 	GtkPopover *popover = GTK_POPOVER(g_object_ref(gtk_popover_new()));
 	gtk_popover_set_child(popover, gtk_widget_get_parent(widget));
 	add_window_style(popover);
+	g_signal_connect(popover, "realize", G_CALLBACK(on_window_realize), NULL);
 	if (overlay)
 		g_object_set_data(G_OBJECT(popover), "overlay", GINT_TO_POINTER(1));
 	gtk_popover_set_autohide(popover, touch_modal);
@@ -175,6 +192,16 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEn
 	atl_popover_place_at_location(popover, gravity, x, y);
 	gtk_popover_present(popover);
 	gtk_popover_popup(popover);
+}
+
+JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1setLook(JNIEnv *env, jclass clazz, jlong widget_ptr, jfloat alpha, jboolean touchable)
+{
+	GtkWidget *popover = gtk_widget_get_parent(gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)))));
+	gtk_widget_set_opacity(popover, alpha);
+	if (gtk_widget_get_can_target(popover) != touchable) {
+		gtk_widget_set_can_target(popover, touchable);
+		gtk_widget_queue_allocate(popover);
+	}
 }
 
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1updateViewLayout(JNIEnv *env, jclass clazz, jlong widget_ptr, jint gravity, jint x, jint y, jint width, jint height)

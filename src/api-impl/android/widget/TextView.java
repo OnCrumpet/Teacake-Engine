@@ -141,6 +141,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			mLinksClickable = a.getBoolean(com.android.internal.R.styleable.TextView_linksClickable, true);
 			if (a.hasValue(com.android.internal.R.styleable.TextView_text)) {
 				setText(a.getText(com.android.internal.R.styleable.TextView_text));
+			} else if (getClass().getClassLoader() != TextView.class.getClassLoader()) {
+				setText(""); // as AOSP, where every text view sets its text here: Iconify's prepare themselves in it
 			}
 			if (a.hasValue(com.android.internal.R.styleable.TextView_hint)) {
 				setHint(a.getText(com.android.internal.R.styleable.TextView_hint));
