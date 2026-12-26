@@ -62,6 +62,29 @@ public final class Font {
 		return file;
 	}
 
+	private ByteBuffer buffer;
+
+	/** the font file's contents, read only */
+	public ByteBuffer getBuffer() {
+		synchronized (this) {
+			if (buffer == null) {
+				try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+					buffer = in.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0, in.getChannel().size());
+				} catch (IOException | NullPointerException e) {
+					buffer = ByteBuffer.allocateDirect(0).asReadOnlyBuffer();
+				}
+			}
+			ByteBuffer copy = buffer.duplicate();
+			copy.rewind();
+			return copy;
+		}
+	}
+
+	/** AOSP: the same for the fonts that share a file or buffer */
+	public int getSourceIdentifier() {
+		return file != null ? file.hashCode() : 0;
+	}
+
 	public FontStyle getStyle() {
 		return style;
 	}
