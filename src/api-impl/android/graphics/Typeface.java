@@ -188,6 +188,11 @@ public class Typeface {
 	private int baseWeight = 400;
 	private int style = NORMAL;
 
+	/** @hide ATL: the name Pango knows it by, null for its default font */
+	public String atlFamily() {
+		return family;
+	}
+
 	private static native String native_register_font(String path, int[] style);
 
 	/* makes a font file known to Pango; returns null when it cannot be read as a font */

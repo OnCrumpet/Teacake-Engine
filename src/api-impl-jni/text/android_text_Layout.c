@@ -89,6 +89,12 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1attribute(JNIEnv *e
 		case 8: // StaticLayout.Builder.setHyphenationFrequency(): a hyphen where a word is broken
 			attr = pango_attr_insert_hyphens_new(value != 0);
 			break;
+		case 9: // the weight of a typeface
+			attr = pango_attr_weight_new(CLAMP((int)value, 100, 1000));
+			break;
+		case 10: // TextPaint.baselineShift
+			attr = pango_attr_rise_new(value * PANGO_SCALE);
+			break;
 	}
 	guint start_index = utf16_to_byte_offset(text, start);
 	guint end_index = start_index + utf16_to_byte_offset(text + start_index, end - start);
@@ -97,6 +103,22 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1attribute(JNIEnv *e
 		a->end_index = end_index;
 		pango_attr_list_insert(attrs, a);
 	}
+	pango_layout_set_attributes(pango_layout, attrs);
+	pango_attr_list_unref(attrs);
+}
+
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1family(JNIEnv *env, jclass class, jlong layout, jint start, jint end, jstring family_jstr)
+{
+	PangoLayout *pango_layout = PANGO_LAYOUT(_PTR(layout));
+	const char *text = pango_layout_get_text(pango_layout);
+	PangoAttrList *attrs = pango_layout_get_attributes(pango_layout);
+	attrs = attrs ? pango_attr_list_ref(attrs) : pango_attr_list_new();
+	const char *family = (*env)->GetStringUTFChars(env, family_jstr, NULL);
+	PangoAttribute *attr = pango_attr_family_new(family);
+	(*env)->ReleaseStringUTFChars(env, family_jstr, family);
+	attr->start_index = utf16_to_byte_offset(text, start);
+	attr->end_index = attr->start_index + utf16_to_byte_offset(text + attr->start_index, end - start);
+	pango_attr_list_insert(attrs, attr);
 	pango_layout_set_attributes(pango_layout, attrs);
 	pango_attr_list_unref(attrs);
 }

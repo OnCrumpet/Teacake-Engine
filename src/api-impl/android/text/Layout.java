@@ -283,6 +283,24 @@ public class Layout {
 					native_add_attribute(pango, ATTR_UNDERLINE, start, end, 0, 0);
 				if (wp.isStrikeThruText() && !paint.isStrikeThruText())
 					native_add_attribute(pango, ATTR_STRIKETHROUGH, start, end, 0, 0);
+				if (wp.getTextSize() != paint.getTextSize() && paint.getTextSize() > 0)
+					native_add_attribute(pango, ATTR_SCALE, start, end, 0, wp.getTextSize() / paint.getTextSize());
+				if (wp.baselineShift != paint.baselineShift)
+					native_add_attribute(pango, ATTR_RISE, start, end, 0, paint.baselineShift - wp.baselineShift);
+				final Typeface typeface = wp.getTypeface();
+				if (typeface != null && !typeface.equals(paint.getTypeface())) {
+					final Typeface before = paint.getTypeface() != null ? paint.getTypeface() : Typeface.DEFAULT;
+					if (typeface.atlFamily() != null && !typeface.atlFamily().equals(before.atlFamily()))
+						native_add_family(pango, start, end, typeface.atlFamily());
+					if (typeface.getWeight() != before.getWeight())
+						native_add_attribute(pango, ATTR_WEIGHT, start, end, 0, typeface.getWeight());
+					if (typeface.isItalic() && !before.isItalic())
+						native_add_attribute(pango, ATTR_ITALIC, start, end, 0, 0);
+				}
+				if (wp.isFakeBoldText() && !paint.isFakeBoldText())
+					native_add_attribute(pango, ATTR_BOLD, start, end, 0, 0);
+				if (wp.getTextSkewX() < 0 && paint.getTextSkewX() == 0)
+					native_add_attribute(pango, ATTR_ITALIC, start, end, 0, 0);
 			}
 		}
 		applyReplacements(pango, base, from, to);
@@ -297,6 +315,8 @@ public class Layout {
 	private static final int ATTR_UNDERLINE = 6;
 	private static final int ATTR_STRIKETHROUGH = 7;
 	private static final int ATTR_HYPHENS = 8;
+	private static final int ATTR_WEIGHT = 9;
+	private static final int ATTR_RISE = 10;
 
 	/* --- paragraph mode ---
 	 * AOSP StaticLayout lays out each paragraph on its own: its LeadingMarginSpans narrow it and Layout.drawText()
@@ -1478,6 +1498,7 @@ public class Layout {
 	protected static native long native_constructor(String text, long paint, int width);
 	/* start and end in UTF-16 units of the text; color as ARGB, size in pixels, scale as factor */
 	private static native void native_add_attribute(long layout, int type, int start, int end, int color, float value);
+	private static native void native_add_family(long layout, int start, int end, String family);
 	private static native void native_add_placeholder(long layout, int offset, int width, int ascent, int descent);
 	private static native boolean native_get_placeholder(long layout, int offset, float[] place);
 	private static native void native_get_line_metrics(long layout, int line, int[] metrics);

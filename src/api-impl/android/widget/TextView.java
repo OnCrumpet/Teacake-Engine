@@ -644,7 +644,6 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			bounds.add(Math.max(0, Math.min(text.getSpanStart(span), text.length())));
 			bounds.add(Math.max(0, Math.min(text.getSpanEnd(span), text.length())));
 		}
-		int linkColor = getLinkTextColors().getColorForState(getDrawableState(), getLinkTextColors().getDefaultColor());
 		StringBuilder markup = new StringBuilder();
 		int replacedUntil = 0;
 		Integer start = bounds.first();
@@ -658,7 +657,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				String attrs = null;
 				if (span instanceof ClickableSpan) {
 					tag = "a";
-					attrs = String.format("href=\"%d\"><span %s underline=\"single\"", Arrays.asList(linkSpans).indexOf(span), pangoColor(linkColor));
+					TextPaint wp = spanPaint();
+					span.updateDrawState(wp);
+					attrs = String.format("href=\"%d\"><span %s underline=\"%s\"%s", Arrays.asList(linkSpans).indexOf(span), pangoColor(wp.getColor()),
+					                      wp.isUnderlineText() ? "single" : "none", paintChanges(wp, false));
+				} else if (span instanceof StyleSpan && ((StyleSpan)span).getStyle() == Typeface.BOLD_ITALIC) {
+					tag = "span";
+					attrs = "font_weight=\"bold\" font_style=\"italic\"";
 				} else if (span instanceof StyleSpan && (((StyleSpan)span).getStyle() & Typeface.BOLD) != 0) {
 					tag = "b";
 				} else if (span instanceof StyleSpan && (((StyleSpan)span).getStyle() & Typeface.ITALIC) != 0) {
@@ -707,6 +712,15 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				} else if (span instanceof TypefaceSpan && ((TypefaceSpan)span).getFamily() != null) {
 					tag = "span";
 					attrs = "font_family=\"" + ((TypefaceSpan)span).getFamily().replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;") + "\"";
+				} else if (!(span instanceof ReplacementSpan)) {
+					/* any other span, often one of the app, draws through updateDrawState() as in AOSP's TextLine */
+					TextPaint wp = spanPaint();
+					span.updateDrawState(wp);
+					String changes = paintChanges(wp, true);
+					if (!changes.isEmpty()) {
+						tag = "span";
+						attrs = changes.trim();
+					}
 				}
 				if (tag == null)
 					continue;
@@ -746,6 +760,52 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			start = end;
 		}
 		return markup.toString();
+	}
+
+	/* the paint that a span changes */
+	private TextPaint spanPaint() {
+		TextPaint wp = new TextPaint();
+		wp.set(getPaint());
+		wp.setColor(getCurrentTextColor());
+		wp.linkColor = getLinkTextColors().getColorForState(getDrawableState(), getLinkTextColors().getDefaultColor());
+		wp.drawableState = getDrawableState();
+		wp.bgColor = 0;
+		wp.baselineShift = 0;
+		return wp;
+	}
+
+	/* what a span has changed of spanPaint(), as attributes of Pango's markup, each after a space */
+	private String paintChanges(TextPaint wp, boolean colorAndUnderline) {
+		final TextPaint base = getPaint();
+		StringBuilder sb = new StringBuilder();
+		if (colorAndUnderline && wp.getColor() != getCurrentTextColor())
+			sb.append(' ').append(pangoColor(wp.getColor()));
+		if (colorAndUnderline && wp.isUnderlineText() && !base.isUnderlineText())
+			sb.append(" underline=\"single\"");
+		if (wp.isStrikeThruText() && !base.isStrikeThruText())
+			sb.append(" strikethrough=\"true\"");
+		if (wp.bgColor != 0)
+			sb.append(String.format(" background=\"#%06x\" bgalpha=\"%d\"", wp.bgColor & 0xffffff, Math.max(1, (wp.bgColor >>> 24) * 65535 / 255)));
+		if (wp.getTextSize() != base.getTextSize() && base.getTextSize() > 0)
+			sb.append(String.format(Locale.ROOT, " size=\"%d%%\"", Math.max(1, Math.round(wp.getTextSize() * 100 / base.getTextSize()))));
+		if (wp.baselineShift != 0)
+			sb.append(" rise=\"").append(-wp.baselineShift * 1024 /* PANGO_SCALE */).append('"');
+		final Typeface typeface = wp.getTypeface();
+		if (typeface != null && !typeface.equals(base.getTypeface())) {
+			final Typeface before = base.getTypeface() != null ? base.getTypeface() : Typeface.DEFAULT;
+			final String family = typeface.atlFamily();
+			if (family != null && !family.equals(before.atlFamily()))
+				sb.append(" font_family=\"").append(family.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")).append('"');
+			if (typeface.getWeight() != before.getWeight())
+				sb.append(" font_weight=\"").append(Math.max(100, Math.min(1000, typeface.getWeight()))).append('"');
+			if (typeface.isItalic() != before.isItalic())
+				sb.append(" font_style=\"").append(typeface.isItalic() ? "italic" : "normal").append('"');
+		}
+		if (wp.isFakeBoldText() && !base.isFakeBoldText() && sb.indexOf("font_weight") < 0)
+			sb.append(" font_weight=\"bold\"");
+		if (wp.getTextSkewX() < 0 && base.getTextSkewX() == 0 && sb.indexOf("font_style") < 0)
+			sb.append(" font_style=\"italic\"");
+		return sb.toString();
 	}
 
 	/* with its own alpha, otherwise GTK draws the span with the alpha of the text color */
