@@ -49,7 +49,10 @@ public class ATLSettingsProvider extends ContentProvider {
 		MatrixCursor result = new MatrixCursor(new String[] {"_id", "name", "value"});
 		List<String> segments = uri.getPathSegments();
 		String name = segments.size() == 2 ? segments.get(1) : selectionArgs != null && selectionArgs.length == 1 ? selectionArgs[0] : null;
-		String value = name != null && "system".equals(segments.get(0)) ? Settings.System.getString(null, name) : null;
+		String table = segments.isEmpty() ? "" : segments.get(0);
+		String value = "system".equals(table) ? ATLSettings.getSystem(name)
+		             : "secure".equals(table) ? ATLSettings.getSecure(name)
+		             : "global".equals(table) ? ATLSettings.getGlobal(name) : null;
 		if (value != null)
 			result.addRow(new Object[] {1, name, value});
 		if (projection == null)

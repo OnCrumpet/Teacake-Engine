@@ -4,7 +4,6 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.net.Uri;
 import android.util.AndroidException;
-import android.util.Slog;
 
 public class Settings {
 	// constants of API 36 that native code and reflection look up by name
@@ -217,20 +216,6 @@ public class Settings {
 		public static final String WIFI_WATCHDOG_PING_TIMEOUT_MS = "wifi_watchdog_ping_timeout_ms";
 		public static final String WIFI_WATCHDOG_WATCH_LIST = "wifi_watchdog_watch_list";
 
-
-		/* AOSP getLong(): the value as long, SettingNotFoundException when the setting does not exist */
-		public static long getLong(ContentResolver cr, String key) throws SettingNotFoundException {
-			Integer output = getIntOrNull(cr, key);
-			if (output == null)
-				throw new SettingNotFoundException(key);
-			return output.longValue();
-		}
-
-		public static long getLong(ContentResolver cr, String key, long def) {
-			Integer output = getIntOrNull(cr, key);
-			return output != null ? output.longValue() : def;
-		}
-
 		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which an app does not hold here (ATL has no
 		 * settings provider to write to): SecurityException as for an app without it. The message text is not from
 		 * the SettingsProvider source (not available). */
@@ -256,72 +241,33 @@ public class Settings {
 			return Uri.withAppendedPath(CONTENT_URI, name);
 		}
 
-		public static String getString(ContentResolver content_resolver, String key) {
-			switch (key) {
-				case "android_id":
-					return "_totally_an_androidID"; // TODO: is this a good ID? :P
-				case "advertising_id":
-					return "";
-				default:
-					Slog.w(TAG, "!!!! getString: unknown key: >" + key + "<");
-					return "NOTICEME";
-			}
+		/* the values are in ATLSettings; what AOSP's getters do with them is the same in the three classes */
+		public static String getString(ContentResolver cr, String name) {
+			return android.atl.ATLSettings.getSecure(name);
 		}
 
-		protected static Integer getIntOrNull(ContentResolver content_resolver, String key) {
-			switch (key) {
-				case "limit_ad_tracking":
-					return 1; // obviously, duh
-				case "user_setup_complete":
-					return 1;
-				default:
-					Slog.w(TAG, "!!!! getInt: unknown key: >" + key + "<");
-					return null;
-			}
+		public static int getInt(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseIntSetting(getString(cr, name), name);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return -1; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static int getInt(ContentResolver cr, String name, int def) {
+			return parseIntSettingWithDefault(getString(cr, name), def);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key, int def) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return def;
-			}
+		public static long getLong(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseLongSetting(getString(cr, name), name);
 		}
 
-		protected static Float getFloatOrNull(ContentResolver cr, String key) {
-			switch (key) {
-				default:
-					Slog.w(TAG, "!!!! getFloat: unknown key: >" + key + "<");
-					return null;
-			}
+		public static long getLong(ContentResolver cr, String name, long def) {
+			return parseLongSettingWithDefault(getString(cr, name), def);
 		}
 
-		public static float getFloat(ContentResolver cr, String key) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return 0.0f; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static float getFloat(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseFloatSetting(getString(cr, name), name);
 		}
 
-		public static float getFloat(ContentResolver cr, String key, float def) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return def;
-			}
+		public static float getFloat(ContentResolver cr, String name, float def) {
+			return parseFloatSettingWithDefault(getString(cr, name), def);
 		}
 	}
 
@@ -425,20 +371,6 @@ public class Settings {
 		public static final String WIFI_WATCHDOG_PING_TIMEOUT_MS = "wifi_watchdog_ping_timeout_ms";
 		public static final String WINDOW_ANIMATION_SCALE = "window_animation_scale";
 
-
-		/* AOSP getLong(): the value as long, SettingNotFoundException when the setting does not exist */
-		public static long getLong(ContentResolver cr, String key) throws SettingNotFoundException {
-			Integer output = getIntOrNull(cr, key);
-			if (output == null)
-				throw new SettingNotFoundException(key);
-			return output.longValue();
-		}
-
-		public static long getLong(ContentResolver cr, String key, long def) {
-			Integer output = getIntOrNull(cr, key);
-			return output != null ? output.longValue() : def;
-		}
-
 		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SETTINGS, which an app does not hold here (ATL has no
 		 * settings provider to write to): SecurityException as for an app without it. The message text is not from
 		 * the SettingsProvider source (not available). */
@@ -456,11 +388,6 @@ public class Settings {
 
 		public static boolean putString(ContentResolver cr, String key, String value) {
 			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SETTINGS");
-		}
-		/* AOSP: null when the setting is not set, which only the system's sounds are here */
-		public static String getString(ContentResolver cr, String key) {
-			Uri sound = android.atl.ATLSettingsProvider.defaultSound(key);
-			return sound != null ? sound.toString() : null;
 		}
 
 		private final static String TAG = "Settings$System";
@@ -483,62 +410,33 @@ public class Settings {
 			return Uri.withAppendedPath(CONTENT_URI, name);
 		}
 
-		protected static Integer getIntOrNull(ContentResolver cr, String key) {
-			switch (key) {
-				case "accelerometer_rotation":
-					return 0; // degrees? no clue
-				case "always_finish_activities":
-					return 0; // we certainly don't aggressively kill activities :P
-				default:
-					Slog.w(TAG, "!!!! getInt: unknown key: >" + key + "<");
-					return null;
-			}
+		/* the values are in ATLSettings; what AOSP's getters do with them is the same in the three classes */
+		public static String getString(ContentResolver cr, String name) {
+			return android.atl.ATLSettings.getSystem(name);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return -1; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static int getInt(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseIntSetting(getString(cr, name), name);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key, int def) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return def;
-			}
+		public static int getInt(ContentResolver cr, String name, int def) {
+			return parseIntSettingWithDefault(getString(cr, name), def);
 		}
 
-		protected static Float getFloatOrNull(ContentResolver cr, String key) {
-			switch (key) {
-				case "font_scale":
-					return 1f;
-				default:
-					Slog.w(TAG, "!!!! getFloat: unknown key: >" + key + "<");
-					return null;
-			}
+		public static long getLong(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseLongSetting(getString(cr, name), name);
 		}
 
-		public static float getFloat(ContentResolver cr, String key) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return 0.0f; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static long getLong(ContentResolver cr, String name, long def) {
+			return parseLongSettingWithDefault(getString(cr, name), def);
 		}
 
-		public static float getFloat(ContentResolver cr, String key, float def) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return def;
-			}
+		public static float getFloat(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseFloatSetting(getString(cr, name), name);
+		}
+
+		public static float getFloat(ContentResolver cr, String name, float def) {
+			return parseFloatSettingWithDefault(getString(cr, name), def);
 		}
 	}
 
@@ -590,20 +488,6 @@ public class Settings {
 		public static final String WIFI_WATCHDOG_ON = "wifi_watchdog_on";
 		public static final String WINDOW_ANIMATION_SCALE = "window_animation_scale";
 
-
-		/* AOSP getLong(): the value as long, SettingNotFoundException when the setting does not exist */
-		public static long getLong(ContentResolver cr, String key) throws SettingNotFoundException {
-			Integer output = getIntOrNull(cr, key);
-			if (output == null)
-				throw new SettingNotFoundException(key);
-			return output.longValue();
-		}
-
-		public static long getLong(ContentResolver cr, String key, long def) {
-			Integer output = getIntOrNull(cr, key);
-			return output != null ? output.longValue() : def;
-		}
-
 		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which an app does not hold here (ATL has no
 		 * settings provider to write to): SecurityException as for an app without it. The message text is not from
 		 * the SettingsProvider source (not available). */
@@ -632,72 +516,87 @@ public class Settings {
 			return Uri.withAppendedPath(CONTENT_URI, name);
 		}
 
-		/* AOSP getString(): the value of the setting, null when it is not set. The animation scales have the
-		 * defaults of the SettingsProvider (def_window_animation_scale, def_window_transition_scale: 100% = "1.0"). */
-		public static String getString(ContentResolver cr, String key) {
-			switch (key) {
-				case "animator_duration_scale":
-				case "transition_animation_scale":
-				case "window_animation_scale":
-					return "1.0";
-				default:
-					Slog.w(TAG, "!!!! getString: unknown key: >" + key + "<");
-					return null;
-			}
+		/* the values are in ATLSettings; what AOSP's getters do with them is the same in the three classes */
+		public static String getString(ContentResolver cr, String name) {
+			return android.atl.ATLSettings.getGlobal(name);
 		}
 
-		protected static Integer getIntOrNull(ContentResolver content_resolver, String key) {
-			switch (key) {
-				default:
-					Slog.w(TAG, "!!!! getInt: unknown key: >" + key + "<");
-					return null;
-			}
+		public static int getInt(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseIntSetting(getString(cr, name), name);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return -1; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static int getInt(ContentResolver cr, String name, int def) {
+			return parseIntSettingWithDefault(getString(cr, name), def);
 		}
 
-		public static int getInt(ContentResolver content_resolver, String key, int def) {
-			Integer output = getIntOrNull(content_resolver, key);
-			if (output != null) {
-				return output.intValue();
-			} else {
-				return def;
-			}
+		public static long getLong(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseLongSetting(getString(cr, name), name);
 		}
 
-		/* AOSP getFloat(): getString() parsed as float */
-		protected static Float getFloatOrNull(ContentResolver cr, String key) {
-			String value = getString(cr, key);
-			try {
-				return value != null ? Float.parseFloat(value) : null;
-			} catch (NumberFormatException e) {
-				return null;
-			}
+		public static long getLong(ContentResolver cr, String name, long def) {
+			return parseLongSettingWithDefault(getString(cr, name), def);
 		}
 
-		public static float getFloat(ContentResolver cr, String key) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return 0.0f; // NOTE: should actually throw a Settings$SettingNotFoundException
-			}
+		public static float getFloat(ContentResolver cr, String name) throws SettingNotFoundException {
+			return parseFloatSetting(getString(cr, name), name);
 		}
 
-		public static float getFloat(ContentResolver cr, String key, float def) {
-			Float output = getFloatOrNull(cr, key);
-			if (output != null) {
-				return output.floatValue();
-			} else {
-				return def;
-			}
+		public static float getFloat(ContentResolver cr, String name, float def) {
+			return parseFloatSettingWithDefault(getString(cr, name), def);
+		}
+	}
+
+	private static int parseIntSetting(String value, String name) throws SettingNotFoundException {
+		if (value == null)
+			throw new SettingNotFoundException(name);
+		try {
+			return Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			throw new SettingNotFoundException(name);
+		}
+	}
+
+	private static int parseIntSettingWithDefault(String value, int def) {
+		try {
+			return value != null ? Integer.parseInt(value) : def;
+		} catch (NumberFormatException e) {
+			return def;
+		}
+	}
+
+	private static long parseLongSetting(String value, String name) throws SettingNotFoundException {
+		if (value == null)
+			throw new SettingNotFoundException(name);
+		try {
+			return Long.parseLong(value);
+		} catch (NumberFormatException e) {
+			throw new SettingNotFoundException(name);
+		}
+	}
+
+	private static long parseLongSettingWithDefault(String value, long def) {
+		try {
+			return value != null ? Long.parseLong(value) : def;
+		} catch (NumberFormatException e) {
+			return def;
+		}
+	}
+
+	private static float parseFloatSetting(String value, String name) throws SettingNotFoundException {
+		if (value == null)
+			throw new SettingNotFoundException(name);
+		try {
+			return Float.parseFloat(value);
+		} catch (NumberFormatException e) {
+			throw new SettingNotFoundException(name);
+		}
+	}
+
+	private static float parseFloatSettingWithDefault(String value, float def) {
+		try {
+			return value != null ? Float.parseFloat(value) : def;
+		} catch (NumberFormatException e) {
+			return def;
 		}
 	}
 
