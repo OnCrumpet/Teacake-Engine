@@ -98,6 +98,7 @@ struct atl_display_info {
 	int scale_factor; /* of the window */
 	double pango_resolution; /* of the window's PangoContext, for the PangoContexts of other threads */
 	cairo_font_options_t *pango_font_options;
+	gboolean pango_round_glyph_positions;
 };
 extern struct atl_display_info atl_display_info;
 void atl_display_info_init(GtkWidget *window);

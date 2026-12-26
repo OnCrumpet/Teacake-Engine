@@ -315,6 +315,7 @@ void atl_display_info_init(GtkWidget *window)
 	atl_display_info.pango_resolution = pango_cairo_context_get_resolution(context);
 	const cairo_font_options_t *options = pango_cairo_context_get_font_options(context);
 	atl_display_info.pango_font_options = options ? cairo_font_options_copy(options) : NULL;
+	atl_display_info.pango_round_glyph_positions = pango_context_get_round_glyph_positions(context);
 #ifdef GDK_WINDOWING_WAYLAND
 	if (GDK_IS_WAYLAND_DISPLAY(display)) {
 		atl_display_info.is_wayland = TRUE;
@@ -565,6 +566,9 @@ PangoContext *atl_pango_context(void)
 		if (atl_display_info.pango_resolution)
 			pango_cairo_context_set_resolution(context, atl_display_info.pango_resolution);
 		pango_cairo_context_set_font_options(context, atl_display_info.pango_font_options);
+		/* a new context rounds the width of each glyph to whole pixels; a text measured like that does not fit
+		 * the label that shows it (React Native measures on its own threads) */
+		pango_context_set_round_glyph_positions(context, atl_display_info.pango_round_glyph_positions);
 		g_private_set(&thread_pango_context, context);
 	}
 	static GPrivate thread_app_fonts;
@@ -595,6 +599,7 @@ PangoContext *atl_pango_context_hinted(void)
 		pango_context_set_language(context, pango_context_get_language(base));
 		pango_cairo_context_set_resolution(context, pango_cairo_context_get_resolution(base));
 		pango_cairo_context_set_font_options(context, options);
+		pango_context_set_round_glyph_positions(context, pango_context_get_round_glyph_positions(base));
 		cairo_font_options_destroy(options);
 		g_private_set(&thread_hinted_pango_context, context);
 	}
