@@ -76,7 +76,7 @@ public class BatteryManager {
 		int level = 100;
 		int plugged;
 		int voltage; // mV
-		int temperature; // tenths of a degree Celsius
+		int temperature = 250; // tenths of a degree Celsius; what is said where nothing measures it
 		String technology = "";
 	}
 
@@ -114,7 +114,7 @@ public class BatteryManager {
 					String h = read(d, "health");
 					s.health = "Good".equals(h) ? BATTERY_HEALTH_GOOD : "Overheat".equals(h) ? BATTERY_HEALTH_OVERHEAT : "Dead".equals(h) ? BATTERY_HEALTH_DEAD : "Over voltage".equals(h) ? BATTERY_HEALTH_OVER_VOLTAGE : "Cold".equals(h) ? BATTERY_HEALTH_COLD : "Unspecified failure".equals(h) ? BATTERY_HEALTH_UNSPECIFIED_FAILURE : BATTERY_HEALTH_UNKNOWN;
 					s.voltage = readInt(d, "voltage_now", 0) / 1000;
-					s.temperature = readInt(d, "temp", 0);
+					s.temperature = readInt(d, "temp", 250);
 					String tech = read(d, "technology");
 					s.technology = tech != null && !"Unknown".equals(tech) ? tech : "";
 				} else if ("Mains".equals(type) || "USB".equals(type) || "Wireless".equals(type) || (type != null && type.startsWith("USB"))) {
@@ -123,8 +123,11 @@ public class BatteryManager {
 				}
 			}
 		}
-		if (!s.present)
-			s.plugged = BATTERY_PLUGGED_AC; // a desktop without battery runs on the mains
+		if (!s.present) { // a desktop without battery runs on the mains
+			s.plugged = BATTERY_PLUGGED_AC;
+			s.status = BATTERY_STATUS_FULL;
+			s.health = BATTERY_HEALTH_GOOD;
+		}
 		return s;
 	}
 

@@ -2,6 +2,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../views/AndroidLayout.h"
 
 #include "AdapterView.h"
 #include "WrapperWidget.h"
@@ -78,8 +79,14 @@ static void bind_button_item_cb(GtkListItemFactory *factory, GtkListItem *list_i
 	                                        model->adapter, gtk_list_item_get_position(list_item), wrapper ? wrapper->jobj : NULL);
 	if ((*env)->ExceptionCheck(env))
 		(*env)->ExceptionDescribe(env);
-	if (view)
-		gtk_list_item_set_child(list_item, gtk_widget_get_parent(GTK_WIDGET(_PTR(_GET_LONG_FIELD(_REF(view), "widget")))));
+	if (view) {
+		GtkWidget *child = gtk_widget_get_parent(GTK_WIDGET(_PTR(_GET_LONG_FIELD(_REF(view), "widget"))));
+		/* AOSP Spinner.setUpChild(): the item is centered in a spinner that is higher than it */
+		jobject params = _GET_OBJ_FIELD(view, "layout_params", "Landroid/view/ViewGroup$LayoutParams;");
+		bool fills = params && _GET_INT_FIELD(params, "height") == MATCH_PARENT;
+		gtk_widget_set_valign(child, fills ? GTK_ALIGN_FILL : GTK_ALIGN_CENTER);
+		gtk_list_item_set_child(list_item, child);
+	}
 	(*env)->DeleteLocalRef(env, this);
 }
 

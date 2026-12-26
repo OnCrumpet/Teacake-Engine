@@ -1055,8 +1055,8 @@ static void post_set_stage(WebKitWebView *web_view, int stage)
  * between, and what the app puts into the page from onPageFinished() is lost with it. So the empty page is loaded once the
  * app is done with its turn of the main loop, unless it started another load ("atl-blank-load", the source). As a view's
  * first page it waits longer, like for the renderer that a new view starts on Android: Joplin writes its page to a file
- * before it loads it, 15 to 40 ms after the empty one. */
-#define FIRST_BLANK_DELAY 150 /* ms */
+ * before it loads it, 15 to 40 ms after the empty one, and later than 150 ms on a busy computer. */
+#define FIRST_BLANK_DELAY 600 /* ms */
 
 static void blank_load_cancel(WebKitWebView *web_view)
 {
