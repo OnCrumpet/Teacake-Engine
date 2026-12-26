@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <assert.h>
 #include <elf.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -27,12 +28,22 @@ void libc_bio_set_apply_path_overrides_func(apply_path_overrides_func_type *func
 	apply_path_overrides_func = func;
 }
 
+/* The hardware address of the router tells where the user is; since Android 10 no app reads it. */
+static bool hidden(const char *path)
+{
+	return path && (!strcmp(path, "/proc/net/arp") || !strcmp(path, "/proc/self/net/arp"));
+}
+
 /* open and fopen overrides */
 int bionic_open(char *path, int oflag, ...)
 {
 	int fd;
 	int mode;
 
+	if (hidden(path)) {
+		errno = EACCES;
+		return -1;
+	}
 	bool free_path = (*apply_path_overrides_func)(&path);
 
 	// Hide TracerPid from /proc/self/status for hideous apps that check for debugger.
@@ -86,6 +97,10 @@ int bionic_open(char *path, int oflag, ...)
 FILE *bionic_fopen(char *path, const char *restrict mode)
 {
 	FILE *file;
+	if (hidden(path)) {
+		errno = EACCES;
+		return NULL;
+	}
 	bool free_path = (*apply_path_overrides_func)(&path);
 
 	file = fopen(path, mode);
@@ -139,6 +154,10 @@ int bionic_openat(int dir, const char *path, int oflag, ...)
 	if (path && !strcmp(path, "/proc/self/auxv") && (oflag & O_ACCMODE) == O_RDONLY)
 		return open_arm64_auxv(oflag);
 #endif
+	if (hidden(path)) {
+		errno = EACCES;
+		return -1;
+	}
 	mode_t mode = 0;
 	if (OPEN_NEEDS_MODE(oflag)) {
 		va_list arg;

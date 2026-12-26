@@ -126,6 +126,7 @@ c_bio = shared_library('c_bio',
 		'libc/libc-stdio.c',
 		'libc/libc-sha1.c',
 		'libc/libc-open-overrides.c',
+		'libc/libc-privacy.c',
 	],
 	soversion: 0, # we're shimming a stable ABI; this should never need to change
 	install: true,
