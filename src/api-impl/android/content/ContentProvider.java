@@ -91,8 +91,10 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 				continue;
 			}
 			installed_at_start.add(provider_parsed);
-			atl_providers.put(provider_parsed.info.authority,
-			                  new ATLProvider(primary, provider_parsed));
+			ATLProvider installed = new ATLProvider(primary, provider_parsed);
+			/* one provider may answer for several names (Nova Video Player's "...video;...scraper") */
+			for (String authority : provider_parsed.info.authority.split(";"))
+				atl_providers.put(authority, installed);
 		}
 		// getContentProvider() initializes the content providers,
 		// we also opportunistically remove the ones that failed to load
@@ -113,10 +115,15 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 		return atlProvider == null ? null : atlProvider.getContentProvider();
 	}
 
+	/** @hide whether a provider answers for this authority; the manifest may give it several, separated by ";" */
+	public static boolean atlHasAuthority(android.content.pm.ProviderInfo info, String authority) {
+		return info.authority != null && java.util.Arrays.asList(info.authority.split(";")).contains(authority);
+	}
+
 	/* an enabled provider of the app with this authority that runs in this process */
 	private static PackageParser.Provider ownEnabledProvider(String authority) {
 		for (PackageParser.Provider p : ATLLoadedApp.getPrimaryApplication().pkg.providers) {
-			if (p.info.authority == null || !java.util.Arrays.asList(p.info.authority.split(";")).contains(authority))
+			if (!atlHasAuthority(p.info, authority))
 				continue;
 			String process_name = p.info.processName != null ? p.info.processName : ATLProcess.mainProcessName();
 			if (process_name.equals(ATLProcess.myProcessName()) && !installed_at_start.contains(p)
@@ -129,7 +136,7 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 	/* the process an own provider of the app runs in, if that is another process */
 	private static String otherProviderProcess(String authority) {
 		for (PackageParser.Provider p : ATLLoadedApp.getPrimaryApplication().pkg.providers) {
-			if (p.info.authority == null || !java.util.Arrays.asList(p.info.authority.split(";")).contains(authority))
+			if (!atlHasAuthority(p.info, authority))
 				continue;
 			String process_name = p.info.processName != null ? p.info.processName : ATLProcess.mainProcessName();
 			return process_name.equals(ATLProcess.myProcessName()) ? null : process_name;

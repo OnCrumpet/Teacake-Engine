@@ -321,7 +321,7 @@ public final class ATLLoadedAppManager {
 				continue;
 			}
 			for (PackageParser.Provider provider : pkg.providers) {
-				if (provider.info.exported && authority.equals(provider.info.authority)) {
+				if (provider.info.exported && android.content.ContentProvider.atlHasAuthority(provider.info, authority)) {
 					return provider;
 				}
 			}

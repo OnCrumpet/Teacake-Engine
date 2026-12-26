@@ -22,6 +22,7 @@ import android.annotation.SdkConstant;
 import android.annotation.SdkConstant.SdkConstantType;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
+import android.content.ContentProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -3654,7 +3655,7 @@ public class PackageManager {
 	 */
 	public ProviderInfo resolveContentProvider(String authority, int flags) {
 		for (PackageParser.Provider p : ATLLoadedApp.getPrimaryApplication().pkg.providers) {
-			if (p.info.authority.equals(authority))
+			if (ContentProvider.atlHasAuthority(p.info, authority))
 				return p.info;
 		}
 
