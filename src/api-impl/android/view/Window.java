@@ -158,6 +158,8 @@ public class Window {
 		this(context, null);
 	}
 
+	private final Drawable mThemeBackground; // what the theme gives every view (android:background)
+
 	public Window(Context context, Window.Callback callback) {
 		this.callback = callback;
 		this.context = context;
@@ -306,6 +308,7 @@ public class Window {
 				return startDecorActionMode(this, callback, type);
 			}
 		};
+		mThemeBackground = decorView.getBackground();
 		decorView.context = context;
 		// DecorView grabs all touch events and propagates them in Java
 		decorView.native_registerTouchEventPropagation(decorView.gtkWidget());
@@ -986,7 +989,8 @@ public class Window {
 			installCustomTitle();
 		}
 		a.recycle();
-		if (decorView.getBackground() == null) {
+		/* a theme's android:background is for the views, the window has its windowBackground (DecorView.setWindowBackground()) */
+		if (decorView.getBackground() == null || decorView.getBackground() == mThemeBackground) {
 			TypedArray ta = context.obtainStyledAttributes(new int[] {R.attr.windowBackground});
 			if (ta.hasValue(0))
 				setBackgroundDrawable(ta.getDrawable(0));

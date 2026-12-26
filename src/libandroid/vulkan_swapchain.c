@@ -26,6 +26,7 @@
 
 #include "../api-impl-jni/widgets/android_view_SurfaceView.h"
 #include "native_window.h"
+#include "vulkan_etc2.h"
 
 /* AOSP: BufferQueue's min_undequeued_buffers (1) + 2; at most the buffers of the socket protocol */
 #define MIN_IMAGES 3
@@ -297,7 +298,10 @@ static VkResult atl_vkCreateDevice(VkPhysicalDevice pdev, const VkDeviceCreateIn
 	VkDeviceCreateInfo info = *create_info;
 	info.enabledExtensionCount = count;
 	info.ppEnabledExtensionNames = names;
+	struct etc2_device_info etc2;
+	etc2_prepare_device(pdev, &info, &etc2);
 	VkResult ret = vkCreateDevice(pdev, &info, allocator, device);
+	etc2_device_created(pdev, &etc2, ret, *device);
 	g_free(names);
 	g_free(available);
 	if (ret == VK_SUCCESS)
@@ -308,6 +312,8 @@ static VkResult atl_vkCreateDevice(VkPhysicalDevice pdev, const VkDeviceCreateIn
 static void atl_vkDestroyDevice(VkDevice device, const VkAllocationCallbacks *allocator)
 {
 	table_set(&device_physical, device, NULL);
+	if (device)
+		etc2_device_destroyed(device);
 	vkDestroyDevice(device, allocator);
 }
 
@@ -691,6 +697,8 @@ static PFN_vkVoidFunction atl_vkGetDeviceProcAddr(VkDevice device, const char *n
 {
 	PFN_vkVoidFunction host = vkGetDeviceProcAddr(device, name);
 	PFN_vkVoidFunction own = host ? device_proc(name) : NULL; // only what the device has
+	if (host && !own)
+		own = etc2_device_proc(device, name);
 	return own ? own : host;
 }
 
@@ -708,7 +716,8 @@ PFN_vkVoidFunction atl_vk_remote_proc(VkInstance instance, const char *name)
 	PROC(vkGetPhysicalDeviceSurfacePresentModesKHR)
 	PROC(vkGetPhysicalDevicePresentRectanglesKHR)
 #undef PROC
-	return device_proc(name);
+	PFN_vkVoidFunction own = device_proc(name);
+	return own ? own : etc2_instance_proc(name);
 }
 
 /* the same for apps linking libvulkan.so directly */

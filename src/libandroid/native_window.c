@@ -994,19 +994,61 @@ void bionic_vkDestroySurfaceKHR(VkInstance instance, VkSurfaceKHR surface, const
 	vkDestroySurfaceKHR(instance, surface, pAllocator);
 }
 
+/* AOSP's loader provides VK_KHR_android_surface itself (vulkan::driver::EnumerateInstanceExtensionProperties()), as
+ * bionic_vkCreateAndroidSurfaceKHR() does here; Godot looks for it before it uses Vulkan */
+VkResult bionic_vkEnumerateInstanceExtensionProperties(const char *pLayerName, uint32_t *pPropertyCount, VkExtensionProperties *pProperties)
+{
+	if (pLayerName)
+		return vkEnumerateInstanceExtensionProperties(pLayerName, pPropertyCount, pProperties);
+	uint32_t count = 0;
+	VkResult ret = vkEnumerateInstanceExtensionProperties(NULL, &count, NULL);
+	if (ret != VK_SUCCESS)
+		return ret;
+	VkExtensionProperties *properties = g_new0(VkExtensionProperties, count + 1);
+	ret = vkEnumerateInstanceExtensionProperties(NULL, &count, properties);
+	if (ret != VK_SUCCESS && ret != VK_INCOMPLETE) {
+		g_free(properties);
+		return ret;
+	}
+	for (uint32_t i = 0; i < count; i++) {
+		if (!strcmp(properties[i].extensionName, VK_KHR_SURFACE_EXTENSION_NAME)) {
+			strcpy(properties[count].extensionName, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+			properties[count++].specVersion = VK_KHR_ANDROID_SURFACE_SPEC_VERSION;
+			break;
+		}
+	}
+	ret = VK_SUCCESS;
+	if (pProperties) {
+		if (*pPropertyCount < count) {
+			count = *pPropertyCount;
+			ret = VK_INCOMPLETE;
+		}
+		memcpy(pProperties, properties, count * sizeof(*properties));
+	}
+	*pPropertyCount = count;
+	g_free(properties);
+	return ret;
+}
+
 VkResult bionic_vkCreateInstance(VkInstanceCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkInstance *pInstance)
 {
-	int original_extension_count = pCreateInfo->enabledExtensionCount;
-	int new_extension_count = original_extension_count + 3;
-	const char **enabled_exts = malloc(new_extension_count * sizeof(char *));
-	memcpy(enabled_exts, pCreateInfo->ppEnabledExtensionNames, original_extension_count * sizeof(char *));
-	enabled_exts[original_extension_count] = "VK_KHR_wayland_surface";
-	enabled_exts[original_extension_count + 1] = "VK_KHR_xlib_surface";
-	enabled_exts[original_extension_count + 2] = "VK_KHR_surface";
-
-	pCreateInfo->enabledExtensionCount = new_extension_count;
-	pCreateInfo->ppEnabledExtensionNames = enabled_exts;
-	return vkCreateInstance(pCreateInfo, pAllocator, pInstance);
+	/* the host knows no Android surface; its loader refuses an extension it does not know */
+	VkInstanceCreateInfo create_info = *pCreateInfo;
+	const char **enabled_exts = g_new(const char *, pCreateInfo->enabledExtensionCount + 3);
+	const char *host_exts[] = {"VK_KHR_wayland_surface", "VK_KHR_xlib_surface", "VK_KHR_surface"};
+	uint32_t count = 0;
+	for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
+		const char *name = pCreateInfo->ppEnabledExtensionNames[i];
+		if (strcmp(name, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME) && strcmp(name, VK_KHR_SURFACE_EXTENSION_NAME))
+			enabled_exts[count++] = name;
+	}
+	for (int i = 0; i < 3; i++)
+		enabled_exts[count++] = host_exts[i];
+	create_info.enabledExtensionCount = count;
+	create_info.ppEnabledExtensionNames = enabled_exts;
+	VkResult ret = vkCreateInstance(&create_info, pAllocator, pInstance);
+	g_free(enabled_exts);
+	return ret;
 }
 
 VkResult bionic_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR *pSurfaceCapabilities)
@@ -1038,6 +1080,9 @@ PFN_vkVoidFunction bionic_vkGetInstanceProcAddr(VkInstance instance, const char 
 
 	if (__unlikely__(!strcmp(pName, "vkCreateInstance")))
 		return (PFN_vkVoidFunction)bionic_vkCreateInstance;
+
+	if (__unlikely__(!strcmp(pName, "vkEnumerateInstanceExtensionProperties")))
+		return (PFN_vkVoidFunction)bionic_vkEnumerateInstanceExtensionProperties;
 
 	if (__unlikely__(!strcmp(pName, "vkCreateAndroidSurfaceKHR")))
 		return (PFN_vkVoidFunction)bionic_vkCreateAndroidSurfaceKHR;
