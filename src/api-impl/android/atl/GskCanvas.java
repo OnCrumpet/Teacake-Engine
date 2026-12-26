@@ -618,6 +618,8 @@ public class GskCanvas extends DisplayListCanvas {
 			SweepGradient gradient = (SweepGradient)shader;
 			native_drawSweepGradient(snapshot, area.left, area.top, area.right, area.bottom, gradient.mCx, gradient.mCy,
 			                         gradient.mColors, gradient.mPositions, paint.paint);
+		} else if (shader instanceof RuntimeShader) {
+			fillWithRuntimeShader(area, (RuntimeShader)shader, paint);
 		} else {
 			fillWithComposeShader(area, (ComposeShader)shader, paint);
 		}
@@ -625,12 +627,40 @@ public class GskCanvas extends DisplayListCanvas {
 		return true;
 	}
 
-	/* the shaders fillWithShader() draws; a paint with another one (RuntimeShader) draws its color */
+	/* the shaders fillWithShader() draws; a paint with another one draws its color */
 	private static boolean draws(Shader shader) {
 		if (shader instanceof ComposeShader)
 			return draws(((ComposeShader)shader).shaderA) && draws(((ComposeShader)shader).shaderB);
-		return shader instanceof BitmapShader || shader instanceof LinearGradient || shader instanceof RadialGradient || shader instanceof SweepGradient;
+		return shader instanceof BitmapShader || shader instanceof LinearGradient || shader instanceof RadialGradient || shader instanceof SweepGradient
+		    || shader instanceof RuntimeShader;
 	}
+
+	/* the shader's picture, as large as the part of the area that can be seen and as sharp as the canvas */
+	private void fillWithRuntimeShader(RectF area, RuntimeShader shader, Paint paint) {
+		updateLocal();
+		if (!area.intersect(local_clip))
+			return;
+		float scale_x = (float)Math.hypot(matrix_values[0], matrix_values[3]), scale_y = (float)Math.hypot(matrix_values[1], matrix_values[4]);
+		scale_x = Math.min(scale_x > 0 ? scale_x : 1, SHADER_PICTURE_SIZE / area.width());
+		scale_y = Math.min(scale_y > 0 ? scale_y : 1, SHADER_PICTURE_SIZE / area.height());
+		int width = Math.max(1, (int)Math.ceil(area.width() * scale_x - 0.01f)), height = Math.max(1, (int)Math.ceil(area.height() * scale_y - 0.01f));
+		Bitmap picture = shader.render(area.left, area.top, scale_x, scale_y, width, height);
+		if (picture == null) {
+			Paint color = new Paint(paint);
+			color.setShader(null);
+			drawRect(area, color);
+			return;
+		}
+		int count = save();
+		translate(area.left, area.top);
+		scale(1 / scale_x, 1 / scale_y);
+		synchronized (picture) {
+			native_fillBitmapShader(snapshot, imageOf(picture), 0, 0, area.width() * scale_x, area.height() * scale_y, 0, 0, paint.paint);
+		}
+		restoreToCount(count);
+	}
+
+	private static final float SHADER_PICTURE_SIZE = 4096;
 
 	/* the first shader, and the second on it with the mode, in a layer with the paint's alpha and color filter */
 	private void fillWithComposeShader(RectF area, ComposeShader shader, Paint paint) {
@@ -704,7 +734,7 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	/* AOSP Shader.TileMode.nativeInt */
-	private static int tileModeInt(Shader.TileMode mode) {
+	public static int tileModeInt(Shader.TileMode mode) {
 		switch (mode) {
 			case REPEAT:
 				return 1;
@@ -863,6 +893,11 @@ public class GskCanvas extends DisplayListCanvas {
 	public boolean defer_render_nodes;
 	public RenderNode deferred_children;
 	public boolean drew_render_node;
+
+	/* a GskRenderNode, for RenderEffect */
+	public void drawNode(long node) {
+		native_drawRenderNode(snapshot, node);
+	}
 
 	private void drawRenderNodeOfView(RenderNode node) {
 		drew_render_node = true;

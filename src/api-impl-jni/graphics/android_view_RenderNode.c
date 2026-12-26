@@ -5,6 +5,7 @@
 #include "../util.h"
 #include "../widgets/WrapperWidget.h"
 
+#include "../generated_headers/android_graphics_RenderNode.h"
 #include "../generated_headers/android_view_RenderNode.h"
 
 JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateSnapshot(JNIEnv *env, jobject this)
@@ -273,4 +274,43 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeAddStubNode(JNIEnv *e
 JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateEmpyNode(JNIEnv *env, jobject this)
 {
 	return _INTPTR(gsk_container_node_new(NULL, 0));
+}
+
+/* android.graphics.RenderEffect draws the effects that GSK has no node for with a canvas */
+
+JNIEXPORT void JNICALL Java_android_graphics_RenderNode_unref(JNIEnv *env, jclass this_class, jlong node_ptr)
+{
+	gsk_render_node_unref(_PTR(node_ptr));
+}
+
+JNIEXPORT jlong JNICALL Java_android_graphics_RenderNode_createSnapshot(JNIEnv *env, jclass this_class)
+{
+	return Java_android_view_RenderNode_nativeCreateSnapshot(env, NULL);
+}
+
+JNIEXPORT jlong JNICALL Java_android_graphics_RenderNode_endSnapshot(JNIEnv *env, jclass this_class, jlong snapshot_ptr)
+{
+	return Java_android_view_RenderNode_nativeCreateNode(env, NULL, snapshot_ptr);
+}
+
+/* by the renderer of a window, else by cairo */
+JNIEXPORT jlong JNICALL Java_android_graphics_RenderNode_renderNode(JNIEnv *env, jclass this_class, jlong node_ptr, jint width, jint height)
+{
+	GListModel *windows = gtk_window_get_toplevels();
+	GskRenderer *renderer = NULL;
+	for (guint i = 0; !renderer && i < g_list_model_get_n_items(windows); i++) {
+		g_autoptr(GtkWindow) window = g_list_model_get_item(windows, i);
+		if (gtk_widget_get_realized(GTK_WIDGET(window)))
+			renderer = gtk_native_get_renderer(GTK_NATIVE(window));
+	}
+	if (renderer)
+		return _INTPTR(gsk_renderer_render_texture(renderer, _PTR(node_ptr), &GRAPHENE_RECT_INIT(0, 0, width, height)));
+	cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+	cairo_t *cr = cairo_create(surface);
+	gsk_render_node_draw(_PTR(node_ptr), cr);
+	cairo_destroy(cr);
+	cairo_surface_flush(surface);
+	int stride = cairo_image_surface_get_stride(surface);
+	g_autoptr(GBytes) bytes = g_bytes_new_with_free_func(cairo_image_surface_get_data(surface), (gsize)stride * height, (GDestroyNotify)cairo_surface_destroy, surface);
+	return _INTPTR(gdk_memory_texture_new(width, height, GDK_MEMORY_DEFAULT, bytes, stride));
 }

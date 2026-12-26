@@ -114,6 +114,17 @@ public final class RenderNode extends android.view.RenderNode {
 		return hasDisplayList;
 	}
 
+	/* for RenderEffect; the results are new nodes, unref() gives them back */
+	static long applyEffect(long node, float sigma, float offsetX, float offsetY) {
+		return nativeApplyEffect(node, sigma, offsetX, offsetY);
+	}
+
+	static native void unref(long node);
+	static native long createSnapshot();
+	static native long endSnapshot(long snapshot);
+	/* the texture with the drawing's width x height pixels */
+	static native long renderNode(long node, int width, int height);
+
 	/* the property transforms, with hwui's order: the render effect, the clip in local coordinates (a
 	 * rounded outline clips round), the elevation shadow outside of it, then translate by the position and
 	 * translation and transform around the pivot */
@@ -121,9 +132,7 @@ public final class RenderNode extends android.view.RenderNode {
 	protected long applyProperties(long node) {
 		long effected = 0;
 		if (renderEffect != null) {
-			float[] effect = new float[3];
-			renderEffect.accumulate(effect);
-			effected = nativeApplyEffect(node, (float)Math.sqrt(effect[0]), effect[1], effect[2]);
+			effected = renderEffect.apply(node, right - left, bottom - top);
 			node = effected;
 		}
 		boolean clipToRect = false;

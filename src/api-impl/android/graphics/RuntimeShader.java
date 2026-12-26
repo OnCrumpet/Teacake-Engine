@@ -1,16 +1,25 @@
 package android.graphics;
 
+import java.util.Arrays;
 import java.util.HashMap;
 
+import android.atl.AgslProgram;
+import android.atl.GskCanvas;
+
 /* AOSP graphics/java/android/graphics/RuntimeShader.java (API 33): an AGSL shader whose uniforms and child shaders are
- * set by name. AOSP hands the AGSL source to Skia's SkRuntimeEffect (which also rejects unknown uniform names and
- * wrong sizes); ATL has no SkSL/AGSL compiler, so the program and the values are kept and the shader draws nothing,
- * like any Shader that Canvas does not know. */
+ * set by name. AOSP hands the AGSL source to Skia's SkRuntimeEffect, which also rejects unknown uniform names and
+ * wrong sizes; here AgslProgram makes it GLSL, RuntimeShader.c runs it with OpenGL, and android.atl.GskCanvas draws the
+ * picture. A program that does not compile is told in the log and leaves the paint's color. */
 public class RuntimeShader extends Shader {
 
 	private final String mShader;
 	private final HashMap<String, Object> mUniforms = new HashMap<>();
-	private final HashMap<String, Object> mInputs = new HashMap<>();
+	private final HashMap<String, Shader> mInputs = new HashMap<>();
+	private AgslProgram program;
+	/* the last picture, drawn again while nothing has changed */
+	private Bitmap picture;
+	private float[] pictureArea;
+	private boolean failed;
 
 	public RuntimeShader(String shader) {
 		if (shader == null) {
@@ -19,12 +28,20 @@ public class RuntimeShader extends Shader {
 		mShader = shader;
 	}
 
+	/** @hide with the same values, for RenderEffect */
+	public RuntimeShader(RuntimeShader shader) {
+		mShader = shader.mShader;
+		mUniforms.putAll(shader.mUniforms);
+		mInputs.putAll(shader.mInputs);
+		shader.copyLocalMatrix(this);
+	}
+
 	public void setColorUniform(String uniformName, int color) {
-		setUniform(uniformName, new int[] {color});
+		setColorUniform(uniformName, Color.valueOf(color));
 	}
 
 	public void setColorUniform(String uniformName, long color) {
-		setUniform(uniformName, new long[] {color});
+		setColorUniform(uniformName, Color.valueOf(Color.toArgb(color)));
 	}
 
 	public void setColorUniform(String uniformName, Color color) {
@@ -81,7 +98,7 @@ public class RuntimeShader extends Shader {
 		if (shader == null) {
 			throw new NullPointerException("The shader parameter must not be null");
 		}
-		mInputs.put(shaderName, shader);
+		setInput(shaderName, shader);
 	}
 
 	public void setInputBuffer(String shaderName, BitmapShader bitmapShader) {
@@ -91,7 +108,7 @@ public class RuntimeShader extends Shader {
 		if (bitmapShader == null) {
 			throw new NullPointerException("The bitmapShader parameter must not be null");
 		}
-		mInputs.put(shaderName, bitmapShader);
+		setInput(shaderName, bitmapShader);
 	}
 
 	private void setUniform(String uniformName, Object values) {
@@ -101,6 +118,83 @@ public class RuntimeShader extends Shader {
 		if (values == null) {
 			throw new NullPointerException("The uniform values parameter must not be null");
 		}
-		mUniforms.put(uniformName, values);
+		/* the app may change its array afterwards */
+		values = values instanceof float[] ? ((float[])values).clone() : ((int[])values).clone();
+		Object old = mUniforms.put(AgslProgram.rename(uniformName), values);
+		if (!(old instanceof float[] && values instanceof float[] && Arrays.equals((float[])old, (float[])values)))
+			pictureArea = null;
 	}
+
+	private void setInput(String shaderName, Shader shader) {
+		mInputs.put(AgslProgram.rename(shaderName), shader);
+		pictureArea = null;
+	}
+
+	/** @hide the shader's picture of width x height pixels, whose first corner is at (x, y) in the shader's coordinates;
+	 * null if it cannot be drawn */
+	public synchronized Bitmap render(float x, float y, float scaleX, float scaleY, int width, int height) {
+		if (failed)
+			return null;
+		float[] area = {x, y, scaleX, scaleY, width, height};
+		if (picture != null && Arrays.equals(area, pictureArea))
+			return picture;
+		if (program == null)
+			program = AgslProgram.of(mShader);
+		String[] names = mUniforms.keySet().toArray(new String[0]);
+		Object[] values = new Object[names.length];
+		for (int i = 0; i < names.length; i++)
+			values[i] = mUniforms.get(names[i]);
+		int count = program.inputs.length;
+		Bitmap[] bitmaps = new Bitmap[count];
+		long[] surfaces = new long[count];
+		float[] matrices = new float[9 * count];
+		int[] tiles = new int[3 * count];
+		boolean fixed = true; // the inputs are pictures that nobody draws into
+		for (int i = 0; i < count; i++) {
+			Shader input = mInputs.get(program.inputs[i]);
+			Matrix matrix = new Matrix();
+			Shader.TileMode tileX = Shader.TileMode.CLAMP, tileY = Shader.TileMode.CLAMP;
+			if (input instanceof BitmapShader) {
+				BitmapShader shader = (BitmapShader)input;
+				Matrix local = new Matrix();
+				if (shader.getLocalMatrix(local))
+					local.invert(matrix);
+				bitmaps[i] = shader.bitmap;
+				tileX = shader.tileX;
+				tileY = shader.tileY;
+				tiles[3 * i + 2] = shader.getFilterMode() == BitmapShader.FILTER_MODE_NEAREST ? 0 : 1;
+				fixed &= !shader.bitmap.isMutable();
+			} else if (input != null) {
+				/* any other shader is drawn for the same area first */
+				matrix.setTranslate(-x, -y);
+				matrix.postScale(scaleX, scaleY);
+				bitmaps[i] = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+				Canvas canvas = new Canvas(bitmaps[i]);
+				canvas.concat(matrix);
+				Paint paint = new Paint();
+				paint.setShader(input);
+				canvas.drawRect(x, y, x + width / scaleX, y + height / scaleY, paint);
+				tiles[3 * i + 2] = 1;
+				fixed = false;
+			}
+			float[] m = new float[9];
+			matrix.getValues(m);
+			for (int j = 0; j < 9; j++)
+				matrices[9 * i + j] = m[j % 3 * 3 + j / 3]; // GLSL has the columns first
+			tiles[3 * i] = GskCanvas.tileModeInt(tileX);
+			tiles[3 * i + 1] = GskCanvas.tileModeInt(tileY);
+			if (bitmaps[i] != null)
+				surfaces[i] = bitmaps[i].getSurface();
+		}
+		long texture = native_render(program.glsl, width, height, x, y, scaleX, scaleY, names, values, program.inputs, surfaces, matrices, tiles);
+		if (picture != null)
+			picture.recycle();
+		picture = texture != 0 ? new Bitmap(texture) : null;
+		pictureArea = fixed ? area : null;
+		failed = texture == 0;
+		return picture;
+	}
+
+	private static native long native_render(String glsl, int width, int height, float x, float y, float scaleX, float scaleY, String[] names, Object[] values,
+	                                         String[] inputs, long[] surfaces, float[] matrices, int[] tiles);
 }
