@@ -860,6 +860,38 @@ def test_the_app_can_be_opened_again_while_the_background_compile_of_the_closed_
     assert free == [True]
 
 
+def test_why_an_app_does_not_start_is_told_although_another_app_has_an_alarm(box, monkeypatch, capsys):
+    import apk_starter.cli as cli
+    monkeypatch.setattr(cli.alarms, "pending", lambda *_args: {"org.alarm": 1})
+    waits = []
+    monkeypatch.setattr(cli.os, "execv", lambda *command: waits.append(command))
+    assert main(["org.not.there"], env=box.env) != 0
+    assert "org.not.there" in capsys.readouterr().err
+    assert waits == []
+    assert main([str(box.apk)], env=box.env) == 0
+    assert len(waits) == 1
+    lock = cli.alarms.hold(str(apk_starter.paths.Paths.from_env(box.env).lock("a.a").parent / "alarms"))
+    assert main([PKG], env=box.env) == 0            # one process that waits is enough
+    lock.close()
+    assert len(waits) == 1
+
+
+def test_an_app_that_is_half_removed_is_not_in_the_list(box, monkeypatch):
+    import apk_starter.cli as cli
+    paths = apk_starter.paths.Paths.from_env(box.env)
+    assert main(["--install", str(box.apk)], env=box.env) == 0
+    real = cli.Path.unlink
+
+    def unlink(self, *args, **kwargs):
+        if self == paths.icon(PKG):
+            raise KeyboardInterrupt
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(cli.Path, "unlink", unlink)
+    with pytest.raises(KeyboardInterrupt):
+        cli.remove_app(paths, PKG, False)
+    assert cli.list_installed(paths) == []
+
+
 def test_start_marks_its_app_as_first_while_it_prepares(box, monkeypatch):
     """The app being started pauses every other compile from before the runtime check until its own code and
     libraries are there; the background FULL compile afterwards is not part of that."""

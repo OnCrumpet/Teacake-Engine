@@ -450,7 +450,8 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
             warnings.append(_("the DynamicLauncher portal is not available; the menu entry was not removed"))
         except StarterError as e:
             warnings.append(_("the menu entry was not removed: {reason}").format(reason=e))
-        for f in (paths.apk(pkg), paths.meta(pkg), paths.icon(pkg), paths.started(pkg), paths.launch_dir() / f"{pkg}.apk"):
+        # the list of apps goes by meta(): first, so that an app that is half removed counts as removed
+        for f in (paths.meta(pkg), paths.apk(pkg), paths.icon(pkg), paths.started(pkg), paths.launch_dir() / f"{pkg}.apk"):
             f.unlink(missing_ok=True)
         shutil.rmtree(paths.splits_dir(pkg), ignore_errors=True)
         code = [paths.apk(pkg), paths.launch_dir() / f"{pkg}.apk", paths.splits_dir(pkg)]
@@ -634,10 +635,9 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         return gui.run(paths, env)
     if not tail:
         parser.error(_("no APK given"))
-    try:
-        return _start(paths, args, level, target, tail, env)
-    finally:
-        _wait_for_alarms(paths)
+    code = _start(paths, args, level, target, tail, env)    # why an app did not start is told by main()
+    _wait_for_alarms(paths)
+    return code
 
 
 def _wait_for_alarms(paths: Paths, always: bool = False) -> None:
@@ -647,6 +647,9 @@ def _wait_for_alarms(paths: Paths, always: bool = False) -> None:
     locks = paths.lock("a.a").parent
     if not always and not alarms.pending(data, apps, int(time.time() * 1000)):
         return
+    if (free := alarms.hold(str(locks / "alarms"))) is None:
+        return                      # another process waits already
+    free.close()
     sys.stdout.flush()
     sys.stderr.flush()
     os.execv(sys.executable, [sys.executable, "-I", "-S", alarms.__file__, data, apps, str(locks), str(paths.program())])
