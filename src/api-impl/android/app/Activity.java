@@ -2497,8 +2497,30 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		return mFragments.getLoaderManager();
 	}
 
+	/* Flutter runs the app's code from onStart() on, in a thread of its own. On a phone its view has a size before that
+	 * code asks for it; a PC is faster, and pages of older Flutter versions that were laid out with a size of 0x0 stay
+	 * empty (dahliaOS Calculator). So the view hears the window's size before; the layout then gives the exact one. */
+	private static boolean announceSizeToFlutter(View view, int width, int height, int depth) {
+		if (view.getClass().getName().startsWith("io.flutter.embedding.android.")) {
+			if (view.getWidth() == 0)
+				view.announceSize(width, height);
+			return true;
+		}
+		if (depth > 0 && view instanceof ViewGroup) {
+			for (int i = 0; i < ((ViewGroup)view).getChildCount(); i++) {
+				if (announceSizeToFlutter(((ViewGroup)view).getChildAt(i), width, height, depth - 1))
+					return true;
+			}
+		}
+		return false;
+	}
+
 	@Export
 	void performStart() {
+		if (postCreatePending && window != null && window.peekDecorView() != null) {
+			android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+			announceSizeToFlutter(window.peekDecorView(), metrics.widthPixels, metrics.heightPixels, 6);
+		}
 		dispatchActivityPreStarted();
 		mFragments.noteStateNotSaved();
 		mFragments.execPendingActions();

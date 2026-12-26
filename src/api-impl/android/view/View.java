@@ -5114,6 +5114,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return elevation + translation_z;
 	}
 
+	/** @hide the size the view will have, before its first layout (Activity.announceSizeToFlutter()) */
+	public final void announceSize(int width, int height) {
+		onSizeChanged(width, height, 0, 0);
+	}
+
 	protected void onSizeChanged(int w, int h, int oldw, int oldh) {}
 
 	/* AOSP, without the scroll bar */
