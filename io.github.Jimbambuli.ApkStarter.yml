@@ -297,6 +297,7 @@ modules:
       - rm /app/lib/digitalis/system/lib64/arm64/libwebviewchromium_plat_support.so /app/lib/digitalis/system/lib64/libberberis_proxy_libwebviewchromium_plat_support.so
       - python3 vdso_versions.py /app/lib/digitalis/system/lib64/arm64/libnative_bridge_vdso.so  # for programs written in Go
       - python3 table_memory.py /app/lib/digitalis/system/lib64/libberberis_arm64.so  # 4 MB per process instead of 128
+      - python3 guest_libart.py /app/lib/digitalis/system/lib64/arm64/libnativehelper.so /app/lib/digitalis/system/lib64/arm64/libart.so  # for Rust code that looks for the Java machine
       - cp LICENSE NOTICE BUILD-INFO README.md /app/share/licenses/digitalis/
       - cp -r NOTICES /app/share/licenses/digitalis/
     sources:
@@ -307,6 +308,8 @@ modules:
         path: build-aux/digitalis/vdso_versions.py
       - type: file
         path: build-aux/digitalis/table_memory.py
+      - type: file
+        path: build-aux/digitalis/guest_libart.py
 
   - name: android_translation_layer
     buildsystem: meson
