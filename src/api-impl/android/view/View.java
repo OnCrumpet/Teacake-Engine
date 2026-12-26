@@ -1112,6 +1112,25 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			native_queueAllocate(widget);
 	}
 
+	/* moved since the parent placed it, while the parent is still laying out its children */
+	private boolean movedInLayout;
+	private boolean childMovedInLayout;
+
+	/* The translation, scale or rotation changed. GTK forgets a wish for a new allocation that comes while the parent is
+	 * being allocated (a BottomAppBar moves its menu away from the button once it is laid out): layoutInternalImpl()
+	 * places such views at its end */
+	private void placeAgain() {
+		if (!(parent instanceof View))
+			return;
+		View p = (View)parent;
+		if (p.in_layout) {
+			movedInLayout = true;
+			p.childMovedInLayout = true;
+		} else {
+			p.queueAllocate();
+		}
+	}
+
 	/* the widget, for main-thread code outside the view (parent, window, popup) */
 	public final long gtkWidget() {
 		gtkReady();
@@ -3246,6 +3265,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			 * stay the same; GTK calls layoutInternal() only for a widget that is marked for allocation */
 			if ((mPrivateFlags & PFLAG_LAYOUT_REQUIRED) == PFLAG_LAYOUT_REQUIRED)
 				native_queueAllocate(widget);
+			movedInLayout = false;
 			layoutCall = true; // layoutInternal() leaves the layout change listeners to this method
 			native_layout(widget, l, t, r, b);
 			layoutCall = false;
@@ -3403,6 +3423,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		}
 		if (!layoutCall)
 			dispatchLayoutChange(changed, left, top, right, bottom, oldL, oldT, oldR, oldB);
+		if (childMovedInLayout) {
+			childMovedInLayout = false;
+			for (View child : ((ViewGroup)this).children) {
+				if (!child.movedInLayout)
+					continue;
+				child.movedInLayout = false;
+				if (child.visibility != GONE && child.gtkReady())
+					child.native_layout(child.widget, child.left, child.top, child.right, child.bottom);
+			}
+		}
 		mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
 		mPrivateFlags3 |= PFLAG3_IS_LAID_OUT;
 		oldWidth = width;
@@ -3820,14 +3850,12 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setTranslationX(float translationX) {
 		this.translationX = translationX;
-		if (parent instanceof View)
-			((View)parent).queueAllocate();
+		placeAgain();
 	}
 
 	public void setTranslationY(float translationY) {
 		this.translationY = translationY;
-		if (parent instanceof View)
-			((View)parent).queueAllocate();
+		placeAgain();
 	}
 
 	public void setX(float x) {
@@ -6820,8 +6848,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setAnimationMatrix(Matrix matrix) {
 		animationMatrix = (matrix != null) ? new Matrix(matrix) : null;
-		if (parent instanceof View)
-			((View)parent).queueAllocate();
+		placeAgain();
 	}
 
 	public Matrix getAnimationMatrix() {
