@@ -2679,6 +2679,11 @@ public class PackageManager {
 			case "android.permission.ACTIVITY_RECOGNITION":
 			case "android.permission.BODY_SENSORS":
 				return requestedPermissions(pkgName).contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
+			/* the local network, which an app with internet access reaches here in any case; the names of the wireless
+			 * networks around, which tell the place, still need the location permission (WifiServiceImpl) */
+			case "android.permission.NEARBY_WIFI_DEVICES":
+			case "android.permission.ACCESS_LOCAL_NETWORK":
+				return requestedPermissions(pkgName).contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			/* calls go to the desktop's dialer (tel: link), which asks the user itself */
 			case "android.permission.CALL_PHONE":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
