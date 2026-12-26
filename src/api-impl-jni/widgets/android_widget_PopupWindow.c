@@ -361,8 +361,58 @@ static void on_unmap_count_grab(GtkWidget *popover)
 	give_focus_back(popover);
 }
 
+/* When a window was laid out, GDK tells it where the pointer is with a motion event of its own, also while the pointer
+ * is over a popup. GTK then takes the pointer for being in the window: a click on a menu entry went to the page below
+ * the menu if the mouse had come to the entry and rested there (LoloTrans). So after such an event the last one of
+ * the popup is told again. */
+static GdkEvent *popup_motion;
+
+static gboolean repeat_popup_motion(gpointer user_data)
+{
+	if (popup_motion && gdk_surface_get_mapped(gdk_event_get_surface(popup_motion))) {
+		GdkEvent *event = gdk_event_ref(popup_motion);
+		gboolean handled;
+		g_signal_emit_by_name(gdk_event_get_surface(event), "event", event, &handled);
+		gdk_event_unref(event);
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static gboolean on_pointer_event(GSignalInvocationHint *hint, guint n_values, const GValue *values, gpointer user_data)
+{
+	GdkEvent *event = g_value_peek_pointer(&values[1]);
+	GdkEventType type = event ? gdk_event_get_event_type(event) : GDK_DELETE;
+	if (type != GDK_MOTION_NOTIFY && type != GDK_ENTER_NOTIFY && type != GDK_LEAVE_NOTIFY)
+		return TRUE;
+	GdkSurface *surface = gdk_event_get_surface(event);
+	if (GDK_IS_POPUP(surface)) {
+		if (event == popup_motion)
+			return TRUE;
+		g_clear_pointer(&popup_motion, gdk_event_unref);
+		if (type == GDK_MOTION_NOTIFY)
+			popup_motion = gdk_event_ref(event);
+	} else if (type == GDK_MOTION_NOTIFY && popup_motion) {
+		GdkSurface *popup = gdk_event_get_surface(popup_motion);
+		double x, y;
+		GdkModifierType state;
+		if (gdk_surface_get_mapped(popup) && gdk_surface_get_device_position(popup, gdk_event_get_device(event), &x, &y, &state) &&
+		    x >= 0 && y >= 0 && x < gdk_surface_get_width(popup) && y < gdk_surface_get_height(popup)) {
+			if (!(state & (GDK_BUTTON1_MASK | GDK_BUTTON2_MASK | GDK_BUTTON3_MASK)))
+				g_idle_add_full(G_PRIORITY_HIGH, repeat_popup_motion, NULL, NULL);
+		} else {
+			g_clear_pointer(&popup_motion, gdk_event_unref);
+		}
+	}
+	return TRUE;
+}
+
 void atl_popover_count_grab(GtkPopover *popover)
 {
+	static gulong hook = 0;
+	if (!hook) {
+		g_type_ensure(GDK_TYPE_SURFACE);
+		hook = g_signal_add_emission_hook(g_signal_lookup("event", GDK_TYPE_SURFACE), 0, on_pointer_event, NULL, NULL);
+	}
 	g_signal_connect(popover, "map", G_CALLBACK(on_map_count_grab), NULL);
 	g_signal_connect(popover, "unmap", G_CALLBACK(on_unmap_count_grab), NULL);
 }

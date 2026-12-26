@@ -1257,8 +1257,12 @@ static void pointer_pick_update(GdkEvent *event, struct pointer_pick *p)
 	case GDK_BUTTON_RELEASE:
 		if (gdk_device_get_source(gdk_event_get_device(event)) == GDK_SOURCE_TOUCHSCREEN)
 			return;
-		if (gdk_event_get_surface(event) != gtk_native_get_surface(GTK_NATIVE(p->window)))
+		if (gdk_event_get_surface(event) != gtk_native_get_surface(GTK_NATIVE(p->window))) {
+			/* over a popup: picking in the window below it would lead the next click there */
+			p->inside = FALSE;
+			g_weak_ref_set(&p->target, NULL);
 			return;
+		}
 		double x, y;
 		if (!gdk_event_get_position(event, &x, &y))
 			return;
