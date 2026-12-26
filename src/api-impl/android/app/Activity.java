@@ -783,6 +783,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			startActivityForResult(PhotoPicker.contentRequestForPick(intent), requestCode, options);
 			return;
 		}
+		if (goHome(this, intent))
+			return;
 		/* AOSP: the system's PackageInstallerActivity confirms a PackageInstaller session */
 		if (android.content.pm.PackageInstaller.handleConfirmIntent(intent))
 			return;
@@ -2846,6 +2848,18 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		if (!nonroot && !isTaskRoot())
 			return false;
 		nativeMoveTaskToBack();
+		return true;
+	}
+
+	/* the home screen in place of the app, as many apps' exit button asks for: true if the intent is for it and the app
+	 * has none of its own */
+	static boolean goHome(Context context, Intent intent) {
+		if (!PackageManager.isHome(intent) || context.getPackageManager().isOwnActivity(intent))
+			return false;
+		if (Looper.getMainLooper().isCurrentThread())
+			nativeMoveTaskToBack();
+		else
+			new Handler(Looper.getMainLooper()).post(() -> nativeMoveTaskToBack());
 		return true;
 	}
 

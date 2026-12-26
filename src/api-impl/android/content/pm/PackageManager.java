@@ -3260,6 +3260,8 @@ public class PackageManager {
 			component = "com.android.settings/com.android.settings.Settings$ManageExternalStorageActivity";
 		else if (isWebLink(intent) && (intent.getPackage() == null || intent.getPackage().equals("atl")))
 			component = "atl/atl.browser";
+		else if (isHome(intent))
+			component = "atl/atl.home";
 		else if (intent.getPackage() == null && isForDesktop(intent))
 			component = "atl/atl.desktop";
 		if (component == null)
@@ -3271,6 +3273,12 @@ public class PackageManager {
 		info.applicationInfo = new ApplicationInfo();
 		info.applicationInfo.packageName = info.packageName;
 		return info;
+	}
+
+	/** @hide ATL: asks for the home screen, which every device has */
+	public static boolean isHome(Intent intent) {
+		return Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_HOME)
+		    && intent.getComponent() == null && intent.getPackage() == null;
 	}
 
 	private static boolean isWebLink(Intent intent) {

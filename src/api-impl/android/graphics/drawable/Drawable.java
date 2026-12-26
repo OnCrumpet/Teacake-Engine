@@ -228,9 +228,12 @@ public class Drawable {
 	}
 
 	protected static TypedArray obtainAttributes(Resources r, Theme theme, AttributeSet set, int[] attrs) {
-		if (theme != null)
-			return theme.obtainStyledAttributes(set, attrs, 0, 0);
-		else
+		if (theme != null) {
+			TypedArray a = theme.obtainStyledAttributes(set, attrs, 0, 0);
+			/* AOSP's drawables take out what the theme does not have before they read the rest */
+			a.extractThemeAttrs();
+			return a;
+		} else
 			return r.obtainAttributes(set, attrs);
 	}
 
