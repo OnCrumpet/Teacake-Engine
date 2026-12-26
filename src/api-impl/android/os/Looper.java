@@ -126,9 +126,22 @@ public final class Looper {
 		loop(myLooper(), false);
 	}
 
+	/* ATL: called between a press and the next input (android_os_MessageQueue.c), for what handling the press at
+	 * pressTime has posted. */
+	@Export
+	public static void dispatchPostedMessages(long pressTime) {
+		if (sNestedMainLoops > 0)
+			return;
+		// not what was posted with a delay, such as the end of the time for a long press, if the press took that long
+		long limit = Math.min(SystemClock.uptimeMillis(), pressTime + 300);
+		loop(sMainLooper, false, limit);
+		sMainLooper.mQueue.pollAgain();
+	}
+
 	/* views of windows that were attached and not laid out yet, and how long messages may still wait for them */
 	private static final ArrayList<View> sUnlaid = new ArrayList<>();
 	private static long sUnlaidDeadline;
+	private static final int INPUT_WAIT_MILLIS = 4; // how long input may wait for a row of messages
 	private static final int LAYOUT_TIMEOUT_MILLIS = 500; // for a window that is not shown
 
 	/** @hide AOSP attaches, measures and lays out a new window in one call (ViewRootImpl.performTraversals()), so no
@@ -183,6 +196,11 @@ public final class Looper {
 	}
 
 	private static void loop(Looper me, boolean nested) {
+		loop(me, nested, Long.MAX_VALUE);
+	}
+
+	/* limit: the time by which messages are due that are handled, else all */
+	private static void loop(Looper me, boolean nested, long limit) {
 		final MessageQueue queue = me.mQueue;
 
 		// Make sure the identity of this thread is that of the local process,
@@ -190,8 +208,13 @@ public final class Looper {
 		//Binder.clearCallingIdentity();
 		//final long ident = Binder.clearCallingIdentity();
 
+		final boolean inGLib = me == sMainLooper && !nested;
+		final long start = inGLib ? SystemClock.uptimeMillis() : 0;
+
 		for (;;) {
-			if (me == sMainLooper && !nested && waitsForLayout())
+			if (inGLib && waitsForLayout())
+				return;
+			if (limit != Long.MAX_VALUE && !queue.hasMessageBy(limit))
 				return;
 			Message msg = queue.next(nested); // might block
 			if (msg == null) {
@@ -219,6 +242,13 @@ public final class Looper {
 			}
 */
 			msg.recycle();
+
+			// AOSP takes the input that has come before it goes on with the next message. A click that waits behind
+			// slow messages would count as a long press otherwise, whose time is up by then.
+			if (inGLib && limit == Long.MAX_VALUE && SystemClock.uptimeMillis() - start >= INPUT_WAIT_MILLIS) {
+				queue.pollAgain();
+				return;
+			}
 		}
 	}
 

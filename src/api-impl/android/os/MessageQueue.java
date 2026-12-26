@@ -148,6 +148,25 @@ public final class MessageQueue {
 		return next(main != null && main.mQueue == this);
 	}
 
+	/* the next message is due by the time */
+	boolean hasMessageBy(long time) {
+		synchronized (this) {
+			Message msg = mMessages;
+			if (msg != null && msg.target == null) { // a barrier
+				do {
+					msg = msg.next;
+				} while (msg != null && !msg.isAsynchronous());
+			}
+			return msg != null && msg.when <= time;
+		}
+	}
+
+	/* of the main thread: GLib asks again once it has handled the input that has come */
+	void pollAgain() {
+		if (mPtr != 0)
+			nativeWake(mPtr);
+	}
+
 	/* of the main thread: GLib asks again after the time, or when a message comes */
 	void pollAgainIn(int millis) {
 		if (mPtr != 0)

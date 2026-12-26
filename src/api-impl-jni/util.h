@@ -103,6 +103,9 @@ struct atl_display_info {
 	gboolean pango_round_glyph_positions;
 };
 extern struct atl_display_info atl_display_info;
+
+/* android_os_MessageQueue.c */
+void messages_before_next_input(void);
 void atl_display_info_init(GtkWidget *window);
 PangoContext *atl_pango_context_hinted(void);
 gboolean atl_pango_layout_placeholder(PangoLayout *layout, guint index, float place[4]);

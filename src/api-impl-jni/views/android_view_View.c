@@ -155,6 +155,9 @@ bool view_dispatch_motionevent(JNIEnv *env, WrapperWidget *wrapper, GtkPropagati
 			_SET_INT_FIELD(motion_event, "action", canceled_action);
 	}
 
+	if (action == ACTION_DOWN)
+		messages_before_next_input();
+
 	if (wrapper->custom_dispatch_touch) {
 		/* a new event, or one the Java dispatch of an ancestor handed over to GTK above this view: like
 		 * AOSP's ViewGroup dispatch would, let the view handle it */

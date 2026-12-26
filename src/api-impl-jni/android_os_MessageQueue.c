@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <gdk/gdk.h>
 #include <glib.h>
 
 #include "generated_headers/android_os_MessageQueue.h"
@@ -43,6 +44,8 @@ ALooper *main_thread_looper;
 /**
  * callback to execute java handlers on glib managed thread loops
  */
+static void exit_on_exception(JNIEnv *env);
+
 static gboolean dispatch_func(GSource *source, GSourceFunc callback, gpointer user_data)
 {
 	JavaVM *jvm = user_data;
@@ -50,6 +53,12 @@ static gboolean dispatch_func(GSource *source, GSourceFunc callback, gpointer us
 	(*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_1_6);
 	g_source_set_ready_time(source, -1); // clear previous timeout
 	J__Looper__dispatchMainMessages(env);
+	exit_on_exception(env);
+	return G_SOURCE_CONTINUE;
+}
+
+static void exit_on_exception(JNIEnv *env)
+{
 	if ((*env)->ExceptionCheck(env)) {
 		/* On Android, an exception that leaves the main looper ends the app: the main thread dies,
 		 * its uncaught exception handler runs and the process is killed. Do the same here. Left
@@ -65,13 +74,36 @@ static gboolean dispatch_func(GSource *source, GSourceFunc callback, gpointer us
 		fflush(NULL);
 		_exit(10);
 	}
-
-	return G_SOURCE_CONTINUE;
 }
+
 static GSourceFuncs source_funcs = {
 	.dispatch = dispatch_func,
 };
 static GSource *source = NULL;
+
+static gint64 press_time;
+static GSource *press_source = NULL;
+
+static gboolean dispatch_press(GSource *press_source, GSourceFunc callback, gpointer user_data)
+{
+	JNIEnv *env = get_jni_env();
+	g_source_set_ready_time(press_source, -1);
+	J__Looper__dispatchPostedMessages(env, press_time / 1000);
+	exit_on_exception(env);
+	return G_SOURCE_CONTINUE;
+}
+static GSourceFuncs press_source_funcs = {
+	.dispatch = dispatch_press,
+};
+
+/* The app gets a press of the mouse or a finger. What it posts for it is handled before the next input: some touchpads
+ * and programs release in the same moment, which no finger on a phone does, and Compose is not ready for the release
+ * before its message ran. It took such a click for a long press then. */
+void messages_before_next_input(void)
+{
+	press_time = g_get_monotonic_time();
+	g_source_set_ready_time(press_source, 0);
+}
 
 /* GTK calls into Java from the main loop, outside of any native method: the local references made
  * there are never freed (the thread never returns to Java), and they keep what they point to (old
@@ -116,7 +148,12 @@ void prepare_main_looper(JNIEnv *env)
 	(*env)->GetJavaVM(env, &jvm);
 	g_source_set_callback(source, NULL, jvm, NULL); // func can be NULL, as we handle everything in the dispatch_func
 	g_source_set_ready_time(source, 0);             // first call will be immediately
+	g_source_set_priority(source, GDK_PRIORITY_EVENTS + 1); // the input that has come goes first (Looper.loop())
 	g_source_attach(source, NULL);
+	press_source = g_source_new(&press_source_funcs, sizeof(GSource));
+	g_source_set_priority(press_source, GDK_PRIORITY_EVENTS - 1);
+	g_source_set_ready_time(press_source, -1);
+	g_source_attach(press_source, NULL);
 }
 
 JNIEXPORT jlong JNICALL Java_android_os_MessageQueue_nativeInit(JNIEnv *env, jclass this)
