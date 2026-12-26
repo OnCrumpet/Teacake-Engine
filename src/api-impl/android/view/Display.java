@@ -104,7 +104,18 @@ public final class Display {
 	}
 
 	public float getRefreshRate() {
-		return 60; // FIXME
+		return sRefreshRate;
+	}
+
+	/* that of the monitor of the window (android_view_Display.c) */
+	static volatile float sRefreshRate = 60;
+
+	@Export
+	static void setRefreshRate(float refreshRate) {
+		if (refreshRate == sRefreshRate)
+			return;
+		sRefreshRate = refreshRate;
+		android.hardware.display.DisplayManager.notifyDisplayChanged(DEFAULT_DISPLAY);
 	}
 
 	/* AOSP Display.getDeviceProductInfo(): DisplayInfo.deviceProductInfo, set only for a display whose EDID the
@@ -416,7 +427,7 @@ public final class Display {
 		/* AOSP Display.Mode.getRefreshRate(); the same rate Display.getRefreshRate() reports */
 		public float getRefreshRate() {
 			if (mFixed) return mPeakRefreshRate;
-			return 60;
+			return sRefreshRate;
 		}
 
 		public int getPhysicalWidth() {

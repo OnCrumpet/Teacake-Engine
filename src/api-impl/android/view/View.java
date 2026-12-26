@@ -3526,6 +3526,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public boolean removeCallbacks(Runnable action) {
 		getHandler().removeCallbacks(action);
+		Choreographer choreographer = Choreographer.getMainThreadInstance();
+		if (choreographer != null && action != null)
+			choreographer.removeCallbacks(Choreographer.CALLBACK_ANIMATION, action, null);
 		return true;
 	}
 
@@ -4567,16 +4570,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public void postOnAnimation(Runnable action) {
-		postDelayed(action, 1000 / 60);
+		postOnAnimationDelayed(action, 0);
 	}
 
 	public void postOnAnimationDelayed(Runnable action, long delayMillis) {
-		if (delayMillis < 1000 / 60)
-			delayMillis = 1000 / 60;
-		postDelayed(action, delayMillis);
+		/* AOSP: the choreographer of the view's window. A plain delay would not keep step with the pictures */
+		Choreographer choreographer = Choreographer.getMainThreadInstance();
+		if (choreographer == null && Looper.myLooper() == Looper.getMainLooper())
+			choreographer = Choreographer.getInstance();
+		if (choreographer != null)
+			choreographer.postCallbackDelayed(Choreographer.CALLBACK_ANIMATION, action, null, delayMillis);
+		else
+			postDelayed(action, Math.max(delayMillis, 1000 / 60));
 	}
-
-
 
 	public void postInvalidateOnAnimation() {
 		postInvalidate();

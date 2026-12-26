@@ -3,6 +3,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../views/android_view_Display.h"
 #include "../generated_headers/android_app_Dialog.h"
 #include "../widgets/android_widget_PopupWindow.h"
 #include "android_app_Activity.h"
@@ -216,6 +217,7 @@ JNIEXPORT void JNICALL Java_android_app_Dialog_nativeShow(JNIEnv *env, jobject t
 	/* the dialog is in touch mode (no focus shown) if the app window is */
 	gtk_window_set_focus_visible(dialog, gtk_window_get_focus_visible(window));
 	gtk_window_present(dialog);
+	display_track_vsync(dialog);
 	add_touch_outside(dialog, this);
 }
 

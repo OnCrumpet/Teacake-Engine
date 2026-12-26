@@ -86,13 +86,16 @@ public final class Choreographer {
 			    if (looper == null) {
 				    throw new IllegalStateException("The current thread must have a looper!");
 			    }
-			    return new Choreographer(looper);
+			    Choreographer choreographer = new Choreographer(looper);
+			    if (looper == Looper.getMainLooper())
+				    sMainInstance = choreographer;
+			    return choreographer;
 		    }
 	    };
 	// Enable/disable vsync for animations and drawing.
-	private static final boolean USE_VSYNC = false;
+	private static final boolean USE_VSYNC = true;
 	// Enable/disable using the frame time instead of returning now.
-	private static final boolean USE_FRAME_TIME = false;
+	private static final boolean USE_FRAME_TIME = true;
 	// Set a limit to warn about skipped frames.
 	// Skipped frames imply jank.
 	private static final int SKIPPED_FRAME_WARNING_LIMIT = 30;
@@ -119,6 +122,7 @@ public final class Choreographer {
 	private boolean mFrameScheduled;
 	private boolean mCallbacksRunning;
 	private long mLastFrameTimeNanos;
+	private long mNextFrameTimeNanos;
 	private long mFrameIntervalNanos;
 	/**
 	 * Callback type: Input callback.  Runs first.
@@ -141,15 +145,21 @@ public final class Choreographer {
 		mLooper = looper;
 		mHandler = new FrameHandler(looper);
 		mLastFrameTimeNanos = Long.MIN_VALUE;
-		mFrameIntervalNanos = (long)(1000000000 / getRefreshRate());
+		mFrameIntervalNanos = native_vsyncPeriod();
 		mCallbackQueues = new CallbackQueue[CALLBACK_LAST + 1];
 		for (int i = 0; i <= CALLBACK_LAST; i++) {
 			mCallbackQueues[i] = new CallbackQueue();
 		}
 	}
-	private static float getRefreshRate() {
-		/*DisplayInfo di = DisplayManagerGlobal.getInstance().getDisplayInfo(Display.DEFAULT_DISPLAY);*/
-		return 60 /*di.refreshRate*/; // FIXME
+	/* the rhythm of the window's frame clock, which AChoreographer runs on too (libandroid/choreographer.c): when the
+	 * next frame begins, not before due; last is the time of the last frame, 0 if there was none */
+	private static native long native_nextVsync(long last, long due);
+	private static native long native_vsyncPeriod();
+
+	private static volatile Choreographer sMainInstance;
+	/** @hide AOSP: the choreographer of the main thread, null until something there has asked for it */
+	public static Choreographer getMainThreadInstance() {
+		return sMainInstance;
 	}
 	/**
 	 * Gets the choreographer for the calling thread.  Must be called from
@@ -422,8 +432,9 @@ public final class Choreographer {
 	private void scheduleFrameLocked(long now) {
 		if (!mFrameScheduled) {
 			mFrameScheduled = true;
-			final long nextFrameTime = Math.max(
-			    mLastFrameTimeNanos / NANOS_PER_MS + sFrameDelay, now);
+			mFrameIntervalNanos = native_vsyncPeriod();
+			mNextFrameTimeNanos = native_nextVsync(Math.max(mLastFrameTimeNanos, 0), System.nanoTime());
+			final long nextFrameTime = Math.max((mNextFrameTimeNanos + NANOS_PER_MS - 1) / NANOS_PER_MS, now);
 			if (DEBUG) {
 				Log.d(TAG, "Scheduling next frame in " + (nextFrameTime - now) + " ms.");
 			}
@@ -466,9 +477,14 @@ public final class Choreographer {
 			mFrameScheduled = false;
 			mLastFrameTimeNanos = frameTimeNanos;
 		}
-		doCallbacks(Choreographer.CALLBACK_INPUT, frameTimeNanos);
-		doCallbacks(Choreographer.CALLBACK_ANIMATION, frameTimeNanos);
-		doCallbacks(Choreographer.CALLBACK_TRAVERSAL, frameTimeNanos);
+		try {
+			android.view.animation.AnimationUtils.lockAnimationClock(frameTimeNanos / NANOS_PER_MS);
+			doCallbacks(Choreographer.CALLBACK_INPUT, frameTimeNanos);
+			doCallbacks(Choreographer.CALLBACK_ANIMATION, frameTimeNanos);
+			doCallbacks(Choreographer.CALLBACK_TRAVERSAL, frameTimeNanos);
+		} finally {
+			android.view.animation.AnimationUtils.unlockAnimationClock();
+		}
 		if (DEBUG) {
 			final long endNanos = System.nanoTime();
 			Log.d(TAG, "Frame " + frame + ": Finished, took " + (endNanos - startNanos) * 0.000001f + " ms, latency " + (startNanos - frameTimeNanos) * 0.000001f + " ms.");
@@ -572,8 +588,7 @@ public final class Choreographer {
 		void onVsync(FrameData data);
 	}
 
-	/* API 33: there is no display vsync here (see USE_VSYNC), so a frame has the one timeline this
-	 * choreographer can tell: presented one frame interval after the frame time, which is also its deadline */
+	/* API 33: a frame has the one timeline this choreographer can tell: presented one frame interval after the frame time, which is also its deadline */
 	public static class FrameData {
 		private final long frameTimeNanos;
 		private final FrameTimeline[] frameTimelines;
@@ -630,7 +645,7 @@ public final class Choreographer {
 		public void handleMessage(Message msg) {
 			switch (msg.what) {
 				case MSG_DO_FRAME:
-					doFrame(System.nanoTime(), 0);
+					doFrame(mNextFrameTimeNanos, 0);
 					break;
 				case MSG_DO_SCHEDULE_VSYNC:
 					Log.d(TAG, "VSYNC not supported!");

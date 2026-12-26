@@ -204,7 +204,7 @@ public class Surface implements android.os.Parcelable {
 	void atl_awaitFrame() {
 		if (android.os.Looper.getMainLooper().isCurrentThread())
 			return;
-		final long interval = 1000000000L / 60; // Display.getRefreshRate()
+		final long interval = (long)(1000000000L / Display.sRefreshRate);
 		long wait;
 		synchronized (this) {
 			final long now = System.nanoTime();

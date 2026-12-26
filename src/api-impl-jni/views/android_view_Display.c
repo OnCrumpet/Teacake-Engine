@@ -6,6 +6,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "../../libandroid/choreographer.h"
 
 #include "android_view_Display.h"
 
@@ -165,6 +166,57 @@ static gboolean output_display_dispatch(gint fd, GIOCondition condition, gpointe
 static void enter_monitor_cb(GdkSurface *surface, GdkMonitor *monitor, gpointer user_data)
 {
 	update_rotation();
+}
+
+/* The app's vsync (libandroid/choreographer.c) follows the frame clock of the window that last drew. */
+static void before_paint_cb(GdkFrameClock *clock, gpointer user_data)
+{
+	atl_vsync_tick(gdk_frame_clock_get_frame_time(clock) * 1000);
+}
+
+JNIEXPORT jlong JNICALL Java_android_view_Choreographer_native_1nextVsync(JNIEnv *env, jclass class, jlong last, jlong due)
+{
+	return atl_vsync_next(last, due, ATL_VSYNC_PHASE_JAVA);
+}
+
+JNIEXPORT jlong JNICALL Java_android_view_Choreographer_native_1vsyncPeriod(JNIEnv *env, jclass class)
+{
+	return atl_vsync_period();
+}
+
+/* Display.getRefreshRate(). Android's displays go up to 165 Hz, and a faster monitor would only cost the computer
+ * more work, so of one with 240 the app gets every other picture. */
+static void update_refresh_rate(GdkSurface *surface)
+{
+	GdkMonitor *monitor = gdk_display_get_monitor_at_surface(gdk_surface_get_display(surface), surface);
+	int millihertz = monitor ? gdk_monitor_get_refresh_rate(monitor) : 0;
+	if (millihertz < 20000) // not known, as on a virtual screen
+		millihertz = 60000;
+	int divisor = (millihertz + 165999) / 166000;
+	atl_vsync_set_period(1000000000000LL * divisor / millihertz);
+	JNIEnv *env = get_jni_env();
+	J__Display__setRefreshRate(env, millihertz / 1000.f / divisor);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+}
+
+static void refresh_rate_monitor_cb(GdkSurface *surface, GdkMonitor *monitor, gpointer user_data)
+{
+	update_refresh_rate(surface);
+}
+
+/* the rhythm of the window's pictures */
+void display_track_vsync(GtkWindow *window)
+{
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+	if (!surface || g_object_get_data(G_OBJECT(surface), "atl-vsync"))
+		return;
+	g_object_set_data(G_OBJECT(surface), "atl-vsync", surface);
+	g_signal_connect(gdk_surface_get_frame_clock(surface), "before-paint", G_CALLBACK(before_paint_cb), NULL);
+	g_signal_connect(surface, "enter-monitor", G_CALLBACK(refresh_rate_monitor_cb), NULL);
+	update_refresh_rate(surface);
 }
 
 /* follow the rotation of the monitor of the app's window */

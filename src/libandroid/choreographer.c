@@ -3,11 +3,14 @@
  * libs/gui/Choreographer.cpp): one choreographer per looper thread, frame callbacks run on that thread's
  * looper at the next vsync after they are due.
  *
- * There is no display vsync here. The Java Choreographer of ATL runs its frames at getRefreshRate() = 60 Hz
- * without vsync; this one takes the same rate as its vsync: a timerfd on CLOCK_MONOTONIC (the clock of
- * System.nanoTime() and of AOSP's systemTime(SYSTEM_TIME_MONOTONIC)) that fires on the 60 Hz grid, and is
- * only armed while callbacks are pending, like AOSP's scheduleVsync(). A frame has the one timeline this
- * clock can tell (as in ATL's Java Choreographer.FrameData): presented one frame interval after the frame.
+ * The vsync is the rhythm of the window's frame clock, which GTK takes from the compositor or the monitor's refresh
+ * rate (atl_vsync_tick(), called for each of its frames); the Java Choreographer takes the same one. A frame of the
+ * app begins part of an interval after GTK's, so that it has the input of that one and shows in the next. With a
+ * timer of its own, two batches of input could fall between two of its frames: Flutter then drew every other
+ * picture for seconds, until the two had drifted apart. The timer here is a timerfd on CLOCK_MONOTONIC (the clock of
+ * System.nanoTime() and of AOSP's systemTime(SYSTEM_TIME_MONOTONIC)), only armed while callbacks are pending, like
+ * AOSP's scheduleVsync(). A frame has the one timeline this clock can tell (as in ATL's Java
+ * Choreographer.FrameData): presented one frame interval after the frame.
  */
 
 #include <inttypes.h>
@@ -22,12 +25,12 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "choreographer.h"
 #include "looper.h"
 
 #define ALOOPER_POLL_CALLBACK (-2)
 
-#define REFRESH_RATE 60 // the rate of ATL's Java Choreographer (getRefreshRate())
-#define VSYNC_PERIOD_NANOS (1000000000LL / REFRESH_RATE)
+#define DEFAULT_PERIOD_NANOS (1000000000LL / 60)
 #define FRAME_TIMELINES_CAPACITY 7 // VsyncEventData::kFrameTimelinesCapacity
 
 typedef int64_t AVsyncId;
@@ -76,7 +79,9 @@ struct AChoreographer {
 	struct frame_callback *frame_callbacks; // sorted by due time
 	struct refresh_rate_callback *refresh_rate_callbacks;
 	int64_t armed_vsync; // the vsync timer_fd is set to, 0 when not armed
+	int64_t last_vsync;  // the time of the last frame, 0 before the first
 	bool in_callback;
+	AChoreographer *next; // of all_choreographers
 };
 
 static __thread AChoreographer *thread_choreographer;
@@ -88,6 +93,68 @@ static int64_t now_nanos(void)
 	return ts.tv_sec * 1000000000LL + ts.tv_nsec;
 }
 
+static pthread_mutex_t vsync_lock = PTHREAD_MUTEX_INITIALIZER;
+static int64_t vsync_period = DEFAULT_PERIOD_NANOS;
+static int64_t vsync_tick; // the time of the last frame of the window
+static AVsyncId last_vsync_id;
+static AChoreographer *all_choreographers; // they stay for good, as their threads' loopers do
+
+void atl_vsync_tick(int64_t frame_time)
+{
+	pthread_mutex_lock(&vsync_lock);
+	vsync_tick = frame_time;
+	pthread_mutex_unlock(&vsync_lock);
+}
+
+int64_t atl_vsync_period(void)
+{
+	pthread_mutex_lock(&vsync_lock);
+	int64_t period = vsync_period;
+	pthread_mutex_unlock(&vsync_lock);
+	return period;
+}
+
+void atl_vsync_set_period(int64_t period)
+{
+	pthread_mutex_lock(&vsync_lock);
+	bool changed = period != vsync_period;
+	vsync_period = period;
+	AChoreographer *choreographers = all_choreographers;
+	pthread_mutex_unlock(&vsync_lock);
+	if (!changed)
+		return;
+	for (AChoreographer *choreographer = choreographers; choreographer; choreographer = choreographer->next) {
+		pthread_mutex_lock(&choreographer->lock);
+		for (struct refresh_rate_callback *cb = choreographer->refresh_rate_callbacks; cb; cb = cb->next)
+			cb->first_callback_fired = false;
+		pthread_mutex_unlock(&choreographer->lock);
+		eventfd_write(choreographer->event_fd, 1);
+	}
+}
+
+int64_t atl_vsync_next(int64_t last, int64_t due, double phase)
+{
+	pthread_mutex_lock(&vsync_lock);
+	int64_t period = vsync_period;
+	int64_t begin = vsync_tick + (int64_t)(period * phase);
+	pthread_mutex_unlock(&vsync_lock);
+	/* nothing moves yet: GTK's clock stands still too and starts with what this frame draws, so waiting only delays it */
+	if (!last || due - last >= 2 * period)
+		return due;
+	/* the clock may have started anew since the last frame; one much too early would draw two for one picture */
+	int64_t earliest = last + period * 2 / 5;
+	if (earliest < due)
+		earliest = due;
+	int64_t n = (earliest - begin) / period;
+	int64_t vsync = begin + n * period;
+	/* the input that asks for the frame came a little late for this beat: the picture is still ready in time */
+	if (vsync > last && earliest >= vsync && earliest - vsync <= period * 2 / 5)
+		return earliest;
+	while (vsync < earliest)
+		vsync += period;
+	return vsync;
+}
+
 // the lock must be held
 static void schedule_vsync_locked(AChoreographer *choreographer)
 {
@@ -97,7 +164,7 @@ static void schedule_vsync_locked(AChoreographer *choreographer)
 	int64_t now = now_nanos();
 	if (due < now)
 		due = now;
-	int64_t vsync = (due / VSYNC_PERIOD_NANOS + 1) * VSYNC_PERIOD_NANOS;
+	int64_t vsync = atl_vsync_next(choreographer->last_vsync, due, ATL_VSYNC_PHASE_NATIVE);
 	if (choreographer->armed_vsync && choreographer->armed_vsync <= vsync)
 		return;
 	struct itimerspec spec = {.it_value = {.tv_sec = vsync / 1000000000LL, .tv_nsec = vsync % 1000000000LL}};
@@ -113,13 +180,21 @@ static int vsync_event(int fd, int events, void *data)
 		return 1; // the timer was set again since it fired
 
 	int64_t now = now_nanos();
-	int64_t vsync = now / VSYNC_PERIOD_NANOS * VSYNC_PERIOD_NANOS;
 	struct frame_callback *callbacks = NULL;
 	struct frame_callback **tail = &callbacks;
 
+	pthread_mutex_lock(&vsync_lock);
+	int64_t period = vsync_period;
+	AVsyncId vsync_id = ++last_vsync_id;
+	pthread_mutex_unlock(&vsync_lock);
+
 	pthread_mutex_lock(&choreographer->lock);
+	int64_t vsync = choreographer->armed_vsync ? choreographer->armed_vsync : now;
+	if (now - vsync >= period) // frames that the thread was too busy for
+		vsync += (now - vsync) / period * period;
 	choreographer->armed_vsync = 0;
-	while (choreographer->frame_callbacks && choreographer->frame_callbacks->due_time < now) {
+	choreographer->last_vsync = vsync;
+	while (choreographer->frame_callbacks && choreographer->frame_callbacks->due_time <= now) {
 		*tail = choreographer->frame_callbacks;
 		choreographer->frame_callbacks = choreographer->frame_callbacks->next;
 		tail = &(*tail)->next;
@@ -132,9 +207,9 @@ static int vsync_event(int fd, int events, void *data)
 		.frame_timelines_length = 1,
 		.preferred_frame_timeline_index = 0,
 		.frame_timelines = {{
-		    .vsync_id = vsync / VSYNC_PERIOD_NANOS,
-		    .expected_presentation_time = vsync + VSYNC_PERIOD_NANOS,
-		    .deadline = vsync + VSYNC_PERIOD_NANOS,
+		    .vsync_id = vsync_id,
+		    .expected_presentation_time = vsync + period,
+		    .deadline = vsync + period,
 		}},
 		.choreographer = choreographer,
 	};
@@ -159,7 +234,7 @@ static int vsync_event(int fd, int events, void *data)
 	return 1;
 }
 
-// Choreographer::handleRefreshRateUpdates(): callbacks hear the period once when they register, and again when it changes (never here)
+// Choreographer::handleRefreshRateUpdates(): callbacks hear the period once when they register, and again when it changes
 static int refresh_rate_event(int fd, int events, void *data)
 {
 	AChoreographer *choreographer = data;
@@ -182,7 +257,7 @@ static int refresh_rate_event(int fd, int events, void *data)
 		pthread_mutex_unlock(&choreographer->lock);
 		if (!callback)
 			break;
-		callback(VSYNC_PERIOD_NANOS, callback_data);
+		callback(atl_vsync_period(), callback_data);
 	}
 	return 1;
 }
@@ -215,6 +290,10 @@ AChoreographer *AChoreographer_getInstance(void)
 	ALooper_addFd(looper, choreographer->timer_fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, vsync_event, choreographer);
 	ALooper_addFd(looper, choreographer->event_fd, ALOOPER_POLL_CALLBACK, ALOOPER_EVENT_INPUT, refresh_rate_event, choreographer);
 	thread_choreographer = choreographer;
+	pthread_mutex_lock(&vsync_lock);
+	choreographer->next = all_choreographers;
+	all_choreographers = choreographer;
+	pthread_mutex_unlock(&vsync_lock);
 	return choreographer;
 }
 
