@@ -17,7 +17,6 @@
 package android.graphics;
 
 import android.content.res.Resources;
-import android.content.res.Resources.NotFoundException;
 import android.os.Trace;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -448,9 +447,14 @@ public class BitmapFactory {
 	 *         decoded, or, if opts is non-null, if opts requested only the
 	 *         size be returned (in opts.outWidth and opts.outHeight)
 	 */
-	public static Bitmap decodeResource(Resources res, int id, Options opts) throws NotFoundException {
+	public static Bitmap decodeResource(Resources res, int id, Options opts) {
 		TypedValue value = new TypedValue();
-		Bitmap bitmap = decodeResourceStream(res, value, res.openRawResource(id, value), null, opts);
+		Bitmap bitmap = null;
+		try (InputStream is = res.openRawResource(id, value)) {
+			bitmap = decodeResourceStream(res, value, is, null, opts);
+		} catch (Exception e) {
+			/* AOSP: no such resource gives null; Capacitor's notifications ask for the icon 0 */
+		}
 		if (bitmap == null && opts != null && opts.inBitmap != null) {
 			throw new IllegalArgumentException("Problem decoding into existing bitmap");
 		}
@@ -468,7 +472,7 @@ public class BitmapFactory {
 	 * @param id The resource id of the image data
 	 * @return The decoded bitmap, or null if the image could not be decode.
 	 */
-	public static Bitmap decodeResource(Resources res, int id) throws NotFoundException {
+	public static Bitmap decodeResource(Resources res, int id) {
 		return decodeResource(res, id, null);
 	}
 

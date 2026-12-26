@@ -3846,6 +3846,8 @@ public class PackageManager {
 		ATLLoadedApp app = ATLLoadedAppManager.getAppFromPackageName(info.packageName);
 		if (app == null)
 			return null;
+		if (info.icon == 0)
+			return getDefaultActivityIcon();
 		return app.default_resources.getDrawable(info.icon, app.getDefaultTheme());
 	}
 
@@ -3869,6 +3871,8 @@ public class PackageManager {
 		ATLLoadedApp app = ATLLoadedAppManager.getAppFromPackageName(packageName);
 		if (app == null)
 			throw new NameNotFoundException(packageName);
+		if (app.pkg.applicationInfo.icon == 0)
+			return getDefaultActivityIcon();
 		return app.default_resources.getDrawable(app.pkg.applicationInfo.icon, app.getDefaultTheme());
 	}
 

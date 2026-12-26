@@ -173,15 +173,34 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	}
 
 	/* AOSP tells the listener of a new selection in the next layout, never inside setAdapter() or setSelection(),
-	 * and only when the spinner is in a window; a listener that is set before that layout is told, too */
+	 * and only when the spinner is in a window; a listener that is set before that layout is told, too. Inside a
+	 * view that is gone there is no layout: the listener of GeoNotes would crash before its panel opens */
 	private void reportSelection() {
 		if (selectionReporter == null)
 			selectionReporter = () -> {
-				if (isAttachedToWindow())
+				reportWhenMeasured = isInsideGoneView();
+				if (isAttachedToWindow() && !reportWhenMeasured)
 					checkSelectionChanged();
 			};
 		removeCallbacks(selectionReporter);
 		post(selectionReporter);
+	}
+
+	private boolean reportWhenMeasured;
+
+	private boolean isInsideGoneView() {
+		for (Object view = this; view instanceof View; view = ((View)view).getParent()) {
+			if (((View)view).getVisibility() == GONE)
+				return true;
+		}
+		return false;
+	}
+
+	@Override
+	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+		if (reportWhenMeasured)
+			reportSelection();
 	}
 
 	@Override
