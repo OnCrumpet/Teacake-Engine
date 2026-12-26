@@ -1177,6 +1177,7 @@ srcs = [
 	'android/media/AudioRecordingConfiguration.java',
 	'android/media/AudioRecordingMonitor.java',
 	'android/media/AudioRouting.java',
+	'android/media/AudioSystem.java',
 	'android/media/AudioTimestamp.java',
 	'android/media/AudioTrack.java',
 	'android/media/CamcorderProfile.java',

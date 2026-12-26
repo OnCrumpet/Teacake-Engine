@@ -16,6 +16,8 @@
 
 package android.widget;
 
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
@@ -2218,6 +2220,146 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			mOldItemCount = mItemCount;
 			mItemCount = mAdapter.getCount();
 		}
+	}
+
+	/* AOSP's (android-14 AbsListView), without a filter's text and AOSP's mPendingSync: the place in the list */
+	static class SavedState extends BaseSavedState {
+		long selectedId;
+		long firstId;
+		int viewTop;
+		int position;
+		int height;
+		boolean inActionMode;
+		int checkedItemCount;
+		SparseBooleanArray checkState;
+		LongSparseArray<Integer> checkIdState;
+
+		SavedState(Parcelable superState) {
+			super(superState);
+		}
+
+		private SavedState(Parcel in) {
+			super(in);
+			selectedId = in.readLong();
+			firstId = in.readLong();
+			viewTop = in.readInt();
+			position = in.readInt();
+			height = in.readInt();
+			inActionMode = in.readByte() != 0;
+			checkedItemCount = in.readInt();
+			checkState = in.readSparseBooleanArray();
+			final int N = in.readInt();
+			if (N > 0) {
+				checkIdState = new LongSparseArray<Integer>();
+				for (int i = 0; i < N; i++) {
+					final long key = in.readLong();
+					checkIdState.put(key, in.readInt());
+				}
+			}
+		}
+
+		@Override
+		public void writeToParcel(Parcel out, int flags) {
+			super.writeToParcel(out, flags);
+			out.writeLong(selectedId);
+			out.writeLong(firstId);
+			out.writeInt(viewTop);
+			out.writeInt(position);
+			out.writeInt(height);
+			out.writeByte((byte)(inActionMode ? 1 : 0));
+			out.writeInt(checkedItemCount);
+			out.writeSparseBooleanArray(checkState);
+			final int N = checkIdState != null ? checkIdState.size() : 0;
+			out.writeInt(N);
+			for (int i = 0; i < N; i++) {
+				out.writeLong(checkIdState.keyAt(i));
+				out.writeInt(checkIdState.valueAt(i));
+			}
+		}
+
+		public static final Parcelable.Creator<SavedState> CREATOR = new Parcelable.Creator<SavedState>() {
+			@Override
+			public SavedState createFromParcel(Parcel in) {
+				return new SavedState(in);
+			}
+
+			@Override
+			public SavedState[] newArray(int size) {
+				return new SavedState[size];
+			}
+		};
+	}
+
+	@Override
+	public Parcelable onSaveInstanceState() {
+		dismissPopup();
+		SavedState ss = new SavedState(super.onSaveInstanceState());
+		boolean haveChildren = getChildCount() > 0 && mItemCount > 0;
+		long selectedId = getSelectedItemId();
+		ss.selectedId = selectedId;
+		ss.height = getHeight();
+		if (selectedId >= 0) {
+			ss.viewTop = mSelectedTop;
+			ss.position = getSelectedItemPosition();
+			ss.firstId = INVALID_POSITION;
+		} else if (haveChildren && mFirstPosition > 0) {
+			// Remember the position of the first child, but not when the list is at its top: new items there stay in view
+			ss.viewTop = getChildAt(0).getTop();
+			ss.position = Math.min(mFirstPosition, mItemCount - 1);
+			ss.firstId = mAdapter.getItemId(ss.position);
+		} else {
+			ss.viewTop = 0;
+			ss.firstId = INVALID_POSITION;
+			ss.position = 0;
+		}
+		ss.inActionMode = mChoiceMode == CHOICE_MODE_MULTIPLE_MODAL && mChoiceActionMode != null;
+		if (mCheckStates != null)
+			ss.checkState = mCheckStates.clone();
+		if (mCheckedIdStates != null) {
+			final LongSparseArray<Integer> idState = new LongSparseArray<Integer>();
+			for (int i = 0; i < mCheckedIdStates.size(); i++)
+				idState.put(mCheckedIdStates.keyAt(i), mCheckedIdStates.valueAt(i));
+			ss.checkIdState = idState;
+		}
+		ss.checkedItemCount = mCheckedItemCount;
+		return ss;
+	}
+
+	@Override
+	public void onRestoreInstanceState(Parcelable state) {
+		if (!(state instanceof SavedState)) {
+			super.onRestoreInstanceState(state);
+			return;
+		}
+		SavedState ss = (SavedState)state;
+		super.onRestoreInstanceState(ss.getSuperState());
+		mDataChanged = true;
+		mSyncHeight = ss.height;
+		if (ss.selectedId >= 0) {
+			mNeedSync = true;
+			mSyncRowId = ss.selectedId;
+			mSyncPosition = ss.position;
+			mSpecificTop = ss.viewTop;
+			mSyncMode = SYNC_SELECTED_POSITION;
+		} else if (ss.firstId >= 0) {
+			setSelectedPositionInt(INVALID_POSITION);
+			// Do this before setting mNeedSync since setNextSelectedPosition looks at mNeedSync
+			setNextSelectedPositionInt(INVALID_POSITION);
+			mSelectorPosition = INVALID_POSITION;
+			mNeedSync = true;
+			mSyncRowId = ss.firstId;
+			mSyncPosition = ss.position;
+			mSpecificTop = ss.viewTop;
+			mSyncMode = SYNC_FIRST_POSITION;
+		}
+		if (ss.checkState != null)
+			mCheckStates = ss.checkState;
+		if (ss.checkIdState != null)
+			mCheckedIdStates = ss.checkIdState;
+		mCheckedItemCount = ss.checkedItemCount;
+		if (ss.inActionMode && mChoiceMode == CHOICE_MODE_MULTIPLE_MODAL && mMultiChoiceModeCallback != null)
+			mChoiceActionMode = startActionMode(mMultiChoiceModeCallback);
+		requestLayout();
 	}
 
 	@Override

@@ -722,6 +722,11 @@ public class EditText extends TextView {
 	}
 
 	@Override
+	public boolean getFreezesText() {
+		return true;
+	}
+
+	@Override
 	public int getSelectionStart() {
 		if (!gtkReady())
 			return Math.min(mLastSelectionStart, nativeText().length());

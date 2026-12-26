@@ -21,6 +21,8 @@ import android.text.BoringLayout;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.Layout;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.text.SpannableStringBuilder;
 import android.text.Spannable;
 import android.text.Spanned;
@@ -2286,8 +2288,85 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		invalidate();
 	}
 
-	/* AOSP setFreezesText()/getFreezesText(): whether the text is part of the saved state; ATL does not save view state,
-	 * so the flag is only kept */
+	/* AOSP's (android-14 TextView): the text, where it is the user's, and the selection */
+	public static class SavedState extends BaseSavedState {
+		int selStart = -1;
+		int selEnd = -1;
+		CharSequence text;
+		CharSequence error;
+
+		SavedState(Parcelable superState) {
+			super(superState);
+		}
+
+		private SavedState(Parcel in) {
+			super(in);
+			selStart = in.readInt();
+			selEnd = in.readInt();
+			text = TextUtils.CHAR_SEQUENCE_CREATOR.createFromParcel(in);
+			error = TextUtils.CHAR_SEQUENCE_CREATOR.createFromParcel(in);
+		}
+
+		@Override
+		public void writeToParcel(Parcel out, int flags) {
+			super.writeToParcel(out, flags);
+			out.writeInt(selStart);
+			out.writeInt(selEnd);
+			TextUtils.writeToParcel(text, out, flags);
+			TextUtils.writeToParcel(error, out, flags);
+		}
+
+		public static final Parcelable.Creator<SavedState> CREATOR = new Parcelable.Creator<SavedState>() {
+			@Override
+			public SavedState createFromParcel(Parcel in) {
+				return new SavedState(in);
+			}
+
+			@Override
+			public SavedState[] newArray(int size) {
+				return new SavedState[size];
+			}
+		};
+	}
+
+	@Override
+	public Parcelable onSaveInstanceState() {
+		Parcelable superState = super.onSaveInstanceState();
+		final boolean freezesText = getFreezesText();
+		int start = getSelectionStart(), end = getSelectionEnd();
+		final boolean hasSelection = start >= 0 || end >= 0;
+		if (!freezesText && !hasSelection)
+			return superState;
+		SavedState ss = new SavedState(superState);
+		if (freezesText) {
+			CharSequence current = getText();
+			ss.text = current instanceof Spanned ? new SpannableStringBuilder(current) : current.toString();
+		}
+		ss.selStart = start;
+		ss.selEnd = end;
+		ss.error = getError();
+		return ss;
+	}
+
+	@Override
+	public void onRestoreInstanceState(Parcelable state) {
+		if (!(state instanceof SavedState)) {
+			super.onRestoreInstanceState(state);
+			return;
+		}
+		SavedState ss = (SavedState)state;
+		super.onRestoreInstanceState(ss.getSuperState());
+		if (ss.text != null)
+			setText(ss.text);
+		CharSequence current = getText();
+		if (ss.selStart >= 0 && ss.selEnd >= 0 && current instanceof Spannable
+		    && ss.selStart <= current.length() && ss.selEnd <= current.length())
+			setSelection(ss.selStart, ss.selEnd);
+		if (ss.error != null)
+			setError(ss.error);
+	}
+
+	/* AOSP setFreezesText()/getFreezesText(): whether the text is part of the saved state */
 	private boolean mFreezesText;
 
 	public void setFreezesText(boolean freezesText) {

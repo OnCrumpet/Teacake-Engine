@@ -201,9 +201,13 @@ static void appearance_read(void)
 JNIEXPORT void JNICALL Java_android_content_Context_native_1updateConfigFromWindow(JNIEnv *env, jclass this, jlong window_ptr, jobject config)
 {
 	GtkWidget *window = _PTR(window_ptr);
+	/* without the title bar, and without the navigation bar, which is in a box below the activities (main.c) */
+	GtkWidget *content = gtk_window_get_child(GTK_WINDOW(window));
+	if (GTK_IS_BOX(content))
+		content = gtk_widget_get_first_child(content);
 	jclass display = (*env)->FindClass(env, "android/view/Display");
-	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_width", "I"), gtk_widget_get_width(window));
-	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_height", "I"), gtk_widget_get_height(window));
+	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_width", "I"), gtk_widget_get_width(content));
+	(*env)->SetStaticIntField(env, display, _STATIC_FIELD_ID(display, "window_height", "I"), gtk_widget_get_height(content));
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
 	GdkMonitor *monitor = surface ? gdk_display_get_monitor_at_surface(gtk_widget_get_display(window), surface) : NULL;
 	if (!monitor)

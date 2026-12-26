@@ -1028,12 +1028,14 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 
 	window = gtk_application_window_new(app);
 	atl_display_info_init(window);
+	GtkWidget *navigation_bar = NULL;
 	if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {
+		navigation_bar = navigation_bar_new();
 		GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 		GtkWidget *pages = activity_pages_new();
 		gtk_widget_set_vexpand(pages, TRUE);
 		gtk_box_append(GTK_BOX(box), pages);
-		gtk_box_append(GTK_BOX(box), navigation_bar_new());
+		gtk_box_append(GTK_BOX(box), navigation_bar);
 		gtk_window_set_child(GTK_WINDOW(window), box);
 	} else {
 		gtk_window_set_child(GTK_WINDOW(window), activity_pages_new());
@@ -1088,6 +1090,36 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 			_exit(10);
 		}
 	}
+
+	/* An Android window has no title bar of its own. ATL draws one with a back button, so that back is at
+	 * hand; the desktop's GTK theme styles it like the title bars of the other windows. With
+	 * ATL_TITLEBAR=system (or system-navigation) the window gets the desktop's title bar where the compositor
+	 * draws one (server-side decorations, e.g. KWin): GTK asks for it when the window has no title bar of its
+	 * own, and back is the Escape key and the back button of the mouse, as on Android with keyboard and mouse
+	 * (see on_escape_released()). Where GTK draws the title bar itself (client-side decorations, e.g.
+	 * Mutter), it is GTK's default title bar, without a back button. */
+	gboolean atl_titlebar = titlebar_kind() == TITLEBAR_ATL;
+	if (atl_titlebar) {
+		GtkWidget *header_bar = gtk_header_bar_new();
+		GtkWidget *back_button = back_button_new();
+
+		gtk_header_bar_pack_start(GTK_HEADER_BAR(header_bar), back_button);
+		gtk_window_set_titlebar(GTK_WINDOW(window), header_bar);
+	}
+	/* The app's screen is what the bars leave of the window: Nova Video Player centers its video by the display's size */
+	int bars_height = 0, natural_height;
+	if (atl_titlebar && decorated) {
+		gtk_widget_measure(gtk_window_get_titlebar(GTK_WINDOW(window)), GTK_ORIENTATION_VERTICAL, -1, NULL, &natural_height, NULL, NULL);
+		bars_height += natural_height;
+	}
+	if (navigation_bar) {
+		gtk_widget_measure(navigation_bar, GTK_ORIENTATION_VERTICAL, -1, NULL, &natural_height, NULL, NULL);
+		bars_height += natural_height;
+	}
+	if (d->window_height > bars_height)
+		_SET_STATIC_INT_FIELD(_CACHED_CLASS(Display), "window_height", d->window_height - bars_height);
+	else
+		bars_height = 0;
 
 	// construct Application
 	application_object = J__Context__createApplication(env, _INTPTR(window));
@@ -1318,25 +1350,10 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		gtk_window_set_title(GTK_WINDOW(window), app_label_jstr ? _CSTRING(app_label_jstr) : package_name);
 	/* Activity.shapeFirstWindow() may have made it narrower */
 	gtk_window_set_default_size(GTK_WINDOW(window), (*env)->GetStaticIntField(env, _CACHED_CLASS(Display), _STATIC_FIELD_ID(_CACHED_CLASS(Display), "window_width", "I")),
-	                            (*env)->GetStaticIntField(env, _CACHED_CLASS(Display), _STATIC_FIELD_ID(_CACHED_CLASS(Display), "window_height", "I")));
+	                            (*env)->GetStaticIntField(env, _CACHED_CLASS(Display), _STATIC_FIELD_ID(_CACHED_CLASS(Display), "window_height", "I")) + bars_height);
 	g_signal_connect(window, "close-request", G_CALLBACK(app_exit), env);
 	g_signal_connect(window, "map", G_CALLBACK(window_first_mapped), NULL);
 
-	/* An Android window has no title bar of its own. ATL draws one with a back button, so that back is at
-	 * hand; the desktop's GTK theme styles it like the title bars of the other windows. With
-	 * ATL_TITLEBAR=system (or system-navigation) the window gets the desktop's title bar where the compositor
-	 * draws one (server-side decorations, e.g. KWin): GTK asks for it when the window has no title bar of its
-	 * own, and back is the Escape key and the back button of the mouse, as on Android with keyboard and mouse
-	 * (see on_escape_released()). Where GTK draws the title bar itself (client-side decorations, e.g.
-	 * Mutter), it is GTK's default title bar, without a back button. */
-	gboolean atl_titlebar = titlebar_kind() == TITLEBAR_ATL;
-	if (atl_titlebar) {
-		GtkWidget *header_bar = gtk_header_bar_new();
-		GtkWidget *back_button = back_button_new();
-
-		gtk_header_bar_pack_start(GTK_HEADER_BAR(header_bar), back_button);
-		gtk_window_set_titlebar(GTK_WINDOW(window), header_bar);
-	}
 	GtkDropTarget *drop_target = gtk_drop_target_new(G_TYPE_STRING, GDK_ACTION_COPY);
 	g_signal_connect(drop_target, "drop", G_CALLBACK(on_drop), NULL);
 	gtk_widget_add_controller(window, GTK_EVENT_CONTROLLER(drop_target));
