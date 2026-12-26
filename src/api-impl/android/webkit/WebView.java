@@ -127,6 +127,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		super(context, attrs, defStyleAttr, defStyleRes);
 		if (context == null)
 			throw new IllegalArgumentException("Invalid context argument");
+		setWillNotDraw(false); // WebViewChromium does: apps draw on the page in onDraw()
 		// AOSP WebView constructor: ensureProviderCreated(), then the provider's init()
 		getFactory();
 		if (privateBrowsing) {

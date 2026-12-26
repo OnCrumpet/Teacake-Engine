@@ -1027,6 +1027,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	/* -- misc -- */
 
 	window = gtk_application_window_new(app);
+	/* AOSP: apps start in touch mode (config_defaultInTouchMode) and show no focus until a key moves it; GTK shows it at first */
+	gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
 	atl_display_info_init(window);
 	GtkWidget *navigation_bar = NULL;
 	if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {

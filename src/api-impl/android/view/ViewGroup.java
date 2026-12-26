@@ -91,6 +91,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		children = new ArrayList<View>();
 		detachedChildren = new ArrayList<View>();
 
+		super.setWillNotDraw(true); // AOSP initViewGroup(): "ViewGroup doesn't draw by default"
 		setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);
 
 		TypedArray a = context.obtainStyledAttributes(attrs, com.android.internal.R.styleable.ViewGroup, defStyleAttr, defStyleRes);

@@ -7869,18 +7869,31 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
 			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);
 			try {
-				draw(canvas);
+				drawUnlessSkipped(canvas);
 			} finally {
 				canvas.restoreToCount(count);
 			}
 			return;
 		}
 		gsk.blend_without_layer = false;
-		draw(canvas);
+		drawUnlessSkipped(canvas);
 		if (gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) {
 			mLayerBlends = true; // from the next frame on
 			post(this::invalidate);
 		}
+	}
+
+	/* AOSP updateDisplayListIfDirty(): a view with setWillNotDraw(true), which view groups and SurfaceViews start with,
+	 * and without background, foreground and focus highlight (PFLAG_SKIP_DRAW) draws only its children; its onDraw() and
+	 * draw() are not called */
+	private void drawUnlessSkipped(Canvas canvas) {
+		if (!mWillNotDraw || background != null || mDefaultFocusHighlight != null || (mForegroundInfo != null && mForegroundInfo.mDrawable != null)) {
+			draw(canvas);
+			return;
+		}
+		dispatchDraw(canvas);
+		if (mOverlay != null && !mOverlay.isEmpty())
+			mOverlay.draw(canvas);
 	}
 
 	public int getLayerType() {
@@ -7915,7 +7928,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	private boolean mWillNotDraw;
 
 	public void setWillNotDraw(boolean willNotDraw) {
+		if (mWillNotDraw == willNotDraw)
+			return;
 		mWillNotDraw = willNotDraw;
+		if (isAttachedToWindow())
+			invalidate();
 	}
 
 	public boolean willNotDraw() {

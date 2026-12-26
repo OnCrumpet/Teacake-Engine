@@ -258,6 +258,7 @@ public class ScrollView extends FrameLayout {
 		mScroller = new OverScroller(getContext());
 		setFocusable(true);
 		setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+		setWillNotDraw(false);
 		final ViewConfiguration configuration = ViewConfiguration.get(getContext());
 		mTouchSlop = configuration.getScaledTouchSlop();
 		mMinimumVelocity = configuration.getScaledMinimumFlingVelocity();
