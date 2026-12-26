@@ -79,6 +79,7 @@ public class AudioTrack implements AudioRouting {
 
 	// for native code's use
 	long pcm_handle;
+	int pcm_users; // calls that use pcm_handle now, counted by the native code: release() waits for them
 	long params;
 	int channels; // of the ALSA stream: mono, else stereo (the mixer output, see native_constructor)
 	int period_time;
@@ -346,8 +347,7 @@ public class AudioTrack implements AudioRouting {
 
 	public void release() {
 		System.out.println("calling AudioTrack.release()\n");
-		native_release();
-		pcm_handle = 0; // AOSP release(): the track is STATE_UNINITIALIZED afterwards, a second release does nothing
+		native_release(); // AOSP release(): the track is STATE_UNINITIALIZED afterwards, a second release does nothing
 		mStateOverride = -1;
 		playbackState = PLAYSTATE_STOPPED;
 	}
@@ -355,10 +355,8 @@ public class AudioTrack implements AudioRouting {
 	/* AOSP AudioTrack.finalize(): closes the PCM device if the app did not */
 	@Override
 	protected void finalize() {
-		if (pcm_handle != 0) {
+		if (pcm_handle != 0)
 			native_release();
-			pcm_handle = 0;
-		}
 	}
 
 	public int getState() {

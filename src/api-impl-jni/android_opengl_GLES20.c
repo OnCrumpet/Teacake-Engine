@@ -401,9 +401,13 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES20_glColorMask(JNIEnv *env, jclas
 	glColorMask((GLboolean)red, (GLboolean)green, (GLboolean)blue, (GLboolean)alpha);
 }
 
-JNIEXPORT void JNICALL Java_android_opengl_GLES20_glBufferSubData(JNIEnv *env, jclass this, jint target, jint offset, jint size, jobject data)
+JNIEXPORT void JNICALL Java_android_opengl_GLES20_glBufferSubData(JNIEnv *env, jclass this, jint target, jint offset, jint size, jobject data_buf)
 {
-	glBufferSubData((GLenum)target, (GLintptr)offset, (GLsizeiptr)size, (void *)data);
+	jarray array_ref;
+	jbyte *array;
+	GLvoid *data = get_nio_buffer(env, data_buf, &array_ref, &array);
+	glBufferSubData((GLenum)target, (GLintptr)offset, (GLsizeiptr)size, data);
+	release_nio_buffer(env, array_ref, array);
 }
 
 JNIEXPORT jstring JNICALL Java_android_opengl_GLES20_glGetShaderInfoLog(JNIEnv *env, jclass this, jint shader)
