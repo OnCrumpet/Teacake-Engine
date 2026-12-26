@@ -3063,6 +3063,10 @@ public class PackageManager {
 	 */
 	public boolean hasSystemFeature(String name) {
 		switch (name) {
+			case FEATURE_VULKAN_HARDWARE_LEVEL:
+			case FEATURE_VULKAN_HARDWARE_VERSION:
+			case FEATURE_VULKAN_HARDWARE_COMPUTE:
+				return Vulkan.VERSION != 0;
 			case FEATURE_TOUCHSCREEN:
 			// a touch screen with distinct tracking also lists the basic and the jazzhand level on an AOSP device
 			case FEATURE_TOUCHSCREEN_MULTITOUCH:
@@ -4773,11 +4777,27 @@ public class PackageManager {
 
 	/**
 	 * AOSP hasSystemFeature(String, int): the feature is available and its version is at least the one asked for.
-	 * ATL's features carry no version (FeatureInfo.version is 0).
+	 * Of ATL's features only those of Vulkan carry one (FeatureInfo.version is 0).
 	 */
 	public boolean hasSystemFeature(String name, int version) {
-		return hasSystemFeature(name) && 0 >= version;
+		if (!hasSystemFeature(name))
+			return false;
+		switch (name) {
+			case FEATURE_VULKAN_HARDWARE_LEVEL: // graphics cards of PCs exceed level 1; ETC2 textures: vulkan_etc2.c
+				return 1 >= version;
+			case FEATURE_VULKAN_HARDWARE_VERSION:
+				return Vulkan.VERSION >= version;
+			default:
+				return 0 >= version;
+		}
 	}
+
+	/* asked of the driver only when an app wants to know (Godot does before it uses Vulkan, and crashes without) */
+	private static class Vulkan {
+		static final int VERSION = nativeGetVulkanVersion();
+	}
+	/* the newest version of Vulkan a graphics card here has, without the patch number, 0 for none */
+	private static native int nativeGetVulkanVersion();
 
 	/**
 	 * Return the the enabled setting for a package component (activity,

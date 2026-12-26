@@ -98,8 +98,10 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			setDescendantFocusability(DESCENDANT_FOCUSABILITY_FLAGS[a.getInt(com.android.internal.R.styleable.ViewGroup_descendantFocusability, 0)]);
 		if (a.getBoolean(com.android.internal.R.styleable.ViewGroup_touchscreenBlocksFocus, false))
 			setTouchscreenBlocksFocus(true);
-		setClipChildren(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipChildren, true));
-		setClipToPadding(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipToPadding, true));
+		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_clipChildren))
+			setClipChildren(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipChildren, true));
+		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_clipToPadding)) // only then: Dashchan's own throws
+			setClipToPadding(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipToPadding, true));
 		/* AOSP ViewGroup.initFromAttributes(): android:layoutAnimation */
 		int layoutAnimationId = a.getResourceId(com.android.internal.R.styleable.ViewGroup_layoutAnimation, -1);
 		if (layoutAnimationId > 0)
