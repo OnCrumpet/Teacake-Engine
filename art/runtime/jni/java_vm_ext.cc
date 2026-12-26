@@ -759,6 +759,12 @@ static android::native_bridge_namespace_t* NativeBridgeClassLoaderNamespace(cons
     LOG(WARNING) << "native bridge: cannot link the namespace for " << library_path << ": "
                  << android::NativeBridgeGetError();
   }
+  if (namespaces.empty()) {
+    // Rust code that looks for the Java VM goes through the loaded libraries for a libart.so (the
+    // crate jvm-getter); on Android that library is always there. It is a small one with the
+    // functions of the JNI invocation API; without it nothing else changes.
+    android::NativeBridgeLoadLibrary("libart.so", RTLD_NOW);
+  }
   namespaces.emplace(library_path, ns);
   return ns;
 }
