@@ -122,6 +122,8 @@ static GtkSizeRequestMode android_layout_get_request_mode(GtkLayoutManager *layo
 	}
 }
 
+#define PFLAG_FORCE_LAYOUT 0x00001000 /* View.java */
+
 static void android_layout_class_init(AndroidLayoutClass *klass)
 {
 	klass->parent_class.measure = android_layout_measure;
@@ -156,7 +158,15 @@ void widget_set_needs_allocation(GtkWidget *widget)
 		/* set before allocating: the allocation runs View.onLayout(), which may come back here
 		 * (setBackgroundColor() in onLayout(): Amaze GestureExclusionView) */
 		layout->needs_allocation = true;
-		if (layout->real_width || layout->real_height)
+		/* a view that waits for a layout gets it from its root. Laying it out here would be done with the old
+		 * measure and count as that layout, so new children would stay without a size: Tomato Potato Clock sets
+		 * a click listener on its content view after setContentView() */
+		JNIEnv *env = get_jni_env();
+		jobject view = get_view(env, widget);
+		bool layout_pending = view && (_GET_INT_FIELD(view, "mPrivateFlags") & PFLAG_FORCE_LAYOUT) && !_GET_BOOL_FIELD(view, "in_layout");
+		if (view)
+			(*env)->DeleteLocalRef(env, view);
+		if (!layout_pending && (layout->real_width || layout->real_height))
 			gtk_widget_size_allocate(widget, &(GtkAllocation){.x = 0, .y = 0, .width = layout->real_width, .height = layout->real_height}, 0);
 	}
 }
