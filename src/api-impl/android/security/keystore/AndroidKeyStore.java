@@ -212,6 +212,10 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		if (entry == null) {
 			throw new KeyStoreException("entry == null");
 		}
+		if (entry instanceof java.security.KeyStore.TrustedCertificateEntry) {
+			engineSetCertificateEntry(alias, ((java.security.KeyStore.TrustedCertificateEntry)entry).getTrustedCertificate());
+			return;
+		}
 		if (param != null && !(param instanceof KeyProtection)) {
 			throw new KeyStoreException("Unsupported protection parameter class: " + param.getClass().getName() + ". Supported: " + KeyProtection.class.getName());
 		}
@@ -229,14 +233,20 @@ public class AndroidKeyStore extends KeyStoreSpi {
 
 	@Override
 	public void engineSetKeyEntry(String alias, byte[] key, Certificate[] chain) throws KeyStoreException {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineSetKeyEntry'");
+		throw new KeyStoreException("Operation not supported because key encoding is unknown"); // as on AOSP
 	}
 
 	@Override
 	public void engineSetCertificateEntry(String alias, Certificate cert) throws KeyStoreException {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineSetCertificateEntry'");
+		if (engineIsKeyEntry(alias))
+			throw new KeyStoreException("Entry exists and is not a trusted certificate");
+		if (cert == null)
+			throw new KeyStoreException("certificate == null");
+		try {
+			writeFile(certificateFile(alias), cert.getEncoded()); // without a key beside it
+		} catch (CertificateEncodingException | IOException e) {
+			throw new KeyStoreException("Couldn't insert certificate " + alias, e);
+		}
 	}
 
 	@Override
@@ -262,7 +272,9 @@ public class AndroidKeyStore extends KeyStoreSpi {
 		String[] names = folder().list();
 		if (names != null) {
 			for (String name : names) {
-				if (name.indexOf('.') < 0) // a certificate or a description otherwise
+				if (name.endsWith(".crt") && !new File(folder(), name.substring(0, name.length() - 4)).exists())
+					name = name.substring(0, name.length() - 4); // a certificate without a key
+				if (name.indexOf('.') < 0) // the certificate or the description of a key otherwise
 					aliases.add(new String(Base64.getUrlDecoder().decode(name), StandardCharsets.UTF_8));
 			}
 		}
@@ -272,7 +284,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 	@Override
 	public boolean engineContainsAlias(String alias) {
 		Slog.i(TAG, "engineContainsAlias(" + alias + ") called");
-		return engineIsKeyEntry(alias);
+		return engineIsKeyEntry(alias) || certificateFile(alias).exists();
 	}
 
 	@Override
@@ -287,7 +299,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 
 	@Override
 	public boolean engineIsCertificateEntry(String alias) {
-		return false;
+		return certificateFile(alias).exists() && !engineIsKeyEntry(alias);
 	}
 
 	@Override
@@ -304,8 +316,7 @@ public class AndroidKeyStore extends KeyStoreSpi {
 	@Override
 	public void engineStore(OutputStream stream, char[] password)
 	    throws IOException, NoSuchAlgorithmException, CertificateException {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'engineStore'");
+		throw new UnsupportedOperationException("Can not serialize AndroidKeyStore to OutputStream"); // as on AOSP
 	}
 
 	@Override

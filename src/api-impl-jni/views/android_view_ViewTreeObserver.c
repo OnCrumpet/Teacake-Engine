@@ -32,10 +32,22 @@ static void on_global_layout_callback(GdkFrameClock *clock, jobject view_tree_ob
 	}
 }
 
+static gboolean request_paint_phase(GtkWidget *window, GdkFrameClock *clock, gpointer user_data)
+{
+	gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_PAINT);
+	return G_SOURCE_REMOVE;
+}
+
 static void on_pre_draw_callback(GdkFrameClock *clock, jobject view_tree_observer)
 {
 	JNIEnv *env = get_jni_env();
-	J__ViewTreeObserver__dispatchOnPreDraw(env, view_tree_observer);
+	/* A listener that says "do not draw yet" is asked again in the next frame, as by ViewRootImpl. Apps wait this
+	 * way for what they show first, even when nothing else changes in the window (Cache Cleaner). */
+	if (J__ViewTreeObserver__dispatchOnPreDraw(env, view_tree_observer) && !(*env)->ExceptionCheck(env)) {
+		GtkWidget *window = _PTR(_GET_LONG_FIELD(view_tree_observer, "window"));
+		if (window)
+			gtk_widget_add_tick_callback(window, request_paint_phase, NULL, NULL);
+	}
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
