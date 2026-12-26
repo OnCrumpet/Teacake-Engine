@@ -3207,7 +3207,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	protected void onLayout(boolean changed, int l, int t, int r, int b) {}
 
 	private boolean layouted = false;
-	private boolean in_layout = false;
+	boolean in_layout = false;
 
 	/* AOSP View.setFrame(): sets the view's bounds and tells whether they changed. ATL calls onSizeChanged() from its
 	 * own layout path (after GTK has allocated the widget), not from here. */
@@ -3322,9 +3322,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			View root = this;
 			while (root.parent instanceof View)
 				root = (View)root.parent;
-			if (WindowManagerImpl.isRoot(root) && (root != this || (width == oldWidth && height == oldHeight)))
-				ViewTreeObserver.sAddedWindowLaidOut = true;
-			else
+			if (!WindowManagerImpl.isRoot(root) || (root == this && (width != oldWidth || height != oldHeight)))
 				ViewTreeObserver.sLaidOut = true;
 		}
 		sLayoutDepth++;

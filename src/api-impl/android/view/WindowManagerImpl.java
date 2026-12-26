@@ -229,7 +229,10 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 	@Override
 	public void updateViewLayout(View view, android.view.ViewGroup.LayoutParams params) {
 		Slog.v(TAG, "updateViewLayout(" + view + ", " + params + ") called");
-		view.setLayoutParams(params);
+		if (view.in_layout)
+			view.applyLayoutParams(params); // AOSP does not lay out a window again that asks for it in its own layout, as Compose's menus do
+		else
+			view.setLayoutParams(params);
 		/* as on AOSP (ViewRootImpl.setLayoutParams() -> scheduleTraversals()), the window is measured
 		 * and placed later, not within this call: Compose's popups call it from their own layout pass,
 		 * which a measure here re-enters ("performMeasureAndLayout called during measure layout") */
@@ -252,10 +255,10 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 	private static void performUpdateViewLayout(View view) {
 		Rect displayFrame = new Rect();
 		view.getWindowVisibleDisplayFrame(displayFrame);
-		view.internalSetDefaultMeasureSpec(View.MeasureSpec.AT_MOST | displayFrame.width(), View.MeasureSpec.AT_MOST | displayFrame.height());
 		WindowManager.LayoutParams windowParams = (WindowManager.LayoutParams)view.getLayoutParams();
 		WindowViewParent parent = (WindowViewParent)view.parent;
 		if (parent.unseen) {
+			view.internalSetDefaultMeasureSpec(View.MeasureSpec.AT_MOST | displayFrame.width(), View.MeasureSpec.AT_MOST | displayFrame.height());
 			parent.unseen = isUnseen(windowParams);
 			if (parent.unseen)
 				layoutUnseen(view, parent);
@@ -272,6 +275,7 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		if (java.util.Arrays.equals(place, parent.place))
 			return;
 		parent.place = place;
+		view.internalSetDefaultMeasureSpec(View.MeasureSpec.AT_MOST | displayFrame.width(), View.MeasureSpec.AT_MOST | displayFrame.height());
 		native_updateViewLayout(view.gtkWidget(), gravity, windowParams.x, windowParams.y, windowParams.width, windowParams.height);
 	}
 

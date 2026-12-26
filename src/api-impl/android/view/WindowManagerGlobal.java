@@ -47,6 +47,12 @@ public class WindowManagerGlobal {
 		}
 	}
 
+	boolean hasViews() {
+		synchronized (mLock) {
+			return !mViews.isEmpty();
+		}
+	}
+
 	void viewAdded(View view) {
 		synchronized (mLock) {
 			mViews.add(view);

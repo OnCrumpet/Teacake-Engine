@@ -978,29 +978,26 @@ public final class ViewTreeObserver {
 	}
 
 	/**
+	 * On AOSP each window has an observer of its own; here the windows added to the app's window (Compose's menus)
+	 * share its layout phase. One that is only laid out again in its old size is no news to the listeners: Compose's
+	 * menus listen to the page below them and update their window each time, which lays it out again, without end.
+	 */
+	@Export
+	private boolean isLayoutNews() {
+		boolean news = sLaidOut || !WindowManagerGlobal.getInstance().hasViews();
+		sLaidOut = false;
+		return news;
+	}
+
+	/* a layout since the listeners were told last, but for the one above (View.layoutInternal()) */
+	static boolean sLaidOut;
+
+	/**
 	 * Notifies registered listeners that a global layout happened. This can be called
 	 * manually if you are forcing a layout on a View or a hierarchy of Views that are
 	 * not attached to a Window or in the GONE state.
 	 */
 	@Export
-	private void onLayoutPhase() {
-		/* On AOSP each window has an observer of its own; here the windows added to the app's window (Compose's
-		 * menus) share its layout phase. One that is only laid out again in its old size is no news to the
-		 * listeners: Compose's menus listen to the page below them and update their window each time, which
-		 * lays it out again, without end. */
-		if (sAddedWindowLaidOut && !sLaidOut) {
-			sAddedWindowLaidOut = false;
-			return;
-		}
-		sAddedWindowLaidOut = false;
-		sLaidOut = false;
-		dispatchOnGlobalLayout();
-	}
-
-	/* what was laid out since the listeners were told last (View.layoutInternal()) */
-	static boolean sLaidOut;
-	static boolean sAddedWindowLaidOut;
-
 	public final void dispatchOnGlobalLayout() {
 		// NOTE: because of the use of CopyOnWriteArrayList, we *must* use an iterator to
 		// perform the dispatching. The iterator is a safe guard against listeners that
