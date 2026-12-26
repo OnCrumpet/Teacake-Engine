@@ -45,6 +45,7 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 	GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
 	GtkWidget *label = gtk_label_new(text);
 	gtk_label_set_wrap(GTK_LABEL(label), TRUE);
+	gtk_label_set_wrap_mode(GTK_LABEL(label), PANGO_WRAP_WORD_CHAR); // Android breaks a word that is wider than the view
 	gtk_label_set_xalign(GTK_LABEL(label), 0.f);
 	gtk_label_set_yalign(GTK_LABEL(label), 0.f);
 	gtk_widget_set_hexpand(label, TRUE);
@@ -55,6 +56,7 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 
 	PangoAttrList *pango_attrs = pango_attr_list_new();
 	pango_attr_list_insert(pango_attrs, pango_attr_font_features_new("tnum"));
+	pango_attr_list_insert(pango_attrs, pango_attr_insert_hyphens_new(FALSE));
 	gtk_label_set_attributes(GTK_LABEL(label), pango_attrs);
 	pango_attr_list_unref(pango_attrs);
 
@@ -309,6 +311,7 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setMarkup(JNIEnv *en
 	(*env)->ReleaseStringUTFChars(env, markup_jstr, markup);
 
 	PangoAttrList *pango_attrs = pango_attr_list_new();
+	pango_attr_list_insert(pango_attrs, pango_attr_insert_hyphens_new(FALSE));
 	pango_attr_list_insert(pango_attrs, pango_attr_font_features_new("tnum"));
 	/* the list replaces the one of the label, which carries the size of the text (native_setTextSize);
 	 * the size spans of the markup are percentages of it. Without it every styled text had the default size. */

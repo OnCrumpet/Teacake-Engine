@@ -713,24 +713,28 @@ public class EditText extends TextView {
 	private native int[] native_getSelectionBounds(long widget);
 	private native void native_setSelectionBounds(long widget, int start, int end);
 
+	/* the selection for threads that must not ask GTK (OpenCalc inserts the digits from one); sendSelectionChanged()
+	 * keeps it up to date. No initializers: TextView's constructor may set the selection. */
+	private volatile int mLastSelectionStart, mLastSelectionEnd;
+
 	private int toUtf16(String s, int codePoints) {
 		return s.offsetByCodePoints(0, Math.max(0, Math.min(codePoints, s.codePointCount(0, s.length()))));
 	}
 
 	@Override
 	public int getSelectionStart() {
-		if (!gtkReady()) // AOSP TextView.getSelectionStart() on the Editable
-			return Selection.getSelectionStart(getText());
+		if (!gtkReady())
+			return Math.min(mLastSelectionStart, nativeText().length());
 		String s = native_getText(widget);
-		return toUtf16(s, native_getSelectionBounds(widget)[0]);
+		return mLastSelectionStart = toUtf16(s, native_getSelectionBounds(widget)[0]);
 	}
 
 	@Override
 	public int getSelectionEnd() {
 		if (!gtkReady())
-			return Selection.getSelectionEnd(getText());
+			return Math.min(mLastSelectionEnd, nativeText().length());
 		String s = native_getText(widget);
-		return toUtf16(s, native_getSelectionBounds(widget)[1]);
+		return mLastSelectionEnd = toUtf16(s, native_getSelectionBounds(widget)[1]);
 	}
 
 	/* AOSP EditText.setSelection(): Selection.setSelection() on the text, which throws if the range is not in it */
@@ -742,8 +746,11 @@ public class EditText extends TextView {
 			throw new IndexOutOfBoundsException("setSpan (" + start + " ... " + stop + ") ends beyond length " + length);
 		}
 		int gtkStart = s.codePointCount(0, start), gtkStop = s.codePointCount(0, stop);
-		if (!gtkReady()) // for getSelectionStart()/End() there, as AOSP: the selection of the Editable
+		if (!gtkReady()) { // as AOSP: the selection of the Editable
 			Selection.setSelection(getText(), start, stop);
+			mLastSelectionStart = start;
+			mLastSelectionEnd = stop;
+		}
 		gtk(() -> native_setSelectionBounds(widget, gtkStart, gtkStop));
 	}
 
