@@ -1033,10 +1033,9 @@ public abstract class Context {
 		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
 		if (targetPackage == null || targetPackage.equals(ATLLoadedApp.getPrimaryPackage().packageName))
 			ATLProcess.forwardBroadcast(intent, resultCode);
-		if (Looper.myLooper() == Looper.getMainLooper())
-			deliverBroadcast(intent, resultCode);
-		else // onReceive() runs on the main thread
-			new Handler(Looper.getMainLooper()).post(() -> deliverBroadcast(intent, resultCode));
+		/* onReceive() runs on the main thread, never inside of sendBroadcast(), and with the intent as it was sent */
+		Intent sent = new Intent(intent);
+		new Handler(Looper.getMainLooper()).post(() -> deliverBroadcast(sent, resultCode));
 	}
 
 	/** @hide a broadcast another process of the app sent */
@@ -1046,7 +1045,9 @@ public abstract class Context {
 
 	private void deliverBroadcast(final Intent intent, final int resultCode) {
 		for (ReceiverRegistry.Registration registration : receiverRegistrations) {
-			if (registration.filter.matchAction(intent.getAction())) {
+			/* one with a component is for that receiver of the manifest alone (AOSP BroadcastController: only
+			 * intent.getComponent() == null asks the registered ones). Japanese Traditional Time hands its broadcast on so */
+			if (intent.getComponent() == null && registration.filter.matchAction(intent.getAction())) {
 				/* the Context it was registered with (LoadedApk.ReceiverDispatcher.mContext), not the sender's */
 				BroadcastReceiver receiver = registration.receiver;
 				Context context = (Context)registration.owner;
@@ -1512,9 +1513,16 @@ public abstract class Context {
 		if (resultReceiver == null)
 			return;
 		Context context = this;
-		(scheduler != null ? scheduler : new Handler(Looper.getMainLooper())).post(() -> {
+		Handler main = new Handler(Looper.getMainLooper());
+		Runnable last = () -> {
 			resultReceiver.setResult(initialCode, initialData, initialExtras);
 			resultReceiver.onReceive(context, intent);
+		};
+		main.post(() -> {
+			if (scheduler == null || scheduler.getLooper() == main.getLooper())
+				last.run();
+			else
+				scheduler.post(last);
 		});
 	}
 
