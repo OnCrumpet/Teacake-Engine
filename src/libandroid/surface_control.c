@@ -832,9 +832,9 @@ static void show_frame(struct display *display, struct ASurfaceControl **all, si
 			AHardwareBuffer_acquire(buffer);
 			s->buffer = buffer;
 			struct atl_surface_msg msg = {.type = ATL_SURFACE_MSG_BUFFER, .index = slot, .width = buffer->desc.width, .height = buffer->desc.height,
-			                              .stride = buffer->strides[0], .offset = buffer->offsets[0], .fourcc = buffer->drm_format,
+			                              .stride = buffer->strides[0], .offset = buffer->offsets[0], .fourcc = buffer->dmabuf ? buffer->drm_format : 0,
 			                              .modifier = buffer->modifier, .top_first = 1};
-			if (buffer->drm_format == DRM_FORMAT_NV12 || buffer->drm_format == DRM_FORMAT_P010) {
+			if (buffer->dmabuf && (buffer->drm_format == DRM_FORMAT_NV12 || buffer->drm_format == DRM_FORMAT_P010)) {
 				/* a video frame (MediaCodec through an ImageReader): both planes and the YUV matrix and range
 				 * of the data space (ADataSpace STANDARD_*, RANGE_FULL; BT.709 limited without one) */
 				int standard = (sc->dataspace >> 16) & 63;
@@ -910,8 +910,11 @@ void ASurfaceTransaction_apply(struct ASurfaceTransaction *t)
 	CHECK_NOT_NULL(t);
 	int64_t latch = now_ns();
 	/* the buffers are shown once the GPU finished them (AOSP latches a buffer when its acquire fence signals) */
-	for (size_t i = 0; i < t->n_changes; i++)
+	for (size_t i = 0; i < t->n_changes; i++) {
 		wait_fence(t->changes[i].fence);
+		if (t->changes[i].buffer)
+			egl_image_read_back(t->changes[i].buffer);
+	}
 
 	g_mutex_lock(&lock);
 	struct pending *replaced = NULL; /* waits for the buffers this transaction replaces */

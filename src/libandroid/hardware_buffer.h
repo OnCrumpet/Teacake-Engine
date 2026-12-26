@@ -91,7 +91,13 @@ struct AHardwareBuffer {
 	struct native_handle *native_handle;
 	void (*destroy)(void *data); /* ahb_from_dmabuf(): frees what keeps the memory (a decoder's frame) */
 	void *destroy_data;
+	void *egl_image; /* where there is no render node: the texture that only the GPU uses, see image_of_pixels() */
 };
+
+/* egl.c: the buffer is gone, its image goes with the last user */
+void egl_image_unref(void *image);
+/* egl.c: what was drawn into the buffer's image goes into the buffer's memory (no effect on other buffers) */
+void egl_image_read_back(struct AHardwareBuffer *buffer);
 
 void AHardwareBuffer_acquire(struct AHardwareBuffer *buffer);
 void AHardwareBuffer_release(struct AHardwareBuffer *buffer);

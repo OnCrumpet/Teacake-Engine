@@ -30,6 +30,7 @@
 #include <drm/drm_fourcc.h>
 #include <linux/dma-buf.h>
 
+#include <EGL/egl.h>
 #include <jni.h>
 
 #include "hardware_buffer.h"
@@ -343,6 +344,18 @@ static struct AHardwareBuffer *buffer_new(const AHardwareBuffer_Desc *desc)
 	return buffer;
 }
 
+/* Without a render node there is no memory that the GPU's users share, but Mesa's software OpenGL can draw into a
+ * texture and read it: enough for a program that hands buffers around in its own OpenGL contexts (Chromium). Others,
+ * like users of Vulkan, are told that there is no such buffer and take another way. */
+static bool texture_will_do(const AHardwareBuffer_Desc *desc)
+{
+	return !gbm_device() && desc->layers == 1 &&
+	       (desc->format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM || desc->format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM) &&
+	       !(desc->usage & (USAGE_GPU_DATA_BUFFER | USAGE_PROTECTED_CONTENT | USAGE_GPU_CUBE_MAP | USAGE_GPU_MIPMAP_COMPLETE)) &&
+	       !((desc->usage & USAGE_GPU_FRAMEBUFFER) && (desc->usage & (USAGE_CPU_READ_MASK | USAGE_CPU_WRITE_MASK))) &&
+	       eglGetCurrentContext() != EGL_NO_CONTEXT;
+}
+
 static int allocate(const AHardwareBuffer_Desc *desc, struct AHardwareBuffer **out)
 {
 	const struct format_info *fi = format_info(desc->format);
@@ -372,7 +385,7 @@ static int allocate(const AHardwareBuffer_Desc *desc, struct AHardwareBuffer **o
 		buffer->dmabuf = true;
 		buffer->desc.stride = buffer->strides[0] / fi->bpp;
 		buffer->size = lseek(buffer->fd, 0, SEEK_END);
-	} else if (gpu) {
+	} else if (gpu && !texture_will_do(desc)) {
 		free(buffer);
 		return gbm_possible ? NO_MEMORY : INVALID_OPERATION;
 	} else {
@@ -456,6 +469,8 @@ int AHardwareBuffer_isSupported(const AHardwareBuffer_Desc *desc)
 		return 0;
 	if (!(desc->usage & USAGE_GPU_ANY))
 		return 1;
+	if (texture_will_do(desc))
+		return 1;
 	if (desc->layers != 1 || (desc->usage & (USAGE_GPU_DATA_BUFFER | USAGE_PROTECTED_CONTENT | USAGE_GPU_CUBE_MAP)) || !gbm_device())
 		return 0;
 	return gbm.is_format_supported(gbm.dev, fi->drm_format, gbm_flags(desc->usage)) ? 1 : 0;
@@ -471,6 +486,8 @@ void AHardwareBuffer_release(struct AHardwareBuffer *buffer)
 {
 	if (!buffer || atomic_fetch_sub(&buffer->refcount, 1) != 1)
 		return;
+	if (buffer->egl_image)
+		egl_image_unref(buffer->egl_image);
 	if (buffer->map)
 		munmap(buffer->map, buffer->size);
 	if (buffer->fd >= 0)

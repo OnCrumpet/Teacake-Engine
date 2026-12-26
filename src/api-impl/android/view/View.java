@@ -3454,11 +3454,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			applyBackgroundTint();
 			/* View.setBackgroundDrawable() of android-14: the padding of the background (the insets of an
 			 * InsetDrawable, a nine-patch's padding) becomes the view's padding, so that a window or view
-			 * with such a background is measured and laid out with room for it */
+			 * with such a background is measured and laid out with room for it. A start and end padding of the
+			 * view stay: AOSP's resolvePadding() puts them over the background's (buttons of Chromium) */
 			Rect bgPadding = new Rect();
 			if (backgroundDrawable.getPadding(bgPadding)) {
-				userPaddingStart = UNDEFINED_PADDING;
-				userPaddingEnd = UNDEFINED_PADDING;
+				int oldLeft = paddingLeft, oldRight = paddingRight;
 				if (layoutRtl) {
 					userPaddingLeftInitial = bgPadding.right;
 					userPaddingRightInitial = bgPadding.left;
@@ -3467,10 +3467,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 					userPaddingRightInitial = bgPadding.right;
 				}
 				/* AOSP View.setBackgroundDrawable(): a background that brings another padding needs a new measure */
-				boolean bgPaddingChanged = paddingLeft != userPaddingLeftInitial || paddingRight != userPaddingRightInitial
+				resolvePaddingValues();
+				boolean bgPaddingChanged = paddingLeft != oldLeft || paddingRight != oldRight
 				                           || paddingTop != bgPadding.top || paddingBottom != bgPadding.bottom;
-				paddingLeft = userPaddingLeftInitial;
-				paddingRight = userPaddingRightInitial;
 				paddingTop = bgPadding.top;
 				paddingBottom = bgPadding.bottom;
 				applyNativePadding();
