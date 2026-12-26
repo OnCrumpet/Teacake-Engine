@@ -85,6 +85,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	Window window;
 	int requested_orientation = -1 /*ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED*/; // dummy
 	public Intent intent;
+	/** @hide the intent it was started with (AOSP ActivityClientRecord.intent), setIntent() leaves it alone */
+	public Intent atl_record_intent;
 	public ComponentName component;
 	private Activity resultActivity; // the activity that started this one with startActivityForResult()
 	private android.atl.ATLProcess.RemoteCaller remoteCaller; // the starter in another process (android:process)
@@ -1038,11 +1040,40 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			@Override
 			public void run() {
 				if (window != null && window.native_window != 0) {
+					if (startHomeAfter()) {
+						new Handler(Looper.getMainLooper()).post(this);
+						return;
+					}
 					nativeFinish(getWindow().native_window);
 					window.native_window = 0;
 				}
 			}
 		});
+	}
+
+	private static boolean homeStarted;
+
+	/* The last page of a phone leads to its home screen. For an app that is one, whose icon opens another page (its
+	 * settings), that is the app's own home screen, once: what is closed there closes the window. */
+	private boolean startHomeAfter() {
+		if (homeStarted || nativeActivityCount() != 1 || android.atl.ATLProcess.isSecondary())
+			return false;
+		homeStarted = true;
+		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
+			if (!activity.info.enabled)
+				continue;
+			for (PackageParser.IntentInfo filter : activity.intents) {
+				if (!filter.hasAction(Intent.ACTION_MAIN) || !filter.hasCategory(Intent.CATEGORY_HOME))
+					continue;
+				String target = activity.info.targetActivity != null ? activity.info.targetActivity : activity.className;
+				if (target.equals(getClass().getName()))
+					return false;
+				startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+				                  .setComponent(new ComponentName(getPackageName(), activity.className)));
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/* Activity.NonConfigurationInstances: what the previous instance retained when it was recreated.
@@ -1104,7 +1135,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	@Export
 	private Activity createRelaunched(Object lastNonConfigurationInstances) {
 		try {
-			Activity activity = internalCreateActivity(this.getClass().getName(), getWindow().native_window, intent);
+			Activity activity = internalCreateActivity(component.getClassName(), getWindow().native_window, atl_record_intent);
 			activity.resultRequestCode = resultRequestCode;
 			activity.resultActivity = resultActivity;
 			activity.mLastNonConfigurationInstances = (NonConfigurationInstances)lastNonConfigurationInstances;

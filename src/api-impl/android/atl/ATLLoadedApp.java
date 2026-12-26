@@ -567,6 +567,7 @@ public final class ATLLoadedApp {
 		activity.component = new ComponentName(pkg.packageName, className);
 		intent.setComponent(activity.component);
 		activity.intent = intent;
+		activity.atl_record_intent = intent;
 		Resources r = this.createDefaultResources();
 		// Like ActivityThread.performLaunchActivity(): the base context only carries the default
 		// theme, the activity theme is applied after attachBaseContext(). An activity may replace
