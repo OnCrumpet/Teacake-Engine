@@ -2068,7 +2068,12 @@ public class Resources {
 		} catch (Exception e) {
 			// Ignore
 		}
-		return mAssets.getResourceIdentifier(name, defType, defPackage);
+		int id = mAssets.getResourceIdentifier(name, defType, defPackage);
+		/* the framework resources here lack Android's private layout of a toast, which apps inflate for its text view
+		 * and background (Dashchan); LayoutInflater makes that view for this id, which nothing else uses */
+		if (id == 0 && "transient_notification".equals(name) && "layout".equals(defType) && "android".equals(defPackage))
+			id = android.view.LayoutInflater.TOAST_LAYOUT;
+		return id;
 	}
 
 	/**

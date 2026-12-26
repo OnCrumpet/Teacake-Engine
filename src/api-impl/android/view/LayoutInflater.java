@@ -522,12 +522,51 @@ public abstract class LayoutInflater {
         if (view != null) {
             return view;
         }
+        if (resource == TOAST_LAYOUT) {
+            return inflateToast(root, attachToRoot);
+        }
         XmlResourceParser parser = res.getLayout(resource);
         try {
             return inflate(parser, root, attachToRoot);
         } finally {
             parser.close();
         }
+    }
+
+    /**
+     * What Resources.getIdentifier() gives for Android's private layout "transient_notification"
+     * @hide
+     */
+    public static final int TOAST_LAYOUT = com.android.internal.R.layout.progress_dialog_holo;
+
+    private View inflateToast(@Nullable ViewGroup root, boolean attachToRoot) {
+        final float density = getContext().getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(getContext());
+        layout.setGravity(Gravity.CENTER_VERTICAL);
+        layout.setPadding((int)(16 * density), 0, (int)(16 * density), 0);
+        android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+        TypedArray a = getContext().obtainStyledAttributes(new int[] {android.R.attr.colorBackground});
+        background.setColor(a.getColor(0, 0xffffffff));
+        a.recycle();
+        background.setCornerRadius(28 * density);
+        layout.setBackground(background);
+        android.widget.TextView message = new android.widget.TextView(getContext());
+        message.setId(android.R.id.message);
+        message.setTextSize(14);
+        message.setMaxLines(2);
+        message.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        message.setPadding(0, (int)(12 * density), 0, (int)(12 * density));
+        layout.addView(message, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (root == null) {
+            return layout;
+        }
+        ViewGroup.LayoutParams params = new ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (attachToRoot) {
+            root.addView(layout, params);
+            return root;
+        }
+        layout.setLayoutParams(root.generateLayoutParams(params));
+        return layout;
     }
 
     private @Nullable
