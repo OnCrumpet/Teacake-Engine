@@ -247,8 +247,11 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 
 	private void sendDismissMessage() {
 		if (mDismissMessage != null) {
-			// Obtain a new message so this dialog can be re-used
-			Message.obtain(mDismissMessage).sendToTarget();
+			/* Obtain a new message so this dialog can be re-used. Closing the window goes back and forth between the
+			 * app and the system server on Android; NewPipe's RouterActivity subscribes to an observable, dismisses its
+			 * dialog and ends the subscription in the listener, so the listener must not come much sooner than there. */
+			Message message = Message.obtain(mDismissMessage);
+			message.getTarget().sendMessageDelayed(message, 10);
 		}
 	}
 
@@ -515,16 +518,17 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 	@Export
 	public void dismiss() {
 		System.out.println("dismissing the Dialog " + Dialog.this);
-		// HACK: dismissing the Dialog takes some time in AOSP, as the request goes back and forth between the application
-		// and the system server. We replicate this behavior by adding 10 ms delay.
-		// This Hack is required for NewPipe RouterActivity which has a race condition. It subscribes an rxJava observable
-		// and immediately calls Dialog.dismiss(). The OnDismissListener would unsubscribes the observable again.
 		if (mDismissOverride != null) {
 			mDismissOverride.run();
 			return;
 		}
 		window.leaving = shown;
-		new Handler(Looper.getMainLooper()).postDelayed(mDismissAction, 10);
+		/* at once on the main thread: a DialogFragment that is stopped right after dismiss() counts on isShowing()
+		 * being false (androidx.navigation keeps the page on its back stack otherwise) */
+		if (Looper.myLooper() == Looper.getMainLooper())
+			dismissDialog();
+		else
+			new Handler(Looper.getMainLooper()).post(mDismissAction);
 	}
 
 	/* AOSP's Dialog.dismissDialog(): a dialog that is not shown (any more) is not dismissed again.
