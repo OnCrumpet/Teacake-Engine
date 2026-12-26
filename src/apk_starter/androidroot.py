@@ -76,6 +76,7 @@ FONTS = {
     "NotoSansSymbols-Regular-Subsetted.ttf": ("sans:regular:charset=2605 266b", "und-Zsym"),
     "NotoColorEmoji.ttf": ("emoji", "und-Zsye"),
     "NotoSansSymbols-Regular-Subsetted2.ttf": ("sans:regular:charset=2939", "und-Zsym"),    # arrows of games
+    "NotoSansSymbols-Regular-Subsetted3.ttf": ("Noto Sans Symbols,sans:regular:charset=24d8 2460", "und-Zsym"),    # signs in circles
 }
 # The fonts whose family name is asked for as well, not only the file's
 NAMED = {"DroidSansMono.ttf": "Droid Sans Mono"}
@@ -196,8 +197,8 @@ def _fonts(paths: Paths, system: Path) -> None:
               '<family name="monospace">', font("DroidSansMono.ttf"), "</family>"]
     seen = set()
     for name, (_, language) in FONTS.items():
-        if language is not None and name in found and found[name] not in seen:
-            seen.add(found[name])
+        if language is not None and name in found and (language, *found[name]) not in seen:
+            seen.add((language, *found[name]))    # Godot looks only at the fonts of a sign's script
             lines += [f'<family lang="{language}">' if language else "<family>", font(name), "</family>"]
     lines.append("</familyset>\n")
     listing = system / "etc/fonts.xml"
