@@ -352,6 +352,33 @@ modules:
 
   # The filter of an app's session bus (confine.py). Flatpak's own proxy stands in front of it, of the version that the
   # system has, and that one only takes certain serial numbers from its client: the patch makes them fit for all.
+  # The voice of the apps (ATL's TextToSpeech): a program of its own, started for each text. It needs no internet.
+  # sonic makes it speak faster than 450 words a minute; its sources are named here since the build has no network.
+  - name: espeak-ng
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DUSE_ASYNC=OFF
+      - -DUSE_LIBPCAUDIO=OFF
+      - -DUSE_MBROLA=OFF
+      - -DFETCHCONTENT_SOURCE_DIR_SONIC-GIT=/run/build/espeak-ng/sonic
+    sources:
+      - type: archive
+        url: https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz
+        sha256: bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23
+      - type: git
+        url: https://github.com/waywardgeek/sonic.git
+        commit: fbf75c3d6d846bad3bb3d456cbc5d07d9fd8c104
+        dest: sonic
+    cleanup:
+      - /include
+      - /lib
+      - /lib64
+      - /share/vim
+      - /share/man
+
   - name: xdg-dbus-proxy
     buildsystem: meson
     config-opts:
