@@ -430,10 +430,17 @@ public class Process {
 	 * ATL: some applications like Whatsapp don't accept files with their own uid for security reasons, and here all
 	 * files have it, so they get a wrong one. An app for Android 9 or older may start programs from its own folder
 	 * (Android 10 and later refuse that to newer apps), and those see the real uid: Termux's compare it with the app's.
+	 * The wrong one is an app's uid like on a phone, the same each time: media3 1.12 plays nothing for a negative uid.
 	 */
 	public static void setUidFor(ApplicationInfo info) {
-		if (info.targetSdkVersion < Build.VERSION_CODES.Q)
-			sUid = Libcore.os.getuid();
+		int real = Libcore.os.getuid();
+		if (info.targetSdkVersion < Build.VERSION_CODES.Q) {
+			sUid = real;
+		} else {
+			sUid = FIRST_APPLICATION_UID + (info.packageName.hashCode() & 0x7fffffff) % (LAST_APPLICATION_UID - FIRST_APPLICATION_UID);
+			if (sUid == real)
+				sUid++;
+		}
 		info.uid = sUid;
 	}
 

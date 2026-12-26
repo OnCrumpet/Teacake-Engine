@@ -37,6 +37,11 @@ public class Path {
 		REVERSE_DIFFERENCE;
 	}
 
+	/* androidx.graphics.path 1.1 looks the field up when it is loaded and fails without it; on Android 14 and later it
+	 * reads paths with PathIterator and does not use it (WiFi Widget) */
+	@UnsupportedAppUsage
+	public final long mNativePath = 0;
+
 	private long builder;
 	private long path;
 	private FillType fillType = FillType.WINDING;
