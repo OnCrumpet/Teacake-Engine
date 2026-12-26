@@ -361,15 +361,17 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 	private int mHeight = -1;
 
 	/* Like ViewRootImpl.scheduleTraversals() after WindowManager.addView(): the window's first
-	 * traversal runs in the next frame, when the content has been attached (Compose composes then),
-	 * measures it and shows the window with that size, so the compositor places it centred with its
-	 * final size. isShowing() is true from show() on, as on AOSP. */
+	 * traversal runs in the next frame, or still in the running one when a recomposition shows the
+	 * dialog, and before the main thread's next message (TSViewer asks for the focus of a text field
+	 * in one). The content has been attached then (Compose composes it); the window is measured and
+	 * shown with that size, so the compositor places it centred with its final size. isShowing() is
+	 * true from show() on, as on AOSP. */
 	private boolean showPending;
 	private boolean shown; // from show() until the dialog is dismissed
 	private void scheduleTraversals() {
-		Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+		Choreographer.getInstance().postCallback(Choreographer.CALLBACK_TRAVERSAL, new Runnable() {
 			@Override
-			public void doFrame(long frameTimeNanos) {
+			public void run() {
 				if (!showPending)
 					return;
 				performTraversals();
@@ -380,7 +382,7 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 				animateWindow(true);
 				sendShowMessage();
 			}
-		});
+		}, null);
 	}
 
 	/* The measuring part of ViewRootImpl.performTraversals(), for the first traversal and after each

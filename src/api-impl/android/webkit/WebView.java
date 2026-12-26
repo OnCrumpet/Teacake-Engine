@@ -2319,12 +2319,13 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 
 	/* AOSP WebView.getCurrentWebViewPackage(): the package of the WebView implementation; ATL's is WebKitGTK,
-	 * which is part of the runtime and not a package, so it is described as one */
+	 * which is part of the runtime and not a package, so it is described as one, with the version of Chrome that
+	 * WebSettings.getUserAgentString() names (Capacitor compares the first number with the oldest one the app wants) */
 	public static android.content.pm.PackageInfo getCurrentWebViewPackage() {
 		android.content.pm.PackageInfo info = new android.content.pm.PackageInfo();
 		info.packageName = "org.webkit.webkitgtk";
-		info.versionName = "2.0";
-		info.versionCode = 1;
+		info.versionName = "120.0.6099.230";
+		info.versionCode = 609923000;
 		return info;
 	}
 

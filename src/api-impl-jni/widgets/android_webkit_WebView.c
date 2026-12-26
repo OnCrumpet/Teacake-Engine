@@ -524,7 +524,9 @@ static GBytes *intercept_absolute_imports(GBytes *body, const char *url)
 		                                                "|(?<![.\\w$])(?<before>import\\.meta\\.url)\\b",
 		                                                G_REGEX_RAW | G_REGEX_OPTIMIZE | G_REGEX_DUPNAMES, 0, NULL));
 	}
-	return intercept_absolute_urls(body, url, regex, "import");
+	// a module may only pass on what another exports ("export{a}from'./b.js'", engender)
+	g_autoptr(GBytes) changed = intercept_absolute_urls(body, url, regex, "import");
+	return changed == body ? intercept_absolute_urls(body, url, regex, "from") : g_steal_pointer(&changed);
 }
 
 /* The fonts, pictures and style sheets a style sheet names: at an atl-intercept: URL the page's
