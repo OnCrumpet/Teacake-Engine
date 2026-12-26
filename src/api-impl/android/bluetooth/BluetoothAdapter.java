@@ -218,8 +218,11 @@ public final class BluetoothAdapter {
 		return service().getAddress();
 	}
 
+	/* AOSP keeps the name while Bluetooth is off and names the device after its model at first; without BlueZ there is
+	 * no name to ask for (Resticopia) */
 	public String getName() {
-		return service().getName();
+		String name = service().getName();
+		return name != null ? name : android.os.Build.MODEL;
 	}
 
 	/** @hide */
