@@ -288,7 +288,12 @@ int __android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap)
     if (!__android_log_is_loggable(prio, tag, ANDROID_LOG_VERBOSE))
         return -EPERM;
 
-    vsnprintf(buf, LOG_BUF_SIZE, fmt, ap);
+    /* A copy, as some callers use their list again afterwards (glmark2). On ARM, where a va_list is passed by
+     * value, that works. */
+    va_list copy;
+    va_copy(copy, ap);
+    vsnprintf(buf, LOG_BUF_SIZE, fmt, copy);
+    va_end(copy);
 
     return __android_log_write(prio, tag, buf);
 }
