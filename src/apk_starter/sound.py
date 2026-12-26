@@ -277,6 +277,9 @@ class Sound:
         with app, socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC) as real:
             try:
                 real.connect(str(self.real))
+                # The server lets in the user it runs for, whom the kernel names with each message. Just after it took the
+                # connection the server is not ready to be told, unless this side asks for it as well.
+                real.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
             except OSError:
                 return
             _Client(app, real, self.microphone).run()
