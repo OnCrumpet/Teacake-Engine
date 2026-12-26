@@ -56,7 +56,7 @@ public class ToggleButton extends CompoundButton {
 		mTextOn = a.getText(com.android.internal.R.styleable.ToggleButton_textOn);
 		mTextOff = a.getText(com.android.internal.R.styleable.ToggleButton_textOff);
 		mDisabledAlpha = a.getFloat(com.android.internal.R.styleable.ToggleButton_disabledAlpha, 0.5f);
-		//syncTextSState();
+		syncTextState();
 		// Default state is derived from on/off-text, so state has to be updated when on/off-text
 		// are updated.
 		//setDefaultStateDescription();
@@ -170,14 +170,14 @@ public class ToggleButton extends CompoundButton {
 		}
 	}
 
-	/*@Override
+	@Override
 	protected void drawableStateChanged() {
 		super.drawableStateChanged();
 
 		if (mIndicatorDrawable != null) {
 			mIndicatorDrawable.setAlpha(isEnabled() ? NO_ALPHA : (int)(NO_ALPHA * mDisabledAlpha));
 		}
-	}*/
+	}
 
 	/*@Override
 	public CharSequence getAccessibilityClassName() {

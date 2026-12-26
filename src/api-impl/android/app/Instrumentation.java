@@ -29,6 +29,25 @@ import java.util.Collection;
 import java.util.Collections;
 
 public class Instrumentation {
+	/** Description of an activity's execution result to return to the original activity. */
+	public static final class ActivityResult {
+		private final int mResultCode;
+		private final Intent mResultData;
+
+		public ActivityResult(int resultCode, Intent resultData) {
+			mResultCode = resultCode;
+			mResultData = resultData;
+		}
+
+		public int getResultCode() {
+			return mResultCode;
+		}
+
+		public Intent getResultData() {
+			return mResultData;
+		}
+	}
+
 	private static final String TAG = "Instrumentation";
 	public static final String REPORT_KEY_IDENTIFIER = "id";
 	public static final String REPORT_KEY_STREAMRESULT = "stream";

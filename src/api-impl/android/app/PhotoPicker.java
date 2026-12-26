@@ -153,7 +153,7 @@ public class PhotoPicker {
 			return null;
 		String type = intent.getType();
 		Uri data = intent.getData();
-		if (type == null && data != null && MediaStore.AUTHORITY.equals(data.getAuthority()) && data.getPathSegments().size() > 1) {
+		if ((type == null || type.equals("*/*")) && data != null && MediaStore.AUTHORITY.equals(data.getAuthority()) && data.getPathSegments().size() > 1) {
 			String collection = data.getPathSegments().get(1);
 			if (collection.equals("images") || collection.equals("video") || collection.equals("audio"))
 				type = collection.equals("images") ? "image/*" : collection + "/*";
@@ -167,6 +167,8 @@ public class PhotoPicker {
 		request.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false));
 		if (intent.hasExtra(Intent.EXTRA_MIME_TYPES))
 			request.putExtra(Intent.EXTRA_MIME_TYPES, intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
+		else if ("*/*".equals(intent.getType()) && isMimeTypeMedia(type)) // any type: what the gallery has
+			request.setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
 		return request;
 	}
 
