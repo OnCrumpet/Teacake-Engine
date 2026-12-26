@@ -58,7 +58,7 @@ static void bind_listitem_cb(GtkListItemFactory *factory, GtkListItem *list_item
 	jobject view = _REF(J__SpinnerAdapter__getDropDownView(env, model->adapter, index, wrapper ? wrapper->jobj : NULL, model->jobject));
 	GtkWidget *child = gtk_widget_get_parent(GTK_WIDGET(_PTR(_GET_LONG_FIELD(view, "widget"))));
 	jobject background_drawable = _GET_OBJ_FIELD(this, "popupBackground", "Landroid/graphics/drawable/Drawable;");
-	GdkPaintable *background_paintable = background_drawable ? GDK_PAINTABLE(_PTR(_GET_LONG_FIELD(background_drawable, "paintable"))) : NULL;
+	GdkPaintable *background_paintable = background_drawable && !_GET_BOOL_FIELD(this, "popupColored") ? GDK_PAINTABLE(_PTR(_GET_LONG_FIELD(background_drawable, "paintable"))) : NULL;
 	wrapper_widget_set_background(WRAPPER_WIDGET(child), background_paintable);
 	gtk_list_item_set_child(list_item, child);
 	(*env)->DeleteLocalRef(env, this);
@@ -184,4 +184,47 @@ JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setBackgroundColor(JN
 {
 	Java_android_view_View_native_1setBackgroundColor(env, this, widget_ptr, color);
 	clear_button_background(GTK_WIDGET(_PTR(widget_ptr)));
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+static void set_widget_css(GtkWidget *widget, const char *css)
+{
+	GtkStyleContext *context = gtk_widget_get_style_context(widget);
+	GtkStyleProvider *old_provider = g_object_get_data(G_OBJECT(widget), "popup_style_provider");
+	if (old_provider)
+		gtk_style_context_remove_provider(context, old_provider);
+	GtkCssProvider *provider = NULL;
+	if (css) {
+		provider = gtk_css_provider_new();
+		gtk_css_provider_load_from_string(provider, css);
+		gtk_style_context_add_provider(context, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	}
+	g_object_set_data_full(G_OBJECT(widget), "popup_style_provider", provider, g_object_unref);
+}
+#pragma GCC diagnostic pop
+
+JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setPopupColor(JNIEnv *env, jobject this, jlong widget_ptr, jint color, jboolean dark)
+{
+	GtkWidget *list_view = find_list_view(GTK_WIDGET(_PTR(widget_ptr)));
+	GtkWidget *popover = list_view ? gtk_widget_get_ancestor(list_view, GTK_TYPE_POPOVER) : NULL;
+	if (!popover)
+		return;
+	g_autofree char *contents_css = color ? g_strdup_printf("* { background: #%06x; }", color & 0xFFFFFF) : NULL;
+	/* the color of the rows' text is the app's; GTK marks the chosen row and the one under the pointer with this one */
+	g_autofree char *list_css = color ? g_strdup_printf("* { background: none; color: %s; }", dark ? "white" : "black") : NULL;
+	/* the chosen row's color is the desktop theme's, a light one below the app's light text */
+	static GtkCssProvider *rows = NULL;
+	if (!rows) {
+		rows = gtk_css_provider_new();
+		gtk_css_provider_load_from_string(rows, ".atl-popup-colored row:selected { background: alpha(currentColor, 0.12); color: inherit; }"
+		                                        ".atl-popup-colored row:hover { background: alpha(currentColor, 0.08); color: inherit; }");
+		gtk_style_context_add_provider_for_display(gtk_widget_get_display(popover), GTK_STYLE_PROVIDER(rows), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	}
+	if (color)
+		gtk_widget_add_css_class(popover, "atl-popup-colored");
+	else
+		gtk_widget_remove_css_class(popover, "atl-popup-colored");
+	set_widget_css(gtk_widget_get_first_child(popover), contents_css);
+	set_widget_css(list_view, list_css);
 }

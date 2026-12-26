@@ -669,13 +669,27 @@ public class TextUtils {
 		return s;
 	}
 
+	/* AOSP: spans stay, and the result is a Spanned as soon as one part is (OpenVPN casts it) */
 	public static CharSequence concat(CharSequence... array) {
-		StringBuilder sb = new StringBuilder();
-		for (CharSequence cs : array) {
-			sb.append(cs);
+		if (array.length == 0)
+			return "";
+		if (array.length == 1)
+			return array[0];
+		boolean spanned = false;
+		for (CharSequence cs : array)
+			spanned |= cs instanceof Spanned;
+		if (spanned) {
+			SpannableStringBuilder ssb = new SpannableStringBuilder();
+			for (CharSequence cs : array)
+				ssb.append(cs == null ? "null" : cs);
+			return new SpannedString(ssb);
 		}
-		return sb;
+		StringBuilder sb = new StringBuilder();
+		for (CharSequence cs : array)
+			sb.append(cs);
+		return sb.toString();
 	}
+
 
 	public static String substring(CharSequence s, int start, int end) {
 		return s.subSequence(start, end).toString();

@@ -75,6 +75,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		/* the android:popupTheme attribute is not in ATL's android.R.styleable.Spinner, only the argument counts */
 		mPopupContext = popupTheme != null ? new android.view.ContextThemeWrapper(context, popupTheme) : context;
 		popupBackground = a.getDrawable(R.styleable.Spinner_popupBackground);
+		updatePopupColor(); // before a row is made
 		mDropDownWidth = a.getLayoutDimension(R.styleable.Spinner_dropDownWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
 		a.recycle();
 	}
@@ -93,6 +94,26 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	}
 
 	private native void native_setSelection(long widget, int position);
+	private native void native_setPopupColor(long widget, int color, boolean dark);
+
+	/* The background belongs to the popup, which is GTK's: it gets the color in the middle of the drawable, where that
+	 * is opaque. Else each row draws the drawable (bind_listitem_cb()). */
+	private boolean popupColored;
+
+	private void updatePopupColor() {
+		int color = 0;
+		if (popupBackground != null) {
+			android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888);
+			android.graphics.Rect bounds = popupBackground.copyBounds();
+			popupBackground.setBounds(0, 0, 64, 64);
+			popupBackground.draw(new android.graphics.Canvas(bitmap));
+			popupBackground.setBounds(bounds);
+			color = bitmap.getPixel(32, 32);
+		}
+		popupColored = android.graphics.Color.alpha(color) == 255;
+		int popupColor = popupColored ? color : 0;
+		gtk(() -> native_setPopupColor(widget, popupColor, android.graphics.Color.luminance(popupColor) < 0.5f));
+	}
 
 	@Override
 	public void setAdapter(SpinnerAdapter adapter) {
@@ -255,6 +276,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 
 	public void setPopupBackgroundDrawable(Drawable background) {
 		popupBackground = background;
+		updatePopupColor();
 	}
 
 	public void setPopupBackgroundResource(int resId) {
