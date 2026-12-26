@@ -2875,9 +2875,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return root.windowToken;
 	}
 
-	/* AOSP: the location in the window, whose origin is that of the root view. ATL's getLocationOnScreen() is in
-	 * the surface of the toplevel (with the window frame and the header bar), so the root view's location there
-	 * comes off; popups placed with showAtLocation() take window coordinates */
+	/* AOSP: the location in the window, whose origin is that of the root view. The root view of a popup or
+	 * a dialog is not at the origin of the screen, so its location there comes off; popups placed with showAtLocation() take window coordinates */
 	public void getLocationInWindow(int[] location) {
 		getLocationOnScreen(location);
 		final View root = getRootView();
@@ -6715,7 +6714,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	/* as AOSP: from the view's coordinates to those of its window (Compose positions its popups by
 	 * this on API 29+) */
 	/* AOSP ViewRootImpl.transformMatrixToGlobal()/transformMatrixToLocal(): the position of the root view's window on
-	 * screen (mAttachInfo.mWindowLeft/Top). ATL's screen is the surface of the toplevel (getLocationOnScreen()), and the
+	 * screen (mAttachInfo.mWindowLeft/Top). ATL's screen is the toplevel without its title bar (getLocationOnScreen()), and the
 	 * window begins where its root view is, so that the matrix agrees with getLocationOnScreen() and getLocationInWindow():
 	 * Compose takes a view's location in the window as transformMatrixToGlobal() minus (location on screen - location in
 	 * window) of the root view, and places its popups there */

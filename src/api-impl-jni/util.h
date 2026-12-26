@@ -106,6 +106,8 @@ extern struct atl_display_info atl_display_info;
 void atl_display_info_init(GtkWidget *window);
 PangoContext *atl_pango_context_hinted(void);
 gboolean atl_pango_layout_placeholder(PangoLayout *layout, guint index, float place[4]);
+GtkWidget *atl_window_content(GtkWindow *toplevel);
+void atl_surface_to_screen(GtkNative *native, double *x, double *y);
 gboolean atl_compute_point_in_window(GtkWidget *widget, const graphene_point_t *point_in, graphene_point_t *point_out);
 /* the angle in degrees within [0, 360): GSK adds 360 to a negative one, and aborts when a tiny one (-0.000001) becomes
  * 360 by rounding */

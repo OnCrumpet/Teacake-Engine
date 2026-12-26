@@ -1084,6 +1084,40 @@ jobject intent_deserialize(JNIEnv *env, GVariant *variant)
 	return intent;
 }
 
+/* the part of the window that belongs to the app: without the title bar and the frame. It is the app's screen,
+ * whose size native_updateDisplaySize() in android_content_Context.c takes. The navigation bar is in a box below it. */
+GtkWidget *atl_window_content(GtkWindow *toplevel)
+{
+	GtkWidget *content = gtk_window_get_child(toplevel);
+	if (GTK_IS_BOX(content))
+		content = gtk_widget_get_first_child(content);
+	return content;
+}
+
+/* From a position on the surface of native, such as gdk_event_get_position() gives, to one on the app's screen, as
+ * getRawX() and getLocationOnScreen() give it. Apps take the screen's origin for that of their window: they place
+ * views in the decor view there and compare positions with the size of the display. */
+void atl_surface_to_screen(GtkNative *native, double *x, double *y)
+{
+	while (GTK_IS_POPOVER(native)) {
+		GdkSurface *surface = gtk_native_get_surface(native);
+		GtkWidget *parent = gtk_widget_get_parent(GTK_WIDGET(native));
+		if (surface && GDK_IS_POPUP(surface)) {
+			*x += gdk_popup_get_position_x(GDK_POPUP(surface));
+			*y += gdk_popup_get_position_y(GDK_POPUP(surface));
+		}
+		native = parent ? gtk_widget_get_native(parent) : NULL;
+	}
+	GtkWidget *content = GTK_IS_WINDOW(native) ? atl_window_content(GTK_WINDOW(native)) : NULL;
+	graphene_point_t origin;
+	double off_x, off_y;
+	if (!content || !gtk_widget_compute_point(content, GTK_WIDGET(native), &GRAPHENE_POINT_INIT(0, 0), &origin))
+		return;
+	gtk_native_get_surface_transform(native, &off_x, &off_y);
+	*x -= origin.x + off_x;
+	*y -= origin.y + off_y;
+}
+
 /* a point of the widget in the surface of its window; a widget in a popup (a popover has a surface
  * of its own) is placed by the popup's position on its parent's surface, like a view in a popup
  * window on Android, whose location on screen includes the position of the popup */

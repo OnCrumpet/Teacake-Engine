@@ -506,6 +506,7 @@ static gboolean on_pointer_event(GtkEventControllerLegacy *event_controller, Gdk
 	gdk_event_get_position(event, &raw_x, &raw_y);
 	x = raw_x, y = raw_y;
 	transform_coords_to_widget_relative(widget, &x, &y);
+	atl_surface_to_screen(gtk_widget_get_native(widget), &raw_x, &raw_y);
 
 	if (!pointers[id].id) {
 		/* if this is a new sequence, add a slot for it */
@@ -647,6 +648,7 @@ static gboolean scroll_cb(GtkEventControllerScroll *controller, gdouble dx, gdou
 	hacky_get_cursor_position(widget, &raw_x, &raw_y);
 	x = raw_x, y = raw_y;
 	transform_coords_to_widget_relative(widget, &x, &y);
+	atl_surface_to_screen(gtk_widget_get_native(widget), &raw_x, &raw_y);
 
 	if (scroll_unit == GDK_SCROLL_UNIT_SURFACE) {
 		dx /= MAGIC_SCROLL_FACTOR;
@@ -746,10 +748,12 @@ static gboolean on_scroll_event(WrapperWidget *wrapper, GdkEvent *event)
 		dx /= MAGIC_SCROLL_FACTOR;
 		dy /= MAGIC_SCROLL_FACTOR;
 	}
-	double raw_x, raw_y;
-	hacky_get_cursor_position(GTK_WIDGET(wrapper), &raw_x, &raw_y); // scroll events carry no position
-	double x = raw_x, y = raw_y;
+	double surface_x, surface_y;
+	hacky_get_cursor_position(GTK_WIDGET(wrapper), &surface_x, &surface_y); // scroll events carry no position
+	double x = surface_x, y = surface_y;
 	transform_coords_to_widget_relative(GTK_WIDGET(wrapper), &x, &y);
+	double raw_x = surface_x, raw_y = surface_y;
+	atl_surface_to_screen(gtk_widget_get_native(GTK_WIDGET(wrapper)), &raw_x, &raw_y);
 
 	JNIEnv *env = get_jni_env();
 	J__InputTrace__scroll(env, wrapper->jobj, (jint)(dx * 100), (jint)(dy * 100));
@@ -783,7 +787,7 @@ static gboolean on_scroll_event(WrapperWidget *wrapper, GdkEvent *event)
 	GtkNative *native = gtk_widget_get_native(GTK_WIDGET(wrapper));
 	double off_x, off_y;
 	gtk_native_get_surface_transform(native, &off_x, &off_y);
-	for (GtkWidget *w = gtk_widget_pick(GTK_WIDGET(native), raw_x - off_x, raw_y - off_y, GTK_PICK_DEFAULT); w && w != GTK_WIDGET(native); w = gtk_widget_get_parent(w)) {
+	for (GtkWidget *w = gtk_widget_pick(GTK_WIDGET(native), surface_x - off_x, surface_y - off_y, GTK_PICK_DEFAULT); w && w != GTK_WIDGET(native); w = gtk_widget_get_parent(w)) {
 		if (WRAPPER_IS_WIDGET(w) && g_object_get_data(G_OBJECT(w), "scroll_controller") && WRAPPER_WIDGET(w)->hover_x && WRAPPER_WIDGET(w)->hover_y)
 			call_hover_callback(WRAPPER_WIDGET(w)->jobj, ACTION_HOVER_MOVE, WRAPPER_WIDGET(w)->hover_x, WRAPPER_WIDGET(w)->hover_y, WRAPPER_WIDGET(w)->hover_x, WRAPPER_WIDGET(w)->hover_y, gdk_event_get_time(event));
 		if (w == GTK_WIDGET(wrapper))
@@ -792,24 +796,25 @@ static gboolean on_scroll_event(WrapperWidget *wrapper, GdkEvent *event)
 	return true;
 }
 
-/* the pointer position in surface coordinates, like gdk_event_get_position(); GTK also emits
- * crossing signals without an event (when a widget appears under the pointer, for instance) */
+/* the pointer position on the app's screen; GTK also emits crossing signals without an event (when a widget appears
+ * under the pointer, for instance) */
 static void get_raw_position(GtkEventControllerMotion *controller, WrapperWidget *wrapper, double x, double y, double *raw_x, double *raw_y)
 {
+	GtkNative *native = gtk_widget_get_native(GTK_WIDGET(wrapper));
 	GdkEvent *event = controller ? gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(controller)) : NULL;
 	if (event) {
 		gdk_event_get_position(event, raw_x, raw_y);
-		return;
+	} else {
+		graphene_point_t p = GRAPHENE_POINT_INIT(x, y);
+		double off_x = 0, off_y = 0;
+		if (native) {
+			gtk_widget_compute_point(GTK_WIDGET(wrapper), GTK_WIDGET(native), &GRAPHENE_POINT_INIT(x, y), &p);
+			gtk_native_get_surface_transform(native, &off_x, &off_y);
+		}
+		*raw_x = p.x + off_x;
+		*raw_y = p.y + off_y;
 	}
-	GtkNative *native = gtk_widget_get_native(GTK_WIDGET(wrapper));
-	graphene_point_t p = GRAPHENE_POINT_INIT(x, y);
-	double off_x = 0, off_y = 0;
-	if (native) {
-		gtk_widget_compute_point(GTK_WIDGET(wrapper), GTK_WIDGET(native), &GRAPHENE_POINT_INIT(x, y), &p);
-		gtk_native_get_surface_transform(native, &off_x, &off_y);
-	}
-	*raw_x = p.x + off_x;
-	*raw_y = p.y + off_y;
+	atl_surface_to_screen(native, raw_x, raw_y);
 }
 
 /* The pointer moving into a window is a motion for Android's InputDispatcher, which hands it to the window as
@@ -1487,22 +1492,19 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setBackgroundDrawable(JNIE
 JNIEXPORT jboolean JNICALL Java_android_view_View_native_1getGlobalVisibleRect(JNIEnv *env, jobject this, jlong widget_ptr, jobject rect)
 {
 	GtkWidget *widget = gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)));
-	graphene_point_t point_in = {0, 0};
-	graphene_point_t point_out;
-	gboolean ret;
-	ret = atl_compute_point_in_window(widget, &point_in, &point_out);
-	if (!ret)
-		return false;
-	_SET_INT_FIELD(rect, "left", point_out.x);
-	_SET_INT_FIELD(rect, "top", point_out.y);
 	/* the size of the view as laid out (AOSP: mRight - mLeft, mBottom - mTop); the GTK size of a native
 	 * widget is its content box without the CSS padding the view's padding becomes */
-	point_in = (graphene_point_t){_GET_INT_FIELD(this, "right") - _GET_INT_FIELD(this, "left"), _GET_INT_FIELD(this, "bottom") - _GET_INT_FIELD(this, "top")};
-	ret = atl_compute_point_in_window(widget, &point_in, &point_out);
-	if (!ret)
+	graphene_point_t start, end;
+	if (!atl_compute_point_in_window(widget, &GRAPHENE_POINT_INIT(0, 0), &start) ||
+	    !atl_compute_point_in_window(widget, &GRAPHENE_POINT_INIT(_GET_INT_FIELD(this, "right") - _GET_INT_FIELD(this, "left"),
+	                                                              _GET_INT_FIELD(this, "bottom") - _GET_INT_FIELD(this, "top")), &end))
 		return false;
-	_SET_INT_FIELD(rect, "right", point_out.x);
-	_SET_INT_FIELD(rect, "bottom", point_out.y);
+	double x = 0, y = 0;
+	atl_surface_to_screen(GTK_NATIVE(gtk_widget_get_root(widget)), &x, &y);
+	_SET_INT_FIELD(rect, "left", start.x + x);
+	_SET_INT_FIELD(rect, "top", start.y + y);
+	_SET_INT_FIELD(rect, "right", end.x + x);
+	_SET_INT_FIELD(rect, "bottom", end.y + y);
 	return true;
 }
 
@@ -1903,7 +1905,11 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1getWindowVisibleDisplayFra
 {
 	int width;
 	int height;
-	gtk_window_get_default_size(window, &width, &height);
+	GtkWidget *content = atl_window_content(window);
+	width = content ? gtk_widget_get_width(content) : 0;
+	height = content ? gtk_widget_get_height(content) : 0;
+	if (width <= 0 || height <= 0) // not laid out yet
+		gtk_window_get_default_size(window, &width, &height);
 	_SET_INT_FIELD(rect, "left", 0);
 	_SET_INT_FIELD(rect, "top", 0);
 	_SET_INT_FIELD(rect, "right", width);

@@ -1239,10 +1239,11 @@ static gboolean on_touch_outside(GtkEventControllerLegacy *controller, GdkEvent 
 		return FALSE;
 	if (point.x >= 0 && point.y >= 0 && point.x < gtk_widget_get_width(page) && point.y < gtk_widget_get_height(page))
 		return FALSE;
+	atl_surface_to_screen(native, &x, &y);
 	JNIEnv *env = get_jni_env();
 	jobject decor = WRAPPER_WIDGET(page)->jobj;
 	jobject motion_event = J_new__MotionEvent__single(env, type == GDK_TOUCH_BEGIN || type == GDK_TOUCH_END ? SOURCE_TOUCHSCREEN : SOURCE_MOUSE,
-	                                                  action, (jlong)gdk_event_get_time(event), point.x, point.y, x - nx, y - ny);
+	                                                  action, (jlong)gdk_event_get_time(event), point.x, point.y, x, y);
 	(*env)->CallBooleanMethod(env, decor, _METHOD(_CLASS(decor), "dispatchTouchEvent", "(Landroid/view/MotionEvent;)Z"), motion_event);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
