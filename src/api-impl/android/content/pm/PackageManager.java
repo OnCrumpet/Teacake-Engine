@@ -2675,6 +2675,10 @@ public class PackageManager {
 			case "android.permission.READ_CONTACTS":
 			case "android.permission.WRITE_CONTACTS":
 				return requestedPermissions(pkgName).contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
+			/* there are no sensors for steps or the heart to keep from the app (hasSystemFeature()), and some close without it */
+			case "android.permission.ACTIVITY_RECOGNITION":
+			case "android.permission.BODY_SENSORS":
+				return requestedPermissions(pkgName).contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			/* calls go to the desktop's dialer (tel: link), which asks the user itself */
 			case "android.permission.CALL_PHONE":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) ? PERMISSION_GRANTED : PERMISSION_DENIED;
