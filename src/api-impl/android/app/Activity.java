@@ -361,7 +361,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	public final Application getApplication() {
 		/* AOSP attach(): not yet known in attachBaseContext() */
-		return getBaseContext() != null ? (Application)getApplicationContext() : null;
+		Context base = getBaseContext();
+		if (base == null)
+			return null;
+		/* not getApplicationContext(), which an app may override (IITC Mobile) */
+		while (base instanceof android.content.ContextWrapper)
+			base = ((android.content.ContextWrapper)base).getBaseContext();
+		return (Application)base.getApplicationContext();
 	}
 
 	/* AOSP: one window manager for the life of the activity. Apps compare them (Tauri's wry finds the activity
