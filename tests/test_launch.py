@@ -1,6 +1,6 @@
+import struct
 from pathlib import Path
 
-import struct
 import pytest
 
 from apk_starter.apkinfo import ApkInfo

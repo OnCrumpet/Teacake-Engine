@@ -146,10 +146,11 @@ def _renamed(font: Path, family: str) -> bytes:
     header = data[:4] + struct.pack(">4H", len(contents), 16 << power, power, 16 * (len(contents) - (1 << power)))
     start, body = 12 + 16 * len(contents), b""
     for tag, content in sorted(contents.items()):
+        if tag == b"head":
+            at = start + len(body) + 8
         header += tag + struct.pack(">3I", checksum(content), start + len(body), len(content))
         body += content + b"\0" * (-len(content) % 4)
     whole = bytearray(header + body)
-    at = start + body.index(contents[b"head"]) + 8
     whole[at:at + 4] = struct.pack(">I", (0xb1b0afba - checksum(bytes(whole))) & 0xffffffff)
     return bytes(whole)
 
