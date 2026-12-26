@@ -119,13 +119,22 @@ public final class WolfSSLProvider extends Provider {
                 "com.wolfssl.provider.jsse.WolfSSLKeyManager");
 
         /* TLS connection Contexts */
+        /* On Android a "TLSv1" or "TLSv1.1" context also talks TLSv1.2
+         * (Conscrypt's NativeCrypto.TLSV1_PROTOCOLS), so without the old
+         * versions in the native library TLSv1.2 remains */
         if (WolfSSL.TLSv1Enabled()) {
             put("SSLContext.TLSv1",
                     "com.wolfssl.provider.jsse.WolfSSLContext$TLSV1_Context");
+        } else if (WolfSSL.TLSv12Enabled()) {
+            put("SSLContext.TLSv1",
+                    "com.wolfssl.provider.jsse.WolfSSLContext$TLSV12_Context");
         }
         if (WolfSSL.TLSv11Enabled()) {
             put("SSLContext.TLSv1.1",
                     "com.wolfssl.provider.jsse.WolfSSLContext$TLSV11_Context");
+        } else if (WolfSSL.TLSv12Enabled()) {
+            put("SSLContext.TLSv1.1",
+                    "com.wolfssl.provider.jsse.WolfSSLContext$TLSV12_Context");
         }
         if (WolfSSL.TLSv12Enabled()) {
             put("SSLContext.TLSv1.2",
