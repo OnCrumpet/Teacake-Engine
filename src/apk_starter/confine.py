@@ -21,10 +21,14 @@ which would start a process outside of all this; WebKit's processes are started 
 7.1 on Landlock also guards sockets, before that the Starter looks at every connection (guard.py), so that there is no way
 around the filter. The sound server is behind such a filter as well (sound.py), for the microphone.
 
+It does not see what identifies the computer: hardware addresses and serial numbers (IDENTITY). The system's network
+interface (netlink) still tells the address of a network card to native code that asks it directly.
+
 What it does not close: what a display server lets every program do."""
 import configparser
 import ctypes
 import errno
+import glob
 import os
 import platform
 import re
@@ -52,6 +56,10 @@ MEDIA = {"PICTURES": (*ALL_FILES, "READ_MEDIA_IMAGES"), "VIDEOS": (*ALL_FILES, "
 # apps once more) are missing here on purpose
 SYSTEM = ("app", "usr", "etc", "bin", "sbin", "lib", "lib32", "lib64", "proc", "sys", "tmp", "run",
           "data", "storage", "sdcard", "system", "apex")
+# What identifies the computer for good; Android keeps it from apps as well
+IDENTITY = ("/etc/machine-id", "/sys/class/net/*/address", "/sys/class/net/*/phys_port_id",
+            "/sys/class/ieee80211/*/macaddress", "/sys/class/ieee80211/*/addresses", "/sys/class/block/*/serial",
+            "/sys/class/block/*/wwid", "/sys/class/block/*/device/serial", "/sys/class/block/*/device/wwid")
 CAMERAS = ("video", "media", "v4l")
 RECORDS = re.compile(r"pcmC\d+D\d+c|(dsp|audio)\d*")          # ALSA's and OSS's devices that record
 
@@ -70,6 +78,8 @@ PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP = 38, 22
 # asm/unistd: socket, io_uring_setup (could open sockets past the filter; Android keeps it from apps as well)
 ARCH = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}
 IO_URING_SETUP = 425
+IOCTL = {"x86_64": 16, "aarch64": 29}
+SIOCGIFHWADDR = 0x8927                  # linux/sockios.h
 
 _libc = ctypes.CDLL(None, use_errno=True)
 
@@ -121,6 +131,35 @@ def _ruleset(rules: list[tuple[Path, int]], sockets: bool = False) -> int:
     return ruleset
 
 
+def _all_but(top: Path, hidden: Iterable[Path]) -> list[tuple[Path, int]]:
+    """Rules for a folder without some files in it. Landlock only allows, and always all below a folder: so each folder
+    on the way to such a file is given in parts. Names stay visible."""
+    hidden = set(hidden)
+    parents = {parent for file in hidden for parent in file.parents}
+    if top not in parents:
+        return [(top, ALL)]
+    rules, split = [(top, READ_DIR)], [top]
+    while split:
+        try:
+            entries = list(os.scandir(split.pop()))
+        except OSError:
+            continue
+        for entry in entries:
+            path = Path(entry.path)
+            if entry.is_symlink() or path in hidden:        # what a link points to has its own rule
+                continue
+            if path in parents:
+                split.append(path)
+            else:
+                rules.append((path, ALL))
+    return rules
+
+
+def _system() -> list[tuple[Path, int]]:
+    hidden = [Path(os.path.realpath(file)) for pattern in IDENTITY for file in glob.glob(pattern)]
+    return [rule for name in SYSTEM for rule in _all_but(Path("/", name), hidden)]
+
+
 def _program(code: bytes) -> tuple[ctypes.Array, ctypes.Array]:
     """The instructions, and the struct sock_fprog that points to them."""
     buffer = ctypes.create_string_buffer(code, len(code))
@@ -135,7 +174,9 @@ def _filter(internet: bool, guarded: bool = False) -> bytes:
     allow, refuse = 0x7FFF0000, 0x00050000                      # SECCOMP_RET_ALLOW, SECCOMP_RET_ERRNO
     program = [(load, 0, 0, 4), (equal, 1, 0, arch), (answer, 0, 0, refuse | errno.ENOSYS),
                (load, 0, 0, 0), (0x35, 0, 1, 0x40000000), (answer, 0, 0, refuse | errno.ENOSYS),    # JGE: x32's calls
-               (equal, 0, 1, IO_URING_SETUP), (answer, 0, 0, refuse | errno.ENOSYS)]
+               (equal, 0, 1, IO_URING_SETUP), (answer, 0, 0, refuse | errno.ENOSYS),
+               (equal, 0, 4, IOCTL[platform.machine()]), (load, 0, 0, 24), (equal, 0, 1, SIOCGIFHWADDR),
+               (answer, 0, 0, refuse | errno.EACCES), (load, 0, 0, 0)]
     if guarded:
         machine = platform.machine()
         program += [(equal, 0, 1, guard.CONNECT[machine]), (answer, 0, 0, guard.USER_NOTIF),
@@ -271,7 +312,7 @@ class Confined(isolation.Sandbox):
         home = Path(self.env.get("HOME", "/"))
         ro += [*self._desktop_config().values(), home / ".themes", home / ".local/share/themes"]
         code = Path(__file__).resolve().parent.parent
-        rules = [(Path("/", name), ALL) for name in SYSTEM]
+        rules = _system()
         # An older Flatpak gives all devices where a newer one gives the game controllers. The camera only comes
         # through the desktop, which asks the user
         rules += [(node, ALL) for node in Path("/dev").iterdir()

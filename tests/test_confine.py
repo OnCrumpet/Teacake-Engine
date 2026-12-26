@@ -108,6 +108,21 @@ def test_the_internet_needs_the_permission(home):
     assert "PermissionError" not in run(home, page, script.format("AF_INET"))
 
 
+def test_nothing_that_identifies_the_computer(home):
+    script = """import fcntl, glob, socket, struct
+for name in glob.glob("/sys/class/net/*"):
+    try: print(open(name + "/address").read())
+    except PermissionError: pass
+    open(name + "/mtu").read()
+    try: fcntl.ioctl(socket.socket(socket.AF_INET), 0x8927, struct.pack("40s", name[15:].encode())); print("ioctl")
+    except PermissionError: pass
+try: print(open("/etc/machine-id").read())
+except (PermissionError, FileNotFoundError): pass
+open("/etc/passwd").read()
+print("end")"""
+    assert run(home, info("INTERNET"), script) == "end"
+
+
 def test_no_io_uring(home):
     script = "import ctypes; l = ctypes.CDLL(None, use_errno=True); print(l.syscall(425, 1, None), ctypes.get_errno())"
     assert run(home, info("INTERNET"), script) == "-1 38"
