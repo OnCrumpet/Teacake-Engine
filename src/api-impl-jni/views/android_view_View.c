@@ -1346,7 +1346,11 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1layout(JNIEnv *env, jobjec
 	GskTransform *transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(allocation.x, allocation.y));
 	/* a matrix without inverse (scale 0) draws nothing, but AOSP hit-tests the view as if it had no matrix
 	 * (View.getInverseMatrix() falls back to the identity); GTK would invert it to NaN and pick the view anywhere */
+	gboolean was_singular = wrapper->singular_matrix;
 	wrapper->singular_matrix = wrapper->jobj && _GET_BOOL_FIELD(wrapper->jobj, "hasTransform") && (atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleX")) == 0 || atl_view_scale(_GET_FLOAT_FIELD(wrapper->jobj, "scaleY")) == 0);
+	/* GTK keeps what a widget drew when only its transform changes; for a view that was scaled to nothing that is nothing */
+	if (wrapper->singular_matrix != was_singular)
+		gtk_widget_queue_draw(widget);
 	if (wrapper->singular_matrix) {
 		gsk_transform_unref(transform);
 		transform = gsk_transform_translate(NULL, &GRAPHENE_POINT_INIT(l, t));
