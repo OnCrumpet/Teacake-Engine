@@ -929,7 +929,7 @@ public class AudioTrack implements AudioRouting {
 		private AudioAttributes mAttributes;
 		private AudioFormat mFormat;
 		private int mBufferSizeInBytes;
-		private int mTransferMode;
+		private int mTransferMode = MODE_STREAM;
 		private int mSessionId;
 		private boolean mOffload;
 		private int mEncapsulationMode = ENCAPSULATION_MODE_NONE;
@@ -948,6 +948,16 @@ public class AudioTrack implements AudioRouting {
 			if (mAttributes == null) {
 				mAttributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build();
 			}
+			/* AOSP: what the app leaves out is stereo with 16 bits at the output's rate, and the smallest buffer */
+			AudioFormat format = mFormat != null ? mFormat
+			    : new AudioFormat.Builder().setSampleRate(getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)).build();
+			if (format.channelMask == 0)
+				format = new AudioFormat.Builder(format).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build();
+			if (format.encoding == AudioFormat.ENCODING_INVALID)
+				format = new AudioFormat.Builder(format).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
+			mFormat = format;
+			if (mTransferMode == MODE_STREAM && mBufferSizeInBytes == 0)
+				mBufferSizeInBytes = Math.max(0, getMinBufferSize(format.sampleRate, format.channelMask, format.encoding));
 			final AudioTrack track = new AudioTrack(mAttributes, mFormat, mBufferSizeInBytes, mTransferMode, mSessionId);
 			if (track.getState() == STATE_UNINITIALIZED) {
 				// release is not necessary
