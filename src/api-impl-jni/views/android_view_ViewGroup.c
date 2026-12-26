@@ -9,6 +9,18 @@
 #include "../generated_headers/android_view_View.h"
 #include "../generated_headers/android_view_ViewGroup.h"
 
+extern int snapshot_in_progress;
+
+/* Compose adds the view of a ripple while the page is drawn. GTK then wants a layout first and would leave the page
+ * out from there on: it is drawn as it was laid out, and laid out again for the next frame. */
+static void children_changed(GtkWidget *parent)
+{
+	if (!snapshot_in_progress)
+		return;
+	atl_ensure_widget_snapshotability(parent);
+	atl_safe_gtk_widget_queue_resize(parent);
+}
+
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1addView(JNIEnv *env, jobject this, jlong widget, jlong child, jint index, jobject layout_params)
 {
 	if (layout_params) {
@@ -44,6 +56,7 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1addView(JNIEnv *env, 
 	if (gtk_widget_get_parent(child_wrapper) == parent && gtk_widget_get_next_sibling(child_wrapper) == iter)
 		return;
 	gtk_widget_insert_before(child_wrapper, parent, iter);
+	children_changed(parent);
 	wrapper_widget_update_overflow(child_wrapper);
 	/* GTK only adds the parent's INSENSITIVE state on reparenting, it never clears it. A view moved
 	 * out of an insensitive (INVISIBLE) container would stay untouchable, so recompute the state. */
@@ -56,6 +69,7 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1addView(JNIEnv *env, 
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1removeView(JNIEnv *env, jobject this, jlong widget, jlong child)
 {
 	gtk_widget_unparent(gtk_widget_get_parent(GTK_WIDGET(_PTR(child))));
+	children_changed(GTK_WIDGET(_PTR(widget)));
 }
 
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChildren(JNIEnv *env, jobject this, jlong widget_ptr, jlong snapshot_ptr)

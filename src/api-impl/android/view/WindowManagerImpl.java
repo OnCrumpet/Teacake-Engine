@@ -29,6 +29,7 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 
 		/* like AOSP's ViewRootImpl.mTraversalScheduled: a layout of the window is pending */
 		boolean traversalScheduled;
+		int[] place; // what native_updateViewLayout() was last called with
 
 		@Override
 		public android.view.ViewParent getParent() {
@@ -197,6 +198,11 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		});
 	}
 
+	/* the view is the root of an added window */
+	static boolean isRoot(View view) {
+		return view.parent instanceof WindowViewParent;
+	}
+
 	private static void show(View view, WindowManager.LayoutParams windowParams) {
 		/* as on AOSP, a focusable window that is not FLAG_NOT_TOUCH_MODAL takes all touches, also
 		 * those outside of it (Compose's popups dismiss themselves on these) */
@@ -258,7 +264,15 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 			return;
 		}
 		native_setLook(view.gtkWidget(), windowParams.alpha, (windowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0);
-		native_updateViewLayout(view.gtkWidget(), absoluteGravity(view, windowParams), windowParams.x, windowParams.y, windowParams.width, windowParams.height);
+		/* as in AOSP's performTraversals(), a window that keeps its place and size is not laid out again:
+		 * Compose's menus update the window from their onLayout(), which would follow without end */
+		int gravity = absoluteGravity(view, windowParams);
+		int[] place = {gravity, windowParams.x, windowParams.y, windowParams.width, windowParams.height,
+		               displayFrame.width(), displayFrame.height(), view.getWidth(), view.getHeight()};
+		if (java.util.Arrays.equals(place, parent.place))
+			return;
+		parent.place = place;
+		native_updateViewLayout(view.gtkWidget(), gravity, windowParams.x, windowParams.y, windowParams.width, windowParams.height);
 	}
 
 	@Override

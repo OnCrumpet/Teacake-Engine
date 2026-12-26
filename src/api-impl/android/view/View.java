@@ -3318,6 +3318,15 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	/** Helper function to be called from GTKs LayoutManager via JNI */
 	@Export
 	private void layoutInternal(int width, int height) {
+		if (sLayoutDepth == 0) {
+			View root = this;
+			while (root.parent instanceof View)
+				root = (View)root.parent;
+			if (WindowManagerImpl.isRoot(root) && (root != this || (width == oldWidth && height == oldHeight)))
+				ViewTreeObserver.sAddedWindowLaidOut = true;
+			else
+				ViewTreeObserver.sLaidOut = true;
+		}
 		sLayoutDepth++;
 		try {
 			layoutInternalImpl(width, height);

@@ -23,7 +23,7 @@ static void on_global_layout_callback(GdkFrameClock *clock, jobject view_tree_ob
 		return;
 	}
 	_SET_LONG_FIELD(view_tree_observer, "onGlobalLayout_frame", frame);
-	J__ViewTreeObserver__dispatchOnGlobalLayout(env, view_tree_observer);
+	J__ViewTreeObserver__onLayoutPhase(env, view_tree_observer);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
