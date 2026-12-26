@@ -28,6 +28,9 @@ public final class RenderNode extends android.view.RenderNode {
 	private int spotShadowColor = Color.BLACK;
 	private boolean useCompositingLayer;
 	private Paint layerPaint;
+	/* the recorded drawing uses Porter-Duff modes, which must see only this node (the hole in the overlay of an
+	 * introduction, faded edges of a list) */
+	private boolean needsIsolation;
 	private boolean overlappingRendering = true;
 	private RenderEffect renderEffect;
 	private Matrix animationMatrix;
@@ -65,6 +68,8 @@ public final class RenderNode extends android.view.RenderNode {
 		recordingCanvas = new RecordingCanvas(this, createRecordingSnapshot());
 		recordingCanvas.width = width;
 		recordingCanvas.height = height;
+		if (isLayer())
+			recordingCanvas.recordLayer();
 		return recordingCanvas;
 	}
 
@@ -85,6 +90,7 @@ public final class RenderNode extends android.view.RenderNode {
 			throw new IllegalStateException(
 			    "No recording in progress, forgot to call #beginRecording()?");
 		}
+		needsIsolation = recordingCanvas.composited;
 		end(recordingCanvas);
 		recordingCanvas = null;
 		hasDisplayList = true;
@@ -125,11 +131,36 @@ public final class RenderNode extends android.view.RenderNode {
 	/* the texture with the drawing's width x height pixels */
 	static native long renderNode(long node, int width, int height);
 
+	/* hwui's LayerProperties and RenderProperties::promotedToLayer(): whether the node is drawn into a layer first */
+	private boolean isLayer() {
+		return useCompositingLayer || renderEffect != null || (getAlpha() < 1 && overlappingRendering);
+	}
+
+	/* the layer as a drawing of its own, with the color filter and alpha of its paint; 0 if it looks the same without */
+	private long createLayerNode(long node) {
+		boolean painted = useCompositingLayer && layerPaint != null && (layerPaint.getColorFilter() != null || layerPaint.getAlpha() != 255);
+		if (!painted && !needsIsolation)
+			return 0;
+		Paint paint = null;
+		if (painted) {
+			paint = new Paint(layerPaint);
+			paint.setXfermode(null);
+		}
+		android.atl.GskCanvas canvas = new android.atl.GskCanvas(createSnapshot());
+		int count = canvas.saveLayer(null, paint);
+		canvas.drawNode(node);
+		canvas.restoreToCount(count);
+		return endSnapshot(canvas.snapshot);
+	}
+
 	/* the property transforms, with hwui's order: the render effect, the clip in local coordinates (a
 	 * rounded outline clips round), the elevation shadow outside of it, then translate by the position and
 	 * translation and transform around the pivot */
 	@Override
 	protected long applyProperties(long node) {
+		long layer = createLayerNode(node);
+		if (layer != 0)
+			node = layer;
 		long effected = 0;
 		if (renderEffect != null) {
 			effected = renderEffect.apply(node, right - left, bottom - top);
@@ -160,6 +191,8 @@ public final class RenderNode extends android.view.RenderNode {
 			nativeUnref(shadow);
 		if (effected != 0)
 			nativeUnref(effected);
+		if (layer != 0)
+			nativeUnref(layer);
 		return transformed;
 	}
 
@@ -480,6 +513,8 @@ public final class RenderNode extends android.view.RenderNode {
 		boolean changed = useCompositingLayer != forceToLayer || layerPaint != paint;
 		useCompositingLayer = forceToLayer;
 		layerPaint = paint;
+		if (changed || paint != null) // the paint may have changed in itself
+			invalidateGskNode();
 		return changed;
 	}
 

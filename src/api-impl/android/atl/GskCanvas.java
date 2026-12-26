@@ -160,6 +160,7 @@ public class GskCanvas extends DisplayListCanvas {
 			clipRect(left, top, right, bottom);
 		int op = layers > 0 || offscreen ? compositeOp(paint) : -1;
 		if (op >= 0 && native_pushComposite(snapshot, op)) {
+			composited = true;
 			compositing = true;
 			try {
 				if (clip)
@@ -226,6 +227,14 @@ public class GskCanvas extends DisplayListCanvas {
 	/* set when a Porter-Duff mode was left out for want of a layer, see View.drawWithLayer() */
 	public boolean blend_without_layer;
 
+	/* what is recorded becomes a layer of its own (RenderNode.setUseCompositingLayer(), alpha). The one who records
+	 * isolates it, and only if a Porter-Duff mode was used in it: composited */
+	public boolean composited;
+
+	public void recordLayer() {
+		layers++;
+	}
+
 	/* AOSP Paint.setXfermode(): the Porter-Duff mode combines the drawing with what the layer holds, and like
 	 * Skia only where the drawing covers (for a bitmap its destination rectangle). GSK composite node: mask =
 	 * the coverage, drawn opaque, child = the drawing. Only inside saveLayer() or a bitmap; elsewhere the GSK
@@ -237,6 +246,7 @@ public class GskCanvas extends DisplayListCanvas {
 			blend_without_layer = true;
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
 			return drawBlurred(paint, coverage);
+		composited = true;
 		Paint coverage_paint = new Paint(paint);
 		coverage_paint.setShader(null);
 		coverage_paint.setColorFilter(null);
