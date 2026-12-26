@@ -24,6 +24,15 @@ import java.util.Set;
  * with their data rows, the contacts made of them, groups and the lookups by number and address. Raw contacts are
  * joined to one contact only when the app asks for it (AggregationExceptions). */
 public class ATLContactsProvider extends ATLPersonalProvider {
+	/* ContactsContract.SimContacts and Settings ask with these and take an answer for granted: there are no SIM
+	 * accounts and no default account */
+	@Override
+	public Bundle call(String method, String arg, Bundle extras) {
+		if (ContactsContract.SimContacts.QUERY_SIM_ACCOUNTS_METHOD.equals(method) || ContactsContract.Settings.QUERY_DEFAULT_ACCOUNT_METHOD.equals(method))
+			return new Bundle();
+		return super.call(method, arg, extras);
+	}
+
 
 	private static final int CONTACTS = 1, CONTACTS_ID = 2, CONTACTS_ID_DATA = 3, CONTACTS_ID_PHOTO = 4, CONTACTS_FILTER = 5, CONTACTS_ALL = 6;
 	private static final int CONTACTS_LOOKUP = 7, CONTACTS_LOOKUP_ID = 8, CONTACTS_LOOKUP_DATA = 9, CONTACTS_LOOKUP_ID_DATA = 10, CONTACTS_LOOKUP_PHOTO = 11;

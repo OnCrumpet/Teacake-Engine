@@ -2888,6 +2888,74 @@ public final class ContactsContract {
         private RawContacts() {
         }
 
+        /** AOSP (API 36): the account new contacts go to. ATL keeps contacts on the computer only. */
+        public static final class DefaultAccount {
+            private DefaultAccount() {
+            }
+
+            public static final String ACTION_MOVE_CONTACTS_TO_DEFAULT_ACCOUNT =
+                    "android.provider.action.MOVE_CONTACTS_TO_DEFAULT_ACCOUNT";
+
+            public static @NonNull DefaultAccountAndState getDefaultAccountForNewContacts(
+                    @NonNull ContentResolver resolver) {
+                return DefaultAccountAndState.ofLocal();
+            }
+
+            public static final class DefaultAccountAndState {
+                public static final int DEFAULT_ACCOUNT_STATE_NOT_SET = 1;
+                public static final int DEFAULT_ACCOUNT_STATE_LOCAL = 2;
+                public static final int DEFAULT_ACCOUNT_STATE_CLOUD = 3;
+                public static final int DEFAULT_ACCOUNT_STATE_SIM = 4;
+
+                private final int mState;
+                private final Account mAccount;
+
+                private DefaultAccountAndState(int state, Account account) {
+                    if ((state == DEFAULT_ACCOUNT_STATE_CLOUD || state == DEFAULT_ACCOUNT_STATE_SIM) && account == null)
+                        throw new IllegalArgumentException("Account must be set for cloud and SIM default accounts");
+                    mState = state;
+                    mAccount = account;
+                }
+
+                public static @NonNull DefaultAccountAndState ofCloud(@NonNull Account cloudAccount) {
+                    return new DefaultAccountAndState(DEFAULT_ACCOUNT_STATE_CLOUD, cloudAccount);
+                }
+
+                public static @NonNull DefaultAccountAndState ofSim(@NonNull Account simAccount) {
+                    return new DefaultAccountAndState(DEFAULT_ACCOUNT_STATE_SIM, simAccount);
+                }
+
+                public static @NonNull DefaultAccountAndState ofLocal() {
+                    return new DefaultAccountAndState(DEFAULT_ACCOUNT_STATE_LOCAL, null);
+                }
+
+                public static @NonNull DefaultAccountAndState ofNotSet() {
+                    return new DefaultAccountAndState(DEFAULT_ACCOUNT_STATE_NOT_SET, null);
+                }
+
+                public int getState() {
+                    return mState;
+                }
+
+                public @Nullable Account getAccount() {
+                    return mAccount;
+                }
+
+                @Override
+                public int hashCode() {
+                    return java.util.Objects.hash(mState, mAccount);
+                }
+
+                @Override
+                public boolean equals(Object obj) {
+                    if (!(obj instanceof DefaultAccountAndState))
+                        return false;
+                    DefaultAccountAndState other = (DefaultAccountAndState)obj;
+                    return mState == other.mState && java.util.Objects.equals(mAccount, other.mAccount);
+                }
+            }
+        }
+
         /**
          * The content:// style URI for this table, which requests a directory of
          * raw contact rows matching the selection criteria.
