@@ -1593,6 +1593,11 @@ int main(int argc, char **argv)
 	 * handler that came last got the other one's signals and crashed. WebKitGTK gets one that nothing uses. */
 	setenv("JSC_SIGNAL_FOR_GC", "16", 0); /* SIGSTKFLT */
 
+	/* Android sets these for every app, and native code tells Android by them: Python apps look for ANDROID_DATA in
+	 * os.environ (Electrum), a copy of the environment that no getenv() of ours can add to. ART ignores it here. */
+	setenv("ANDROID_DATA", "/data", 1);
+	setenv("ANDROID_STORAGE", "/storage", 1);
+
 	/* this has to be done in the main executable, so might as well do it here */
 	init__r_debug();
 

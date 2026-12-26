@@ -2017,12 +2017,10 @@ public class PackageParser {
 			ai.flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
 		}
 
-		/* newer Qt apps look for their main library in the APK without this flag */
-		if (sa.getBoolean(
-			com.android.internal.R.styleable.AndroidManifestApplication_extractNativeLibs,
-			true)) {
-			ai.flags |= ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS;
-		}
+		/* The libraries are always unpacked into nativeLibraryDir, also with extractNativeLibs="false".
+		 * Without this flag Qt 6 opens its main library from the APK as well, so its constructors run
+		 * twice (AusweisApp: "Cannot add multiple registrations"). */
+		ai.flags |= ApplicationInfo.FLAG_EXTRACT_NATIVE_LIBS;
 
 		if (sa.getBoolean(
 			com.android.internal.R.styleable.AndroidManifestApplication_usesCleartextTraffic,
