@@ -22,6 +22,7 @@ import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.Movie;
+import android.graphics.drawable.ColorStateListDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Drawable.ConstantState;
 import android.icu.text.PluralRules;
@@ -2519,7 +2520,16 @@ public class Resources {
 					try {
 						XmlResourceParser rp = loadXmlResourceParser(
 						    file, id, value.assetCookie, "drawable");
-						dr = Drawable.createFromXml(this, rp, theme);
+						try {
+							// the colors of a state list may be used as a drawable (sgtpuzzles)
+							if (file.startsWith("res/color/"))
+								dr = new ColorStateListDrawable(ColorStateList.createFromXml(this, rp, theme));
+						} catch (Exception e) {
+							rp.close();
+							rp = loadXmlResourceParser(file, id, value.assetCookie, "drawable");
+						}
+						if (dr == null)
+							dr = Drawable.createFromXml(this, rp, theme);
 						rp.close();
 					} catch (Exception e) {
 						Trace.traceEnd(Trace.TRACE_TAG_RESOURCES);
