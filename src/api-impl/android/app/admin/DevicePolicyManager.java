@@ -835,4 +835,10 @@ public class DevicePolicyManager {
     public boolean isDeviceManaged() {
         return false;
     }
+
+	private final DevicePolicyResourcesManager resources = new DevicePolicyResourcesManager();
+	public DevicePolicyResourcesManager getResources() { return resources; }
+	public ManagedSubscriptionsPolicy getManagedSubscriptionsPolicy() {
+		return new ManagedSubscriptionsPolicy(ManagedSubscriptionsPolicy.TYPE_ALL_PERSONAL_SUBSCRIPTIONS);
+	}
 }

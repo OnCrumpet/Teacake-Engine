@@ -580,8 +580,17 @@ static gboolean intercept_policy_meta(const GMatchInfo *match, GString *result, 
 	g_autofree char *before = g_match_info_fetch_named(match, "before");
 	g_autofree char *policy = g_match_info_fetch_named(match, "policy");
 	g_autofree char *quote = g_match_info_fetch_named(match, "quote");
-	g_autofree char *extended = intercept_policy(policy);
-	g_string_append_printf(result, "%s%s%s", before, extended, quote);
+	// 'self' may be written as &#39;self&#39; there, whose semicolons end no directive
+	GString *plain = g_string_new(policy);
+	const char *apostrophes[] = {"&#39;", "&#x27;", "&apos;"};
+	for (int i = 0; i < G_N_ELEMENTS(apostrophes); i++)
+		g_string_replace(plain, apostrophes[i], "'", 0);
+	GString *extended = g_string_new_take(intercept_policy(plain->str));
+	if (!strcmp(quote, "'"))
+		g_string_replace(extended, "'", "&#39;", 0);
+	g_string_append_printf(result, "%s%s%s", before, extended->str, quote);
+	g_string_free(plain, TRUE);
+	g_string_free(extended, TRUE);
 	return FALSE;
 }
 

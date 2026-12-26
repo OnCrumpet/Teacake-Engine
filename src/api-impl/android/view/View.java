@@ -1802,6 +1802,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	@Export
 	public void setLayoutParams(ViewGroup.LayoutParams params) {
+		/* a strip that takes the height of the status bar (Jellyfin player Jamfish): there is always one on a phone, and
+		 * the 0 of this window is no height but "as high as possible" for a ConstraintLayout */
+		if ((mPrivateFlags3 & PFLAG3_APPLYING_INSETS) != 0 && params.height == 0 && !(this instanceof ViewGroup) && parent != null
+		    && parent.getClass().getName().equals("androidx.constraintlayout.widget.ConstraintLayout"))
+			params.height = 1;
 		applyLayoutParams(params);
 		if (parent instanceof ViewGroup) {
 			((ViewGroup)parent).onSetLayoutParams(this, params);

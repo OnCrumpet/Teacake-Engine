@@ -431,6 +431,8 @@ srcs = [
 	'android/app/LocalActivityManager.java',
 	'android/app/TaskInfo.java',
 	'android/app/admin/DevicePolicyManager.java',
+	'android/app/admin/DevicePolicyResourcesManager.java',
+	'android/app/admin/ManagedSubscriptionsPolicy.java',
 	'android/app/assist/ActivityId.java',
 	'android/app/assist/AssistContent.java',
 	'android/app/assist/AssistStructure.java',
