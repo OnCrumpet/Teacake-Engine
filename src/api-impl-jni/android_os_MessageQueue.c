@@ -1,6 +1,7 @@
 #include "defines.h"
 #include "util.h"
 
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -39,6 +40,7 @@ int ALooper_removeFd(ALooper *looper, int fd);
 #define LISTENER_EVENT_ERROR  4
 
 GThread *main_thread_id;
+pthread_t atl_main_thread; // 0 until it is known
 ALooper *main_thread_looper;
 
 /**
@@ -136,6 +138,7 @@ void prepare_main_looper(JNIEnv *env)
 {
 	g_idle_add(install_local_frame_poll, NULL);
 	main_thread_id = g_thread_self();
+	atl_main_thread = pthread_self();
 	main_thread_looper = ALooper_prepare(0);
 
 	J__Looper__prepareMainLooper(env);

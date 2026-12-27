@@ -462,4 +462,10 @@ public class Display /* final in AOSP; VirtualDisplay has one of its own */ {
 	public float getSuggestedFrameRate(int category) {
 		return getRefreshRate();
 	}
+
+	/** AOSP: the app that owns a virtual display; the built-in display has none
+	 * @hide */
+	public String getOwnerPackageName() {
+		return null;
+	}
 }

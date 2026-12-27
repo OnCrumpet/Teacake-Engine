@@ -391,6 +391,7 @@ public class PackageInstaller {
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
+				android.atl.ATLPackageMonitor.check();
 				sendStatus(state, finalStatus, finalMessage, null);
 				destroy(state, finalStatus == STATUS_SUCCESS);
 			}
@@ -457,11 +458,7 @@ public class PackageInstaller {
 				new Handler(Looper.getMainLooper()).post(new Runnable() {
 					@Override
 					public void run() {
-						if (status == STATUS_SUCCESS) {
-							Intent removed = new Intent(Intent.ACTION_PACKAGE_REMOVED, Uri.fromParts("package", packageName, null));
-							removed.putExtra(Intent.EXTRA_REPLACING, false);
-							appContext().sendBroadcast(removed);
-						}
+						android.atl.ATLPackageMonitor.check();
 						done.accept(status);
 					}
 				});

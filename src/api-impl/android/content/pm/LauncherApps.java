@@ -18,7 +18,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executor;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 /* AOSP android.content.pm.LauncherApps (android-16.0.0_r4). AOSP forwards to LauncherAppsService in system_server;
  * ATL answers from its own PackageManager for its one user (Process.myUserHandle()): the profiles are that user, other
@@ -31,7 +30,7 @@ public class LauncherApps {
 
     private final Context mContext;
     private final PackageManager mPm;
-    private final List<Callback> mCallbacks = new CopyOnWriteArrayList<>();
+    private final java.util.Map<Callback, android.atl.ATLPackageMonitor.Listener> mCallbacks = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** @hide */
     public LauncherApps(Context context) {
@@ -286,12 +285,28 @@ public class LauncherApps {
     }
 
     public void registerCallback(Callback callback, Handler handler) {
-        if (callback != null && !mCallbacks.contains(callback))
-            mCallbacks.add(callback);
+        if (callback == null || mCallbacks.containsKey(callback))
+            return;
+        final Handler target = handler != null ? handler : new Handler();
+        final UserHandle user = android.os.Process.myUserHandle();
+        android.atl.ATLPackageMonitor.Listener listener = (packageName, existed, exists) -> target.post(() -> {
+            if (!mCallbacks.containsKey(callback))
+                return;
+            if (existed && exists)
+                callback.onPackageChanged(packageName, user);
+            else if (exists)
+                callback.onPackageAdded(packageName, user);
+            else
+                callback.onPackageRemoved(packageName, user);
+        });
+        mCallbacks.put(callback, listener);
+        android.atl.ATLPackageMonitor.addListener(listener);
     }
 
     public void unregisterCallback(Callback callback) {
-        mCallbacks.remove(callback);
+        android.atl.ATLPackageMonitor.Listener listener = mCallbacks.remove(callback);
+        if (listener != null)
+            android.atl.ATLPackageMonitor.removeListener(listener);
     }
 
     public void registerPackageInstallerSessionCallback(@NonNull Executor executor, @NonNull PackageInstaller.SessionCallback callback) {

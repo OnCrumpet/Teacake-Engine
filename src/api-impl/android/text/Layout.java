@@ -983,12 +983,17 @@ public class Layout {
 		return native_get_primary_horizontal(layout, offset - textStart);
 	}
 
+	/* AOSP: text behind the last line (maxLines) counts as on that line. Compose asks for the places of all links in a
+	 * text, also in one that shows only its first lines (F-Droid's app page) */
 	public int getLineForOffset(int offset) {
+		int line;
 		if (paras != null) {
 			Para p = paraOfOffset(offset);
-			return p.firstLine + native_get_line_for_offset(p.layout, Math.min(offset, p.end) - p.start);
+			line = p.firstLine + native_get_line_for_offset(p.layout, Math.min(offset, p.end) - p.start);
+		} else {
+			line = native_get_line_for_offset(layout, Math.max(0, offset - textStart));
 		}
-		return native_get_line_for_offset(layout, Math.max(0, offset - textStart));
+		return Math.max(0, Math.min(line, getLineCount() - 1));
 	}
 
 	/* AOSP: line may be getLineCount(), then it is the bottom of the last line (getLineBounds() asks for line + 1) */

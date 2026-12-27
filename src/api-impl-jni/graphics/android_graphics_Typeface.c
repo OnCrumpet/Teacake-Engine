@@ -2,12 +2,15 @@
 #include <fontconfig/fcfreetype.h>
 #include <gtk/gtk.h>
 #include <pango/pangofc-fontmap.h>
+#include <pthread.h>
+#include <time.h>
 
 #include "../defines.h"
 #include "../util.h"
 #include "../generated_headers/android_graphics_Typeface.h"
 
 extern GtkWidget *window;
+extern pthread_t atl_main_thread; // android_os_MessageQueue.c
 
 /* fontconfig is not thread-safe for changes: the configuration is shared by every font map, and Pango
  * matches in threads of its own ("[pango] fontconfig") while the main thread prepares its work. An app font
@@ -30,6 +33,33 @@ static gboolean add_app_font(gpointer path)
 	g_cond_broadcast(&app_fonts_cond);
 	g_mutex_unlock(&app_fonts_lock);
 	return G_SOURCE_REMOVE;
+}
+
+static gint64 cpu_time(clockid_t clock)
+{
+	struct timespec time;
+	return clock_gettime(clock, &time) ? 0 : time.tv_sec * G_USEC_PER_SEC + time.tv_nsec / 1000;
+}
+
+/* Text that a worker thread lays out right after this (React Native) keeps the size of another font for good if the
+ * font is not added yet. The main thread adds it as soon as it is through with what it does, which may take a while
+ * when an app starts for the first time; but it may also be waiting for this very thread, and then it uses no
+ * processor time. Called with the lock. */
+static void wait_for_app_font(const char *path)
+{
+	clockid_t main_clock;
+	gint64 end = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+	gboolean known = atl_main_thread && !pthread_getcpuclockid(atl_main_thread, &main_clock);
+
+	while (!g_hash_table_lookup(app_fonts, path) && g_get_monotonic_time() < end) {
+		gint64 used = known ? cpu_time(main_clock) : 0;
+		gint64 slice = g_get_monotonic_time() + 200 * G_TIME_SPAN_MILLISECOND;
+
+		while (!g_hash_table_lookup(app_fonts, path) && g_cond_wait_until(&app_fonts_cond, &app_fonts_lock, slice))
+			;
+		if (!known || cpu_time(main_clock) - used < 5 * G_TIME_SPAN_MILLISECOND)
+			return;
+	}
 }
 
 /* Makes a font file of the app known to fontconfig, and so to Pango, and returns its family name.
@@ -60,11 +90,7 @@ JNIEXPORT jstring JNICALL Java_android_graphics_Typeface_native_1register_1font(
 			g_main_context_invoke(NULL, add_app_font, g_strdup(path));
 			g_mutex_lock(&app_fonts_lock);
 		}
-		/* text a worker thread lays out right after this (React Native) has the font only when it is added; the main
-		 * thread may be waiting for this one, so not for long */
-		gint64 end = g_get_monotonic_time() + 200 * G_TIME_SPAN_MILLISECOND;
-		while (!g_hash_table_lookup(app_fonts, path) && g_cond_wait_until(&app_fonts_cond, &app_fonts_lock, end))
-			;
+		wait_for_app_font(path);
 		g_mutex_unlock(&app_fonts_lock);
 		FcPatternDestroy(pattern);
 	}

@@ -444,6 +444,9 @@ public abstract class Context {
 		final Context context = receiverOwner(this);
 		if (receiver != null)
 			receiverRegistrations.add(context, receiver, filter, registeredWith);
+		if (receiver != null && filter != null)
+			for (int i = 0; i < filter.countActions(); i++)
+				android.atl.ATLPackageMonitor.receiverRegistered(filter.getAction(i));
 		java.util.List<Intent> stickies = stickyIntentsFor(filter);
 		if (receiver != null) {
 			for (final Intent sticky : stickies) {

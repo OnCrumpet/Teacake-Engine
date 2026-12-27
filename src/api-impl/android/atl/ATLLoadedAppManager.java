@@ -16,6 +16,8 @@ public final class ATLLoadedAppManager {
 	private static final String TAG = "ATLLoadedAppManager";
 	private static final HashMap<String, ATLLoadedApp> loaded_apps = new HashMap<>();
 	private static final HashMap<String, PackageParser.Package> loaded_packages = new HashMap<>();
+	/* when the APKs of loaded_packages were written: another one there means the app was updated */
+	private static final HashMap<String, Long> loaded_package_times = new HashMap<>();
 	private static final Object load_lock = new Object();
 	private static final HashSet<String> always_visible_packages = new HashSet<>();
 	private static final HashSet<String> always_allow_query_all_packages = new HashSet<>();
@@ -44,10 +46,6 @@ public final class ATLLoadedAppManager {
 		app = loaded_apps.get(packageName);
 		if (app != null) {
 			return app.pkg;
-		}
-		PackageParser.Package pkg = loaded_packages.get(packageName);
-		if (pkg != null) {
-			return pkg;
 		}
 		return loadPackage(packageName);
 	}
@@ -84,8 +82,9 @@ public final class ATLLoadedAppManager {
 			if (app != null) {
 				return app.pkg;
 			}
+			long written = apkTime(packageName);
 			pkg = loaded_packages.get(packageName);
-			if (pkg != null) {
+			if (pkg != null && loaded_package_times.getOrDefault(packageName, written) == written) {
 				return pkg;
 			}
 			File installed_apk_location = new File(ATLPaths.installed_apks_dir, packageName + ".apk");
@@ -102,6 +101,7 @@ public final class ATLLoadedAppManager {
 					ATLSigHelper.addGMSSignatures(pkg);
 				}
 				loaded_packages.put(packageName, pkg);
+				loaded_package_times.put(packageName, written);
 			} else {
 				Slog.e(TAG, "Failed to load package " + packageName);
 			}
@@ -157,6 +157,11 @@ public final class ATLLoadedAppManager {
 	 */
 	public static File getDataDir(String packageName) {
 		return new File(ATLPaths.app_data_dir_base, packageName + ".apk_");
+	}
+
+	/* when the APK of an installed package was written, 0 when it is not installed */
+	static long apkTime(String packageName) {
+		return new File(ATLPaths.installed_apks_dir, packageName + ".apk").lastModified();
 	}
 
 	public static boolean isInstalled(String packageName) {
