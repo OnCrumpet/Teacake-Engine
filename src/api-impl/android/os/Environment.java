@@ -282,7 +282,38 @@ public class Environment {
 	 * Return the user data directory.
 	 */
 	public static File getDataDirectory() {
-		return getAppDataDirectory();
+		/* the launcher makes /data/data/<package>, a link to the app's data directory. Apps put this path together
+		 * themselves from this directory and their package's name (ChemistryLab) */
+		if (data_dir_file == null) {
+			String[] known = new File("/data/data").list();
+			boolean found = known != null && known.length > 0;
+			data_dir_file = found ? new DataDirectory() : getAppDataDirectory();
+		}
+		return data_dir_file;
+	}
+
+	private static File data_dir_file;
+
+	/* /data itself is in the memory here: its space is that of the app's data */
+	private static class DataDirectory extends File {
+		DataDirectory() {
+			super("/data");
+		}
+
+		@Override
+		public long getTotalSpace() {
+			return getAppDataDirectory().getTotalSpace();
+		}
+
+		@Override
+		public long getFreeSpace() {
+			return getAppDataDirectory().getFreeSpace();
+		}
+
+		@Override
+		public long getUsableSpace() {
+			return getAppDataDirectory().getUsableSpace();
+		}
 	}
 
 	/**
