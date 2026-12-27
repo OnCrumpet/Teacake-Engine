@@ -272,7 +272,9 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeAddStubNode(JNIEnv *e
 		.blue = 0.f,
 		.alpha = 0.f,
 	};
-	GskRenderNode *stub_node = gsk_color_node_new(&rgba, &GRAPHENE_RECT_INIT(0.0f, 0.0f, 0.0f, 0.0f));
+	/* GtkSnapshot leaves out a clip that its content does not reach, so the stub, whose child may come to lie
+	 * anywhere, has to reach beyond every clip (the refresh spinner above a page in Compose showed) */
+	GskRenderNode *stub_node = gsk_color_node_new(&rgba, &GRAPHENE_RECT_INIT(-4e6f, -4e6f, 8e6f, 8e6f));
 	gtk_snapshot_append_node(snapshot, stub_node);
 	gsk_render_node_unref(stub_node);
 	return _INTPTR(stub_node);

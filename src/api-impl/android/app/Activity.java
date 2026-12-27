@@ -1754,7 +1754,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	public boolean hasWindowFocus() {
-		return true; // FIXME?
+		View decor = window != null ? window.peekDecorView() : null;
+		return decor != null && decor.hasWindowFocus();
 	}
 
 	/* AOSP Activity.isResumed() (@hide, final there): mResumed, here as in dump(). Not final here, so an app
