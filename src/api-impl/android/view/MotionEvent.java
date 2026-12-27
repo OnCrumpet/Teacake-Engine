@@ -16,6 +16,7 @@
 
 package android.view;
 
+import java.util.Arrays;
 import android.atl.annotation.Export;
 import android.graphics.Matrix;
 import android.os.Parcel;
@@ -1467,6 +1468,11 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * game controllers: AXIS_Z, AXIS_HAT_X, ...); null for the events of GTK */
 	PointerCoords[] axes;
 
+	/* the positions between the last event and this one, oldest first: the way from the event's own position to
+	 * each (x and y of each pointer), so that moving the event moves them too. Null if there are none. */
+	private float[][] history;
+	private long[] historyTimes; // ms, never changed once set
+
 	/* probably don't need multitouch handling for this...? */
 	float scroll_dx;
 	float scroll_dy;
@@ -1484,6 +1490,22 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	@Export("constructor_single")
 	public MotionEvent(int source, int action, long eventTime, float x, float y, float raw_x, float raw_y) {
 		this(source, action, eventTime, new int[] {0}, new float[] {x, y, raw_x, raw_y});
+	}
+
+	/* the mouse positions that GTK left out between two frames; ways are x and y of each, relative to the event's */
+	@Export
+	private void setHistory(int[] times, float[] ways) {
+		history = new float[times.length][];
+		historyTimes = new long[times.length];
+		for (int i = 0; i < times.length; i++) {
+			history[i] = new float[] {ways[2 * i], ways[2 * i + 1]};
+			historyTimes[i] = times[i] & 0xffffffffL;
+		}
+	}
+
+	private void clearHistory() {
+		history = null;
+		historyTimes = null;
 	}
 
 	@Export("constructor")
@@ -1948,6 +1970,12 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		ev.downTime = other.downTime;
 		ev.eventTime = other.eventTime;
 		ev.deviceId = other.deviceId;
+		if (other.history != null) {
+			ev.historyTimes = other.historyTimes;
+			ev.history = new float[other.history.length][];
+			for (int i = 0; i < ev.history.length; i++)
+				ev.history[i] = other.history[i].clone();
+		}
 		/* AOSP copies all axes of the pointers, the scroll axes too */
 		ev.scroll_dx = other.scroll_dx;
 		ev.scroll_dy = other.scroll_dy;
@@ -1971,7 +1999,11 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 		}
 
 		MotionEvent ev = obtain(other);
-		// ev.mNativePtr = nativeCopy(ev.mNativePtr, other.mNativePtr, false /*keepHistory*/);
+		if (ev.history != null) {
+			ev.clearHistory();
+			ev.releaseNative();
+			ev.mNativePtr = nativeFromJava(ev);
+		}
 		return ev;
 	}
 
@@ -2015,6 +2047,10 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	public final void scale(float scale) {
 		for (int i = 0; i < coords.length; i++)
 			coords[i] *= scale;
+		if (history != null)
+			for (float[] sample : history)
+				for (int i = 0; i < sample.length; i++)
+					sample[i] *= scale;
 	}
 
 	/**
@@ -2767,8 +2803,25 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @return Returns the number of historical points in the event.
 	 */
 	public final int getHistorySize() {
-		return 0;
-		//return nativeGetHistorySize(mNativePtr);
+		return historyTimes == null ? 0 : historyTimes.length;
+	}
+
+	private void checkHistoryPos(int pos) {
+		if (pos < 0 || pos >= getHistorySize())
+			throw new IllegalArgumentException("historyPos out of range");
+	}
+
+	private float historicalAxisValue(int axis, int pointerIndex, int pos) {
+		checkHistoryPos(pos);
+		switch (axis) {
+			case AXIS_X: return getX(pointerIndex) + history[pos][2 * pointerIndex];
+			case AXIS_Y: return getY(pointerIndex) + history[pos][2 * pointerIndex + 1];
+			case AXIS_PRESSURE: return getPressure(pointerIndex);
+			case AXIS_SIZE: return getSize(pointerIndex);
+			case AXIS_TOUCH_MAJOR: return getTouchMajor(pointerIndex);
+			case AXIS_TOUCH_MINOR: return getTouchMinor(pointerIndex);
+			default: return getAxisValue(axis, pointerIndex);
+		}
 	}
 
 	/**
@@ -2819,7 +2872,8 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	}
 
 	public final long getHistoricalEventTimeNano(int pos) {
-		throw new IllegalArgumentException("historyPos out of range"); // ATL keeps no history
+		checkHistoryPos(pos);
+		return historyTimes[pos] * NS_PER_MS;
 	}
 
 	/**
@@ -2834,7 +2888,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_X
 	 */
 	public final float getHistoricalX(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_X, 0, pos);
+		return historicalAxisValue(AXIS_X, 0, pos);
 	}
 
 	/**
@@ -2849,7 +2903,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_Y
 	 */
 	public final float getHistoricalY(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_Y, 0, pos);
+		return historicalAxisValue(AXIS_Y, 0, pos);
 	}
 
 	/**
@@ -2864,7 +2918,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_PRESSURE
 	 */
 	public final float getHistoricalPressure(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_PRESSURE, 0, pos);
+		return historicalAxisValue(AXIS_PRESSURE, 0, pos);
 	}
 
 	/**
@@ -2879,7 +2933,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_SIZE
 	 */
 	public final float getHistoricalSize(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_SIZE, 0, pos);
+		return historicalAxisValue(AXIS_SIZE, 0, pos);
 	}
 
 	/**
@@ -2894,7 +2948,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOUCH_MAJOR
 	 */
 	public final float getHistoricalTouchMajor(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOUCH_MAJOR, 0, pos);
+		return historicalAxisValue(AXIS_TOUCH_MAJOR, 0, pos);
 	}
 
 	/**
@@ -2909,7 +2963,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOUCH_MINOR
 	 */
 	public final float getHistoricalTouchMinor(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOUCH_MINOR, 0, pos);
+		return historicalAxisValue(AXIS_TOUCH_MINOR, 0, pos);
 	}
 
 	/**
@@ -2924,7 +2978,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOOL_MAJOR
 	 */
 	public final float getHistoricalToolMajor(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOOL_MAJOR, 0, pos);
+		return historicalAxisValue(AXIS_TOOL_MAJOR, 0, pos);
 	}
 
 	/**
@@ -2939,7 +2993,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOOL_MINOR
 	 */
 	public final float getHistoricalToolMinor(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOOL_MINOR, 0, pos);
+		return historicalAxisValue(AXIS_TOOL_MINOR, 0, pos);
 	}
 
 	/**
@@ -2954,7 +3008,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_ORIENTATION
 	 */
 	public final float getHistoricalOrientation(int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_ORIENTATION, 0, pos);
+		return historicalAxisValue(AXIS_ORIENTATION, 0, pos);
 	}
 
 	/**
@@ -2971,7 +3025,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_Y
 	 */
 	public final float getHistoricalAxisValue(int axis, int pos) {
-		return nativeGetAxisValue(mNativePtr, axis, 0, pos);
+		return historicalAxisValue(axis, 0, pos);
 	}
 
 	/**
@@ -2989,7 +3043,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_X
 	 */
 	public final float getHistoricalX(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_X, pointerIndex, pos);
+		return historicalAxisValue(AXIS_X, pointerIndex, pos);
 	}
 
 	/**
@@ -3007,7 +3061,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_Y
 	 */
 	public final float getHistoricalY(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_Y, pointerIndex, pos);
+		return historicalAxisValue(AXIS_Y, pointerIndex, pos);
 	}
 
 	/**
@@ -3025,7 +3079,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_PRESSURE
 	 */
 	public final float getHistoricalPressure(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_PRESSURE, pointerIndex, pos);
+		return historicalAxisValue(AXIS_PRESSURE, pointerIndex, pos);
 	}
 
 	/**
@@ -3043,7 +3097,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_SIZE
 	 */
 	public final float getHistoricalSize(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_SIZE, pointerIndex, pos);
+		return historicalAxisValue(AXIS_SIZE, pointerIndex, pos);
 	}
 
 	/**
@@ -3061,7 +3115,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOUCH_MAJOR
 	 */
 	public final float getHistoricalTouchMajor(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOUCH_MAJOR, pointerIndex, pos);
+		return historicalAxisValue(AXIS_TOUCH_MAJOR, pointerIndex, pos);
 	}
 
 	/**
@@ -3079,7 +3133,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOUCH_MINOR
 	 */
 	public final float getHistoricalTouchMinor(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOUCH_MINOR, pointerIndex, pos);
+		return historicalAxisValue(AXIS_TOUCH_MINOR, pointerIndex, pos);
 	}
 
 	/**
@@ -3097,7 +3151,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOOL_MAJOR
 	 */
 	public final float getHistoricalToolMajor(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOOL_MAJOR, pointerIndex, pos);
+		return historicalAxisValue(AXIS_TOOL_MAJOR, pointerIndex, pos);
 	}
 
 	/**
@@ -3115,7 +3169,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_TOOL_MINOR
 	 */
 	public final float getHistoricalToolMinor(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_TOOL_MINOR, pointerIndex, pos);
+		return historicalAxisValue(AXIS_TOOL_MINOR, pointerIndex, pos);
 	}
 
 	/**
@@ -3133,7 +3187,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_ORIENTATION
 	 */
 	public final float getHistoricalOrientation(int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, AXIS_ORIENTATION, pointerIndex, pos);
+		return historicalAxisValue(AXIS_ORIENTATION, pointerIndex, pos);
 	}
 
 	/**
@@ -3152,7 +3206,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @see #AXIS_Y
 	 */
 	public final float getHistoricalAxisValue(int axis, int pointerIndex, int pos) {
-		return nativeGetAxisValue(mNativePtr, axis, pointerIndex, pos);
+		return historicalAxisValue(axis, pointerIndex, pos);
 	}
 
 	/**
@@ -3173,7 +3227,10 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 */
 	public final void getHistoricalPointerCoords(int pointerIndex, int pos,
 	                                             PointerCoords outPointerCoords) {
-		throw new IllegalArgumentException("historyPos out of range"); // ATL keeps no history
+		checkHistoryPos(pos);
+		getPointerCoords(pointerIndex, outPointerCoords);
+		outPointerCoords.x = historicalAxisValue(AXIS_X, pointerIndex, pos);
+		outPointerCoords.y = historicalAxisValue(AXIS_Y, pointerIndex, pos);
 	}
 
 	/**
@@ -3248,7 +3305,10 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 			throw new IllegalArgumentException("matrix must not be null");
 		}
 
-		/* AOSP's MotionEvent::transform(): every pointer's position (ATL keeps no history or orientation) */
+		/* AOSP's MotionEvent::transform(): every pointer's position and those of its history (ATL keeps no orientation) */
+		if (history != null)
+			for (float[] sample : history)
+				matrix.mapVectors(sample);
 		float[] point = new float[2];
 		for (int i = 0; i < ids.length; i++) {
 			point[0] = coords[4 * i + X_OFFSET];
@@ -3295,7 +3355,17 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @param metaState Meta key state.
 	 */
 	public final void addBatch(long eventTime, PointerCoords[] pointerCoords, int metaState) {
-		/* the newest sample; ATL keeps no history of the ones before */
+		int size = getHistorySize();
+		historyTimes = historyTimes == null ? new long[1] : Arrays.copyOf(historyTimes, size + 1);
+		historyTimes[size] = this.eventTime;
+		history = history == null ? new float[1][] : Arrays.copyOf(history, size + 1);
+		history[size] = new float[2 * ids.length]; // the current position, from which all are now counted anew
+		for (float[] sample : history) {
+			for (int i = 0; i < ids.length; i++) {
+				sample[2 * i] += coords[4 * i + X_OFFSET] - pointerCoords[i].x;
+				sample[2 * i + 1] += coords[4 * i + Y_OFFSET] - pointerCoords[i].y;
+			}
+		}
 		this.eventTime = eventTime;
 		this.metaState |= metaState;
 		axes = new PointerCoords[ids.length];
@@ -3361,7 +3431,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	 * @hide
 	 */
 	public final MotionEvent clampNoHistory(float left, float top, float right, float bottom) {
-		MotionEvent ev = obtain(this);
+		MotionEvent ev = obtainNoHistory(this);
 		for (int i = 0; i < ids.length; i++) {
 			ev.coords[4 * i + X_OFFSET] = clamp(getX(i), left, right);
 			ev.coords[4 * i + Y_OFFSET] = clamp(getY(i), top, bottom);
@@ -3417,6 +3487,13 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 			System.arraycopy(coords, 4 * map[i], ev.coords, 4 * i, 4);
 			if (axes != null)
 				ev.axes[i] = new PointerCoords(axes[map[i]]);
+		}
+		if (history != null) {
+			for (int h = 0; h < history.length; h++) {
+				ev.history[h] = new float[2 * newPointerCount];
+				for (int i = 0; i < newPointerCount; i++)
+					System.arraycopy(history[h], 2 * map[i], ev.history[h], 2 * i, 2);
+			}
 		}
 		return ev;
 	}

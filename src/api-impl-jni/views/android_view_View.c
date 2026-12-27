@@ -341,6 +341,30 @@ static bool mouse_as_touch(void)
 	return on;
 }
 
+/* GDK hands out one motion event per frame, with the mouse's positions since the last one as its history. Drawing
+ * apps connect these too, or quick curves get corners. */
+static void set_history(JNIEnv *env, jobject motion_event, GdkEvent *event)
+{
+	guint count = 0;
+	double x, y;
+	if (!event || gdk_event_get_event_type(event) != GDK_MOTION_NOTIFY || !gdk_event_get_position(event, &x, &y))
+		return;
+	GdkTimeCoord *history = gdk_event_get_history(event, &count);
+	if (count) {
+		jintArray times = (*env)->NewIntArray(env, count);
+		jfloatArray ways = (*env)->NewFloatArray(env, 2 * count);
+		for (guint i = 0; i < count; i++) {
+			jfloat way[2] = {history[i].axes[GDK_AXIS_X] - x, history[i].axes[GDK_AXIS_Y] - y};
+			(*env)->SetIntArrayRegion(env, times, i, 1, (jint *)&history[i].time);
+			(*env)->SetFloatArrayRegion(env, ways, 2 * i, 2, way);
+		}
+		J__MotionEvent__setHistory(env, motion_event, times, ways);
+		(*env)->DeleteLocalRef(env, times);
+		(*env)->DeleteLocalRef(env, ways);
+	}
+	g_free(history);
+}
+
 static bool call_ontouch_callback(WrapperWidget *wrapper, int action, struct pointer pointers[MAX_POINTERS], GPtrArray *pointer_indices, GtkPropagationPhase phase, guint32 timestamp, GdkEvent *event, int32_t source, int32_t button_state)
 {
 	bool ret;
@@ -360,6 +384,8 @@ static bool call_ontouch_callback(WrapperWidget *wrapper, int action, struct poi
 	jobject motion_event = J_new__MotionEvent(env, source, action, timestamp, ids, coords);
 	_SET_INT_FIELD(motion_event, "buttonState", button_state);
 	_SET_INT_FIELD(motion_event, "metaState", meta_state(event));
+	if (action == ACTION_MOVE && num_pointers == 1)
+		set_history(env, motion_event, event);
 
 	atl_main_thread_in_app(true);
 	ret = view_dispatch_motionevent(env, wrapper, phase, motion_event, event, action);
