@@ -3,6 +3,7 @@
 #include "defines.h"
 #include "util.h"
 
+#include "app/android_app_Activity.h"
 #include "widgets/WrapperWidget.h"
 
 #include "generated_headers/android_view_Window.h"
@@ -38,6 +39,8 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1layout(JNIEnv *env, jobject
 			gtk_widget_queue_resize(GTK_WIDGET(_PTR(window)));
 		return;
 	}
+	if (activity_pages_set_layout(env, this))
+		return;
 	GtkWindow *gtk_window = GTK_WINDOW(_PTR(window));
 	if (width > 0 && height > 0)
 		gtk_window_set_default_size(gtk_window, width, height);

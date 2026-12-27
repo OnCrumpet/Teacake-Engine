@@ -860,6 +860,13 @@ public class Window {
 		return isFloating;
 	}
 
+	/* whether the window gets a frame of its own above another activity's page (layoutFloating()) and does not fill the
+	 * app's window: a floating one, and one that was given a size (setLayout()) */
+	@Export
+	public boolean hasFrame() {
+		return isFloating || params.width != WindowManager.LayoutParams.MATCH_PARENT || params.height != WindowManager.LayoutParams.MATCH_PARENT;
+	}
+
 	/* the dim of the windows behind this one (FLAG_DIM_BEHIND, dimAmount), 0 for none; see doc/activity-windows.md */
 	@Export
 	public float getDimBehind() {

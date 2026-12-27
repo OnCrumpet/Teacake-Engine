@@ -45,10 +45,14 @@ public class GskCanvas extends DisplayListCanvas {
 	}
 
 	private static Paint default_paint = new Paint();
+	/* AOSP hwui draws a picture without a paint unfiltered: enlarged pixels stay squares */
+	private static final Paint unfiltered_paint = new Paint();
 	private static final Paint layer_coverage = new Paint();
 
 	static {
 		layer_coverage.setColor(Color.WHITE);
+		unfiltered_paint.setAntiAlias(false);
+		unfiltered_paint.setFilterBitmap(false);
 	}
 
 	@Export
@@ -538,9 +542,15 @@ public class GskCanvas extends DisplayListCanvas {
 			throw new RuntimeException("Canvas: trying to use a non-premultiplied bitmap " + bitmap);
 		if (unseen(dst_left, dst_top, dst_right, dst_bottom, paint))
 			return;
+		if (paint == null)
+			paint = unfiltered_paint;
+		drawBitmapWithPaint(bitmap, src, dst_left, dst_top, dst_right, dst_bottom, paint);
+	}
+
+	private void drawBitmapWithPaint(Bitmap bitmap, Rect src, float dst_left, float dst_top, float dst_right, float dst_bottom, Paint paint) {
 		final float left, top, right, bottom;
 		updateLocal();
-		if ((paint == null || !paint.isAntiAlias() || !paint.isFilterBitmap()) && matrix_values[1] == 0 && matrix_values[3] == 0 && matrix_values[0] != 0 && matrix_values[4] != 0
+		if ((!paint.isAntiAlias() || !paint.isFilterBitmap()) && matrix_values[1] == 0 && matrix_values[3] == 0 && matrix_values[0] != 0 && matrix_values[4] != 0
 		    && matrix_values[6] == 0 && matrix_values[7] == 0) {
 			left = snap(dst_left, matrix_values[0], matrix_values[2]);
 			top = snap(dst_top, matrix_values[4], matrix_values[5]);
@@ -563,7 +573,7 @@ public class GskCanvas extends DisplayListCanvas {
 		}, p -> drawBitmap(bitmap, src, left, top, right, bottom, p)))
 			return;
 		/* an alpha-only bitmap is a mask for the paint's color or shader (the native cairo drawing does the color itself) */
-		if (bitmap.getConfig() == Bitmap.Config.ALPHA_8 && paint != null && !drawing_mask && (draws(paint.getShader()) || !drawsBlendMode())) {
+		if (bitmap.getConfig() == Bitmap.Config.ALPHA_8 && !drawing_mask && (draws(paint.getShader()) || !drawsBlendMode())) {
 			Paint fill = new Paint(paint);
 			fill.setStyle(Paint.Style.FILL);
 			fill.setXfermode(null);
@@ -587,15 +597,15 @@ public class GskCanvas extends DisplayListCanvas {
 				native_set_bitmap_scale((float)Math.hypot(matrix_values[0], matrix_values[3]), (float)Math.hypot(matrix_values[1], matrix_values[4]));
 			}
 			/* a picture without FILTER_BITMAP_FLAG is enlarged to squares; made smaller, it is filtered all the same */
-			if (paint != null && !paint.isFilterBitmap() && !(this instanceof CairoCanvas)) {
+			if (!paint.isFilterBitmap() && !(this instanceof CairoCanvas)) {
 				int src_width = src == null ? bitmap.getWidth() : src.width(), src_height = src == null ? bitmap.getHeight() : src.height();
 				if (Math.hypot(matrix_values[0], matrix_values[3]) * (right - left) >= src_width && Math.hypot(matrix_values[1], matrix_values[4]) * (bottom - top) >= src_height)
 					native_set_bitmap_nearest();
 			}
 			if (src == null)
-				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, paint != null ? paint.paint : default_paint.paint);
+				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, paint.paint);
 			else
-				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, src.left, src.top, src.width(), src.height(), paint != null ? paint.paint : default_paint.paint);
+				native_drawBitmap(snapshot, imageOf(bitmap), left, top, right - left, bottom - top, src.left, src.top, src.width(), src.height(), paint.paint);
 		}
 	}
 

@@ -574,12 +574,35 @@ static void pages_add(JNIEnv *env, jobject activity, GtkWidget *page)
 	}
 	PageInfo *info = g_new0(PageInfo, 1);
 	info->window = (*env)->NewGlobalRef(env, window_jobj);
-	info->floating = _GET_BOOL_FIELD(window_jobj, "isFloating");
+	info->floating = _GET_BOOL_FIELD(window_jobj, "isFloating") || (gtk_widget_get_first_child(pages) && J__Window__hasFrame(env, window_jobj));
 	g_object_set_data_full(G_OBJECT(page), "atl-page", info, page_info_free);
 	(*env)->DeleteLocalRef(env, decor);
 	(*env)->DeleteLocalRef(env, window_jobj);
 	gtk_widget_set_child_visible(page, FALSE);
 	gtk_widget_insert_before(page, pages, NULL);
+}
+
+/* Window.setLayout() of an activity's window: above another activity's page only its own page gets the size.
+ * FALSE for the first page, whose size is that of the desktop window. */
+gboolean activity_pages_set_layout(JNIEnv *env, jobject window_jobj)
+{
+	if (!pages || !GTK_IS_WIDGET(pages))
+		return FALSE;
+	gboolean others = FALSE;
+	for (GtkWidget *child = gtk_widget_get_first_child(pages); child; child = gtk_widget_get_next_sibling(child)) {
+		PageInfo *info = page_info(child);
+		if (!info || info->owner)
+			continue;
+		if ((*env)->IsSameObject(env, info->window, window_jobj)) {
+			if (others) {
+				info->floating = J__Window__hasFrame(env, window_jobj);
+				gtk_widget_queue_resize(pages);
+			}
+			return others;
+		}
+		others = TRUE;
+	}
+	return others; // its page is added after onCreate(), pages_add() looks at the size
 }
 
 /* Like TaskFragment.updateActivityVisibilities() for the windows: from the top of the back stack down, the pages

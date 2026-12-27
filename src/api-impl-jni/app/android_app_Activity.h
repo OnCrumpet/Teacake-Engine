@@ -26,6 +26,7 @@ GtkWidget *activity_pages_new(void);
 /* AtlPages, the activities' windows (see doc/activity-windows.md), and its visible page on top (input and focus) */
 GtkWidget *activity_pages_stack(void);
 GtkWidget *activity_pages_top(void);
+gboolean activity_pages_set_layout(JNIEnv *env, jobject window_jobj);
 /* the window of a dialog of the activity: a page of AtlPages above the activity's (Dialog.show(), dismiss()) */
 void activity_pages_add_dialog(JNIEnv *env, jobject activity, GtkWidget *page, jobject window_jobj);
 void activity_pages_remove_dialog(JNIEnv *env, GtkWidget *page);

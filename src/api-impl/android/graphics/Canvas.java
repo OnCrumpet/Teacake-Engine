@@ -421,7 +421,10 @@ public class Canvas {
 	 * @param paint  The paint used to draw the bitmap (may be null)
 	 */
 	public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
-		drawBitmap(bitmap, null, left, top, left + bitmap.getScaledWidth(this), top + bitmap.getScaledHeight(this), paint);
+		int width = bitmap.getScaledWidth(this), height = bitmap.getScaledHeight(this);
+		if (paint == null && (width != bitmap.getWidth() || height != bitmap.getHeight()))
+			paint = new Paint(Paint.FILTER_BITMAP_FLAG); // AOSP: brought to the canvas' density, it is filtered
+		drawBitmap(bitmap, null, left, top, left + width, top + height, paint);
 	}
 
 	/**
