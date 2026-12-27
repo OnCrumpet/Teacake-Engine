@@ -160,6 +160,8 @@ public class GskCanvas extends DisplayListCanvas {
 	 * removes that. */
 	private int saveLayerOf(float left, float top, float right, float bottom, boolean clip, Paint paint) {
 		int count = save();
+		if (!drawsBlendMode())
+			noteBlend(paint);
 		if (clip)
 			clipRect(left, top, right, bottom);
 		int op = layers > 0 || offscreen ? compositeOp(paint) : -1;
@@ -231,6 +233,16 @@ public class GskCanvas extends DisplayListCanvas {
 	/* set when a Porter-Duff mode was left out for want of a layer, see View.drawWithLayer() */
 	public boolean blend_without_layer;
 
+	/* set when a mode that GSK has no operation on the drawing so far for (MULTIPLY, SCREEN, ADD, ...) was left out,
+	 * see View.drawBlended() */
+	public boolean blend_left_out;
+
+	private void noteBlend(Paint paint) {
+		BlendMode mode = paint != null ? paint.getBlendMode() : null;
+		if (mode != null && mode != BlendMode.SRC_OVER && compositeOp(paint) < 0)
+			blend_left_out = true;
+	}
+
 	/* what is recorded becomes a layer of its own (RenderNode.setUseCompositingLayer(), alpha). The one who records
 	 * isolates it, and only if a Porter-Duff mode was used in it: composited */
 	public boolean composited;
@@ -246,6 +258,8 @@ public class GskCanvas extends DisplayListCanvas {
 	 * The separable blend modes (MULTIPLY, SCREEN, ...) stay SRC_OVER as well. */
 	protected boolean drawComposited(Paint paint, Drawing coverage, Drawing drawing) {
 		int op;
+		if (!compositing && !drawsBlendMode())
+			noteBlend(paint);
 		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0)
 			blend_without_layer = true;
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))

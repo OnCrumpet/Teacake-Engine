@@ -201,6 +201,26 @@ static bool begin_draw(struct canvas *c, struct AndroidPaint *paint, bool shadow
 	return true;
 }
 
+/* clips a draw that fills the rectangle, a picture or a shader, to the pixels it touches: the group of a color filter
+ * needs no more, and the filter colors the picture's transparent parts, but nothing outside of it */
+static void clip_to_pixels(cairo_t *cr, double x, double y, double width, double height)
+{
+	cairo_matrix_t m;
+	cairo_get_matrix(cr, &m);
+	if ((m.xy == 0 && m.yx == 0) || (m.xx == 0 && m.yy == 0)) {
+		double x2 = x + width, y2 = y + height;
+		cairo_user_to_device(cr, &x, &y);
+		cairo_user_to_device(cr, &x2, &y2);
+		double left = floor(MIN(x, x2)), top = floor(MIN(y, y2)), right = ceil(MAX(x, x2)), bottom = ceil(MAX(y, y2));
+		cairo_identity_matrix(cr);
+		cairo_rectangle(cr, left, top, right - left, bottom - top);
+		cairo_set_matrix(cr, &m);
+	} else {
+		cairo_rectangle(cr, x, y, width, height);
+	}
+	cairo_clip(cr);
+}
+
 static struct color_filter color_filter_of(const struct AndroidPaint *paint)
 {
 	struct color_filter f;
@@ -211,8 +231,9 @@ static struct color_filter color_filter_of(const struct AndroidPaint *paint)
 	return f;
 }
 
-/* puts the filter on what a group holds */
-static void apply_color_filter(cairo_pattern_t *content, const struct color_filter *f)
+/* puts the filter on what a group holds; a filter can make transparent pixels visible, but covered_only leaves those
+ * alone, as Skia filters only what a shape covers */
+static void apply_color_filter(cairo_pattern_t *content, const struct color_filter *f, bool covered_only)
 {
 	cairo_surface_t *surface;
 	if (cairo_pattern_get_surface(content, &surface) != CAIRO_STATUS_SUCCESS || cairo_surface_get_type(surface) != CAIRO_SURFACE_TYPE_IMAGE || cairo_image_surface_get_format(surface) != CAIRO_FORMAT_ARGB32)
@@ -225,7 +246,7 @@ static void apply_color_filter(cairo_pattern_t *content, const struct color_filt
 		uint32_t *row = (uint32_t *)(cairo_image_surface_get_data(surface) + (size_t)y * cairo_image_surface_get_stride(surface));
 		for (int x = 0; x < width; x++) {
 			uint32_t in = row[x];
-			if (in >> 24 == 0 && f->offset[3] <= 0)
+			if (in >> 24 == 0 && (covered_only || f->offset[3] <= 0))
 				continue;
 			if (!have_last || in != last_in) {
 				float a = (in >> 24) / 255.f, k = a > 0 ? 1 / (255 * a) : 0;
@@ -263,7 +284,7 @@ static void end_draw(struct canvas *c, struct AndroidPaint *paint, bool group, b
 	}
 	if (paint->use_color_filter) {
 		struct color_filter f = color_filter_of(paint);
-		apply_color_filter(content, &f);
+		apply_color_filter(content, &f, shadow);
 	}
 	cairo_set_source(cr, content);
 	cairo_paint(cr);
@@ -543,6 +564,9 @@ static void draw_image(struct canvas *c, cairo_surface_t *image, float x, float 
 	cairo_t *cr = c->cr;
 	if (src_width <= 0 || src_height <= 0 || width <= 0 || height <= 0)
 		return;
+	cairo_save(cr);
+	if (paint->use_color_filter)
+		clip_to_pixels(cr, x, y, width, height);
 	bool group = begin_draw(c, paint, false);
 	cairo_surface_t *source = source_surface(cr, image);
 	cairo_save(cr);
@@ -561,6 +585,7 @@ static void draw_image(struct canvas *c, cairo_surface_t *image, float x, float 
 	cairo_restore(cr);
 	cairo_surface_destroy(source);
 	end_draw(c, paint, group, false);
+	cairo_restore(cr);
 }
 
 JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawBitmap__JJFFFFJ(JNIEnv *env, jobject this, jlong canvas_ptr, jlong surface_ptr, jfloat x, jfloat y, jfloat width, jfloat height, jlong paint_ptr)
@@ -653,6 +678,9 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1fillBitmapShader(JNI
 		cairo_pattern_set_extend(pattern, extend_of(tile_x));
 	}
 	cairo_pattern_set_filter(pattern, c->filter ? CAIRO_FILTER_BILINEAR : CAIRO_FILTER_NEAREST);
+	cairo_save(cr);
+	if (paint->use_color_filter)
+		clip_to_pixels(cr, left, top, right - left, bottom - top);
 	bool group = begin_draw(c, paint, false);
 	cairo_save(cr);
 	cairo_rectangle(cr, left, top, right - left, bottom - top);
@@ -660,6 +688,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1fillBitmapShader(JNI
 	paint_image(cr, pattern, image, paint);
 	cairo_restore(cr);
 	end_draw(c, paint, group, false);
+	cairo_restore(cr);
 	cairo_pattern_destroy(pattern);
 	cairo_surface_destroy(image);
 }
@@ -784,6 +813,9 @@ static cairo_pattern_t *sweep_pattern(JNIEnv *env, float cx, float cy, double ra
 static void fill_with_pattern(struct canvas *c, cairo_pattern_t *pattern, float left, float top, float right, float bottom, struct AndroidPaint *paint)
 {
 	cairo_t *cr = c->cr;
+	cairo_save(cr);
+	if (paint->use_color_filter)
+		clip_to_pixels(cr, left, top, right - left, bottom - top);
 	bool group = begin_draw(c, paint, false);
 	cairo_save(cr);
 	cairo_rectangle(cr, left, top, right - left, bottom - top);
@@ -793,6 +825,7 @@ static void fill_with_pattern(struct canvas *c, cairo_pattern_t *pattern, float 
 	cairo_paint_with_alpha(cr, paint->color.alpha);
 	cairo_restore(cr);
 	end_draw(c, paint, group, false);
+	cairo_restore(cr);
 	cairo_pattern_destroy(pattern);
 }
 
@@ -1059,7 +1092,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pop(JNIEnv *env, job
 			case PUSH_ISOLATION: {
 				cairo_pattern_t *content = cairo_pop_group(cr);
 				if (p->kind == PUSH_COLOR_FILTER)
-					apply_color_filter(content, &p->filter);
+					apply_color_filter(content, &p->filter, false);
 				cairo_set_source(cr, content);
 				cairo_set_operator(cr, p->op);
 				cairo_paint_with_alpha(cr, p->opacity);

@@ -24,6 +24,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Matrix;
@@ -8105,6 +8106,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	private void drawInLayer(Canvas canvas) {
 		android.atl.GskCanvas gsk = (android.atl.GskCanvas)canvas;
+		if (mDrawsBlended && drawBlended(canvas))
+			return;
+		gsk.blend_left_out = false;
 		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
 			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);
 			try {
@@ -8112,14 +8116,67 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			} finally {
 				canvas.restoreToCount(count);
 			}
+			noteBlended(gsk);
 			return;
 		}
 		gsk.blend_without_layer = false;
 		drawUnlessSkipped(canvas);
+		noteBlended(gsk);
 		if (gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) {
 			mLayerBlends = true; // from the next frame on
 			post(this::invalidate);
 		}
+	}
+
+	/* GSK cannot blend (MULTIPLY, SCREEN, ADD, ...) with what was drawn before, cairo can: a view without children
+	 * that asked for such a mode draws into a bitmap from the next frame on. On Android the mode also sees what is
+	 * behind the view; here that is the color behind it where there is just one, else only what the view itself drew. */
+	private boolean mDrawsBlended;
+	private Bitmap mBlendBitmap;
+
+	private void noteBlended(android.atl.GskCanvas gsk) {
+		if (gsk.blend_left_out && !mDrawsBlended && !gsk.drew_render_node && !(this instanceof ViewGroup)) {
+			mDrawsBlended = true;
+			post(this::invalidate);
+		}
+	}
+
+	/* the opaque color that alone lies behind the view, else 0 */
+	private int colorBehind() {
+		if (getAlpha() != 1 || !getMatrix().isIdentity())
+			return 0;
+		View view = this;
+		while (view.getParent() instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup)view.getParent();
+			for (int i = 0; i < group.getChildCount() && group.getChildAt(i) != view; i++) {
+				View other = group.getChildAt(i);
+				if (other.getVisibility() == VISIBLE && other.getLeft() < view.getRight() && view.getLeft() < other.getRight()
+				    && other.getTop() < view.getBottom() && view.getTop() < other.getBottom())
+					return 0;
+			}
+			Drawable background = group.getBackground();
+			if (background instanceof ColorDrawable && Color.alpha(((ColorDrawable)background).getColor()) == 255)
+				return ((ColorDrawable)background).getColor();
+			if (background != null || !group.willNotDraw() || group.getAlpha() != 1 || !group.getMatrix().isIdentity())
+				return 0;
+			view = group;
+		}
+		return 0;
+	}
+
+	private boolean drawBlended(Canvas canvas) {
+		int width = getWidth(), height = getHeight();
+		if (width <= 0 || height <= 0 || (long)width * height > 1 << 24)
+			return false;
+		if (mBlendBitmap == null || mBlendBitmap.getWidth() != width || mBlendBitmap.getHeight() != height) {
+			if (mBlendBitmap != null)
+				mBlendBitmap.recycle();
+			mBlendBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+		}
+		mBlendBitmap.eraseColor(mLayerType == LAYER_TYPE_NONE ? colorBehind() : 0);
+		drawUnlessSkipped(new Canvas(mBlendBitmap));
+		canvas.drawBitmap(mBlendBitmap, 0, 0, mLayerType != LAYER_TYPE_NONE ? mLayerPaint : null);
+		return true;
 	}
 
 	/* AOSP updateDisplayListIfDirty(): a view with setWillNotDraw(true), which view groups and SurfaceViews start with,
