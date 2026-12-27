@@ -85,9 +85,29 @@ static void snapshot_layer(GdkSnapshot *snapshot, const struct surface_view_laye
 	gtk_snapshot_pop(snapshot);
 }
 
+/* whether pixels of the texture may be see-through (not those of videos) */
+static gboolean texture_has_alpha(GdkTexture *texture)
+{
+	switch (gdk_texture_get_format(texture)) {
+		case GDK_MEMORY_B8G8R8A8_PREMULTIPLIED:
+		case GDK_MEMORY_B8G8R8A8:
+		case GDK_MEMORY_R8G8B8A8_PREMULTIPLIED:
+		case GDK_MEMORY_R8G8B8A8:
+		case GDK_MEMORY_R16G16B16A16_FLOAT_PREMULTIPLIED:
+		case GDK_MEMORY_R16G16B16A16_FLOAT:
+			return TRUE;
+		default:
+			return FALSE;
+	}
+}
+
 static void surface_view_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 {
 	SurfaceViewWidget *surface_view_widget = SURFACE_VIEW_WIDGET(widget);
+	/* AOSP SurfaceView: there is black behind a surface, whatever alpha the app leaves in its pixels (games clear
+	 * with an alpha of 0). The pixels are premultiplied, so an opaque layer looks the same. */
+	if (!surface_view_widget->translucent && (surface_view_widget->layers || surface_view_widget->node || (surface_view_widget->texture && texture_has_alpha(surface_view_widget->texture))))
+		gtk_snapshot_append_color(snapshot, &(GdkRGBA){0, 0, 0, 1}, &GRAPHENE_RECT_INIT(0, 0, gtk_widget_get_width(widget), gtk_widget_get_height(widget)));
 	if (surface_view_widget->layers && surface_view_widget->frame_width > 0 && surface_view_widget->frame_height > 0) {
 		float scale_x = (float)gtk_widget_get_width(widget) / surface_view_widget->frame_width;
 		float scale_y = (float)gtk_widget_get_height(widget) / surface_view_widget->frame_height;
@@ -342,6 +362,14 @@ JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize(JNIEnv
 	surface_view_widget->fixed_width = width;
 	surface_view_widget->fixed_height = height;
 	set_surface_size(surface_view_widget, gtk_widget_get_width(GTK_WIDGET(surface_view_widget)), gtk_widget_get_height(GTK_WIDGET(surface_view_widget)));
+}
+
+/* SurfaceView.updateTranslucent() */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setTranslucent(JNIEnv *env, jclass class, jlong surface_view, jboolean translucent)
+{
+	SurfaceViewWidget *surface_view_widget = surface_view_widget_of(_PTR(surface_view));
+	surface_view_widget->translucent = translucent;
+	gtk_widget_queue_draw(GTK_WIDGET(surface_view_widget));
 }
 
 JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1createSnapshot(JNIEnv *env, jclass class)

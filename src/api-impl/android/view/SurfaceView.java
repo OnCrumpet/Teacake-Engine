@@ -1,8 +1,10 @@
 package android.view;
 
+import android.app.Activity;
 import android.atl.GskCanvas;
 import android.atl.annotation.Export;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Canvas;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -71,6 +73,7 @@ public class SurfaceView extends View {
 		if (mSurfaceCreated)
 			return;
 		mSurfaceCreated = true;
+		updateTranslucent();
 		for (SurfaceHolder.Callback c : getSurfaceCallbacks()) {
 			c.surfaceCreated(mSurfaceHolder);
 		}
@@ -105,6 +108,7 @@ public class SurfaceView extends View {
 	protected native long native_constructor(Context context, AttributeSet attrs);
 
 	protected static native void native_setFixedSize(long surfaceView, int width, int height);
+	protected static native void native_setTranslucent(long surfaceView, boolean translucent);
 	protected static native long native_createSnapshot();
 	protected static native void native_postSnapshot(long surfaceView, long snapshot);
 	/* for an EGL window on this view's surface in another process (Surface.Endpoint): the socket for its buffers */
@@ -207,6 +211,8 @@ public class SurfaceView extends View {
 			boolean changed = format != mRequestedFormat;
 			mRequestedFormat = format;
 			mSurface.atl_format = format;
+			if (changed)
+				updateTranslucent();
 			/* AOSP updateSurface(): a new format of an existing surface is reported at once, also from within
 			 * surfaceCreated() (Pocket Paint computes its scale in the second surfaceChanged()) */
 			if (changed && mSurfaceCreated && getWidth() > 0 && getHeight() > 0)
@@ -359,6 +365,7 @@ public class SurfaceView extends View {
 
 	public void setZOrderOnTop(boolean onTop) {
 		mRequestedSubLayer = onTop ? APPLICATION_PANEL_SUBLAYER : APPLICATION_MEDIA_SUBLAYER;
+		updateTranslucent();
 	}
 
 	public boolean isZOrderedOnTop() {
@@ -395,6 +402,26 @@ public class SurfaceView extends View {
 
 	public void setZOrderMediaOverlay(boolean mediaOverlay) {
 		mRequestedSubLayer = mediaOverlay ? APPLICATION_MEDIA_OVERLAY_SUBLAYER : APPLICATION_MEDIA_SUBLAYER;
+		updateTranslucent();
+	}
+
+	/* AOSP: a surface below its window (the default) shows through a hole in the window, so never the window's own
+	 * background, whatever format it has (libGDX games ask for TRANSLUCENT and clear with an alpha of 0). Something
+	 * shows through a format with an alpha channel only where the surface is above another one or above the window,
+	 * or where the window itself is translucent. */
+	private void updateTranslucent() {
+		boolean translucent = false;
+		if (PixelFormat.formatHasAlpha(mRequestedFormat)) {
+			translucent = mRequestedSubLayer != APPLICATION_MEDIA_SUBLAYER;
+			Context context = getContext();
+			while (context instanceof ContextWrapper && !(context instanceof Activity))
+				context = ((ContextWrapper)context).getBaseContext();
+			Window window = context instanceof Activity ? ((Activity)context).getWindow() : null;
+			if (window != null && window.isTranslucent)
+				translucent = true;
+		}
+		final boolean shownThrough = translucent;
+		gtk(() -> native_setTranslucent(widget, shownThrough));
 	}
 
 	/* AOSP: keeps the surface out of screenshots and non-secure displays; there are none to keep it from here */

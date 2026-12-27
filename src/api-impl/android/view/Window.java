@@ -853,7 +853,7 @@ public class Window {
 	private boolean isFloating;
 	/* windowIsTranslucent of the theme, read when the decor is installed; native code shows what is behind
 	 * such an activity's page */
-	private boolean isTranslucent;
+	boolean isTranslucent;
 
 	/* PhoneWindow.isFloating(): windowIsFloating of the theme, read when the decor is installed */
 	public boolean isFloating() {

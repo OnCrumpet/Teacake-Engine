@@ -35,6 +35,7 @@ struct _SurfaceViewWidget {
 	/* the layers of an ASurfaceControl tree (struct surface_view_layer) in the window size frame_width x frame_height,
 	 * instead of texture */
 	GArray *layers;
+	gboolean translucent; /* what is behind the surface shows through (SurfaceView.updateTranslucent()) */
 	int frame_width;
 	int frame_height;
 	/* the last frame a thread of the app drew with lockCanvas() that is not on its way to the screen yet */
