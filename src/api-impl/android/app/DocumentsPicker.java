@@ -5,6 +5,7 @@ import android.atl.ATLRawDocumentsProvider;
 import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
+import android.os.Environment;
 import android.os.FileUtils;
 import android.provider.DocumentsContract;
 import java.io.File;
@@ -71,6 +72,9 @@ class DocumentsPicker {
 	 * as the folder to start in (the document's folder, or the document when it is a folder) */
 	static String initialFolder(Intent intent) {
 		Uri initialUri = (Uri)intent.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI);
+		String shared = emptySharedFolder(initialUri);
+		if (shared != null)
+			return Activity.nativeUserFolder(shared);
 		if (initialUri == null || !ATLRawDocumentsProvider.AUTHORITY.equals(initialUri.getAuthority()))
 			return null;
 		String docId;
@@ -86,14 +90,26 @@ class DocumentsPicker {
 		return file.isDirectory() ? file.getPath() : file.getParent();
 	}
 
+	/* "Music", "Pictures" and so on when the uri names that folder of the shared storage and nothing is in it: the app
+	 * then means the files of the user, which it does not see there (Rufin's music). Download is the user's already. */
+	private static String emptySharedFolder(Uri initialUri) {
+		File folder = ATLExternalStorageProvider.folderOf(initialUri);
+		if (folder == null || !Environment.getExternalStorageDirectory().equals(folder.getParentFile())
+		    || !Arrays.asList(Environment.STANDARD_DIRECTORIES).contains(folder.getName()) || Environment.DIRECTORY_DOWNLOADS.equals(folder.getName()))
+			return null;
+		String[] files = folder.list((dir, name) -> !name.startsWith("."));
+		return files == null || files.length == 0 ? folder.getName() : null;
+	}
+
 	/* OPEN_DOCUMENT_TREE that starts in a folder of the app's shared storage: since Android 11 an app that knows the
 	 * path of a folder has to have the user confirm it there. In ATL that storage is the app's own, and the desktop's
 	 * dialog shows other folders, so the app gets its folder; null for all other requests */
 	static Intent ownFolder(Intent request) {
 		if (!Intent.ACTION_OPEN_DOCUMENT_TREE.equals(request.getAction()))
 			return null;
-		File folder = ATLExternalStorageProvider.folderOf((Uri)request.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI));
-		if (folder == null)
+		Uri initialUri = (Uri)request.getParcelableExtra(DocumentsContract.EXTRA_INITIAL_URI);
+		File folder = ATLExternalStorageProvider.folderOf(initialUri);
+		if (folder == null || emptySharedFolder(initialUri) != null)
 			return null;
 		try {
 			return result(request, new Uri[] {ATLExternalStorageProvider.treeUri(folder)});

@@ -60,9 +60,6 @@ public class ATLMediaContentProvider extends ContentProvider {
 		return true;
 	}
 
-	/* Environment.STANDARD_DIRECTORIES */
-	private static final String[] STANDARD_DIRECTORIES = {"Music", "Podcasts", "Ringtones", "Alarms", "Notifications", "Pictures",
-	                                                      "Movies", "Download", "DCIM", "Documents", "Audiobooks", "Recordings"};
 	/* FileUtils.sAudioTypes */
 	private static final String[][] AUDIO_TYPES = {
 		{    "Ringtones",     "is_ringtone"},
@@ -280,7 +277,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		List<String[]> roots = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
 		File external = Environment.getExternalStorageDirectory();
-		for (String name : STANDARD_DIRECTORIES)
+		for (String name : android.os.Environment.STANDARD_DIRECTORIES)
 			addRoot(roots, seen, new File(external, name), name + "/");
 		return roots;
 	}

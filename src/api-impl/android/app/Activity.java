@@ -1927,6 +1927,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public static native void nativeShowWindowFor(String parentHandle, String appId);
 	/** @hide ATL: the number of the activities of this process */
 	public static native int nativeActivityCount();
+	/** @hide ATL: the activity that is shown, null for none; main thread only */
+	public static native Activity nativeCurrentActivity();
+	/** ATL: the user's folder for one of Environment.STANDARD_DIRECTORIES, null when there is none */
+	static native String nativeUserFolder(String name);
 	private native void nativeRecreate();
 	static native void nativePauseCurrentActivity(Intent intent);
 	private static native Activity nativeCoverCurrentActivity(Intent intent);

@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 
+#include "../../main-executable/saved_files.h"
 #include "../defines.h"
 #include "../util.h"
 #include "../generated_headers/android_app_Activity.h"
@@ -1504,6 +1505,19 @@ int activity_count(void)
 }
 
 /* (with the one in the pinned task) */
+JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeUserFolder(JNIEnv *env, jclass class, jstring name_jstr)
+{
+	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
+	const char *folder = saved_files_user_folder(name);
+	(*env)->ReleaseStringUTFChars(env, name_jstr, name);
+	return folder ? (*env)->NewStringUTF(env, folder) : NULL;
+}
+
+JNIEXPORT jobject JNICALL Java_android_app_Activity_nativeCurrentActivity(JNIEnv *env, jclass class)
+{
+	return activity_current ? (*env)->NewLocalRef(env, activity_current) : NULL;
+}
+
 JNIEXPORT jint JNICALL Java_android_app_Activity_nativeActivityCount(JNIEnv *env, jclass class)
 {
 	return activity_count() + (pinned_activity ? 1 : 0);

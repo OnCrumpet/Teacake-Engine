@@ -1,7 +1,9 @@
 package android.atl;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.os.SystemClock;
 import android.text.InputType;
@@ -78,6 +80,17 @@ public final class ScreenLock {
 		return MessageDigest.isEqual(hash, Base64.decode(parts[2], 0));
 	}
 
+	/* SystemUI's prompt lies over whatever is shown, also when the app asks with its application context: such a
+	 * dialog would be a desktop window of its own beside the app's */
+	private static Context window(Context app) {
+		for (Context c = app; c instanceof ContextWrapper; c = ((ContextWrapper)c).getBaseContext()) {
+			if (c instanceof Activity)
+				return app;
+		}
+		final Activity current = Activity.nativeCurrentActivity();
+		return current != null && !current.isFinishing() ? current : app;
+	}
+
 	/**
 	 * Asks for the PIN, or lets the user choose it when there is none yet. The answer comes on the main thread: true
 	 * when it was right, false when the user cancelled. The returned dialog can be dismissed, then no answer comes.
@@ -85,7 +98,7 @@ public final class ScreenLock {
 	public static AlertDialog confirm(Context app, CharSequence title, final CharSequence description, final Consumer<Boolean> answer) {
 		final boolean choose = !isSet();
 		/* SystemUI's look, not the app's: its theme may have no styles for the fields at all */
-		final Context context = new ContextThemeWrapper(app, com.android.internal.R.style.Theme_Material_Light_Dialog_Alert);
+		final Context context = new ContextThemeWrapper(window(app), com.android.internal.R.style.Theme_Material_Light_Dialog_Alert);
 		final LinearLayout layout = new LinearLayout(context);
 		layout.setOrientation(LinearLayout.VERTICAL);
 		int padding = (int)(24 * context.getResources().getDisplayMetrics().density);

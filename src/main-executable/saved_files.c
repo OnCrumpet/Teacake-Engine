@@ -69,6 +69,15 @@ static const char *user_folder(int i)
 	return dir && strcmp(dir, g_get_home_dir()) ? dir : NULL;
 }
 
+const char *saved_files_user_folder(const char *name)
+{
+	for (int i = 0; i < G_N_ELEMENTS(dirs); i++) {
+		if (!strcmp(dirs[i].name, name))
+			return user_folder(i);
+	}
+	return NULL;
+}
+
 /* link every entry of `folder` in `dir_fd`; what has the same name there stays */
 static void link_entries(int dir_fd, const char *folder)
 {

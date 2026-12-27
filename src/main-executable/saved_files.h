@@ -5,5 +5,7 @@
 void saved_files_init(const char *app_data_dir);
 /* bring their links up to date with the user's folders */
 void saved_files_update(const char *app_data_dir);
+/* the user's own folder for one of Environment.STANDARD_DIRECTORIES ("Music"), NULL when there is none */
+const char *saved_files_user_folder(const char *name);
 
 #endif
