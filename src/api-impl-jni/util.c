@@ -316,6 +316,7 @@ void atl_display_info_init(GtkWidget *window)
 	const cairo_font_options_t *options = pango_cairo_context_get_font_options(context);
 	atl_display_info.pango_font_options = options ? cairo_font_options_copy(options) : NULL;
 	atl_display_info.pango_round_glyph_positions = pango_context_get_round_glyph_positions(context);
+	atl_pango_context(); // hands the font on to the other threads
 #ifdef GDK_WINDOWING_WAYLAND
 	if (GDK_IS_WAYLAND_DISPLAY(display)) {
 		atl_display_info.is_wayland = TRUE;
@@ -661,10 +662,24 @@ GdkTexture *atl_texture_part(GdkTexture *texture, int x, int y, int width, int h
  * on the main thread (atl_display_info) */
 extern int atl_app_fonts_added; // android_graphics_Typeface.c
 
+/* The font of the window's context, for paints without a typeface: a new context has Pango's own default, "serif" (the
+ * labels of NoiseCapture's spectrogram). The older ones stay, since threads may still use them */
+static PangoFontDescription *window_font;
+
 PangoContext *atl_pango_context(void)
 {
-	if (!main_thread_id || g_thread_self() == main_thread_id)
-		return gtk_widget_get_pango_context(window);
+	if (!main_thread_id || g_thread_self() == main_thread_id) {
+		PangoContext *window_context = gtk_widget_get_pango_context(window);
+		static guint font_serial;
+		guint serial = pango_context_get_serial(window_context); // changes with the font
+		if (serial != font_serial) {
+			font_serial = serial;
+			PangoFontDescription *font = pango_context_get_font_description(window_context);
+			if (font && (!window_font || !pango_font_description_equal(font, window_font)))
+				g_atomic_pointer_set(&window_font, pango_font_description_copy(font));
+		}
+		return window_context;
+	}
 	PangoContext *context = g_private_get(&thread_pango_context);
 	if (!context) {
 		context = pango_font_map_create_context(pango_cairo_font_map_get_default());
@@ -675,6 +690,12 @@ PangoContext *atl_pango_context(void)
 		 * the label that shows it (React Native measures on its own threads) */
 		pango_context_set_round_glyph_positions(context, atl_display_info.pango_round_glyph_positions);
 		g_private_set(&thread_pango_context, context);
+	}
+	static GPrivate thread_font;
+	PangoFontDescription *font = g_atomic_pointer_get(&window_font);
+	if (font != g_private_get(&thread_font)) {
+		pango_context_set_font_description(context, font);
+		g_private_set(&thread_font, font);
 	}
 	static GPrivate thread_app_fonts;
 	int added = g_atomic_int_get(&atl_app_fonts_added);
