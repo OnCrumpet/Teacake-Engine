@@ -15,6 +15,7 @@
 #include "../defines.h"
 #include "../util.h"
 #include "../audio/audio.h"
+#include "../audio/audio_effects.h"
 #include "../widgets/android_view_SurfaceView.h"
 #include "av_input.h"
 #include "sws_cache.h"
@@ -69,6 +70,7 @@ struct player {
 	snd_pcm_t *pcm; /* NULL without an audio device: then the step only waits for the samples' time */
 	int16_t *buffer;
 	int buffer_frames;
+	struct audio_effects_state *effects;
 	/* the position is base + (written - what the device still holds) * speed, in frames */
 	int64_t base;
 	int64_t written;
@@ -180,6 +182,7 @@ static void player_free(struct player *p)
 	av_frame_free(&p->frame);
 	close_input(p->format, p->io);
 	g_free(p->buffer);
+	audio_effects_state_free(p->effects);
 	g_free(p);
 }
 
@@ -467,7 +470,7 @@ static jint position_ms(struct player *p)
 /* plays the next decoded samples (blocks while the device is full): the position in milliseconds,
  * STEP_END once everything is played, STEP_ERROR if the stream cannot be decoded; looping, the
  * end is followed by the start without a gap */
-JNIEXPORT jint JNICALL Java_android_media_MediaPlayer_native_1step(JNIEnv *env, jclass class, jlong ptr, jfloat left, jfloat right, jboolean looping)
+JNIEXPORT jint JNICALL Java_android_media_MediaPlayer_native_1step(JNIEnv *env, jclass class, jlong ptr, jfloat left, jfloat right, jboolean looping, jint session)
 {
 	struct player *p = _PTR(ptr);
 
@@ -503,6 +506,12 @@ JNIEXPORT jint JNICALL Java_android_media_MediaPlayer_native_1step(JNIEnv *env, 
 			p->buffer[i * 2] *= left;
 			p->buffer[i * 2 + 1] *= right;
 		}
+	}
+	if (audio_effects_active(session)) {
+		snd_pcm_sframes_t delay = 0;
+		if (p->pcm && snd_pcm_delay(p->pcm, &delay) < 0)
+			delay = 0;
+		audio_effects_process_s16(&p->effects, session, p->buffer, OUT_CHANNELS, frames, p->rate, delay);
 	}
 	if (!p->pcm) {
 		g_usleep(frames * G_USEC_PER_SEC / p->rate);

@@ -1272,6 +1272,7 @@ srcs = [
 	'android/media/audiofx/AutomaticGainControl.java',
 	'android/media/audiofx/BassBoost.java',
 	'android/media/audiofx/DynamicsProcessing.java',
+	'android/media/audiofx/EffectEngine.java',
 	'android/media/audiofx/EnvironmentalReverb.java',
 	'android/media/audiofx/Equalizer.java',
 	'android/media/audiofx/LoudnessEnhancer.java',

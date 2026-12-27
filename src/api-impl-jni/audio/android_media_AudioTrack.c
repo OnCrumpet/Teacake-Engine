@@ -16,6 +16,7 @@
 #include "../defines.h"
 #include "../util.h"
 #include "audio.h"
+#include "audio_effects.h"
 
 #include "../generated_headers/android_media_AudioTrack.h"
 
@@ -442,7 +443,7 @@ static void dynamics_processing(float *buf, int channels, int frames, int rate, 
  * NULL), then PCM16 of the output (clamp16_from_float). A mono or stereo track keeps its channels (the ALSA stream has
  * as many). */
 static void mix_to_output(jshort *out, int out_channels, const void *data, int encoding, int track_channels, int mask, int frames, float volume,
-                          const float *fx, float *envelope, int rate)
+                          const float *fx, float *envelope, int rate, struct audio_effects_state **effects, int session, int delay)
 {
 	float *mixed = malloc(frames * out_channels * sizeof(float));
 	if (!mixed) {
@@ -477,6 +478,8 @@ static void mix_to_output(jshort *out, int out_channels, const void *data, int e
 	}
 	if (fx)
 		dynamics_processing(mixed, out_channels, frames, rate, fx, envelope);
+	if (effects)
+		audio_effects_process(effects, session, mixed, out_channels, frames, rate, delay);
 	for (int i = 0; i < frames * out_channels; i++) {
 		float v = mixed[i];
 		out[i] = v >= 1.f ? 32767 : v <= -1.f ? -32768 : (jshort)lrintf(v * 32768.f);
@@ -511,7 +514,20 @@ static int write_frames(JNIEnv *env, jobject this, snd_pcm_t *pcm_handle, const 
 	int track_channels = _GET_INT_FIELD(this, "channelCount");
 	int out_channels = _GET_INT_FIELD(this, "channels");
 	jfloatArray effect = _GET_OBJ_FIELD(this, "effect", "[F");
-	if (volume != 1.f || encoding != 2 /* ENCODING_PCM_16BIT */ || track_channels != out_channels || effect) {
+	int session = _GET_INT_FIELD(this, "sessionId");
+	gboolean effects = audio_effects_active(session);
+	int delay = 0;
+	if (effects) {
+		/* only what the device takes now, unless the write waits: filters must not see the rest twice */
+		snd_pcm_sframes_t avail, queued;
+		if (!blocking && (avail = snd_pcm_avail(pcm_handle)) >= 0 && frames_to_write > avail)
+			frames_to_write = avail;
+		if (frames_to_write == 0)
+			return 0;
+		if (snd_pcm_delay(pcm_handle, &queued) == 0 && queued > 0)
+			delay = queued;
+	}
+	if (volume != 1.f || encoding != 2 /* ENCODING_PCM_16BIT */ || track_channels != out_channels || effect || effects) {
 		scaled = malloc(frames_to_write * out_channels * sizeof(jshort));
 		if (!scaled)
 			return 0;
@@ -522,8 +538,11 @@ static int write_frames(JNIEnv *env, jobject this, snd_pcm_t *pcm_handle, const 
 			if (state)
 				(*env)->GetFloatArrayRegion(env, state, 0, 2, envelope);
 		}
+		struct audio_effects_state *state_of_effects = _PTR(_GET_LONG_FIELD(this, "effectsState"));
 		mix_to_output(scaled, out_channels, buffer, encoding, track_channels, _GET_INT_FIELD(this, "channelMask"), frames_to_write, volume,
-		              effect ? fx : NULL, envelope, _GET_INT_FIELD(this, "sampleRateInHz"));
+		              effect ? fx : NULL, envelope, _GET_INT_FIELD(this, "sampleRateInHz"), effects ? &state_of_effects : NULL, session, delay);
+		if (effects)
+			_SET_LONG_FIELD(this, "effectsState", _INTPTR(state_of_effects));
 		if (effect && state)
 			(*env)->SetFloatArrayRegion(env, state, 0, 2, envelope);
 		buffer = scaled;

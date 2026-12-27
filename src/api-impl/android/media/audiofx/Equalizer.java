@@ -2,9 +2,7 @@
 package android.media.audiofx;
 import android.util.Log;
 import java.util.StringTokenizer;
-/* AOSP media/java/android/media/audiofx/Equalizer.java. The constructor is an upstream ATL stub (Fossify Music Player) and
- * does not fail, although ATL has no equalizer engine; such an instance is an uninitialized AudioEffect, so the
- * members below, which are AOSP's, end in AudioEffect's checkState() answer (IllegalStateException). */
+/* AOSP media/java/android/media/audiofx/Equalizer.java */
 public class Equalizer extends AudioEffect {
 	private final static String TAG = "Equalizer";
 	public static final int PARAM_NUM_BANDS = 0;
@@ -16,7 +14,7 @@ public class Equalizer extends AudioEffect {
 	public static final int PARAM_CURRENT_PRESET = 6;
 	public static final int PARAM_GET_NUM_OF_PRESETS = 7;
 	public static final int PARAM_GET_PRESET_NAME = 8;
-	private static final int PARAM_PROPERTIES = 9;
+	static final int PARAM_PROPERTIES = 9;
 	public static final int PARAM_STRING_SIZE_MAX = 32;
 	private short mNumBands = 0;
 	private int mNumPresets;
@@ -24,8 +22,28 @@ public class Equalizer extends AudioEffect {
 	private OnParameterChangeListener mParamListener = null;
 	private BaseParameterListener mBaseParamListener = null;
 	private final Object mParamListenerLock = new Object();
-	/* upstream ATL stub: see the class comment */
-	public Equalizer(int priority, int audioSession) {}
+	public Equalizer(int priority, int audioSession)
+	throws IllegalStateException, IllegalArgumentException, UnsupportedOperationException, RuntimeException {
+		super(EFFECT_TYPE_EQUALIZER, EFFECT_TYPE_NULL, priority, audioSession);
+		if (audioSession == 0) {
+			Log.w(TAG, "WARNING: attaching an Equalizer to global output mix is deprecated!");
+		}
+		getNumberOfBands();
+		mNumPresets = (int)getNumberOfPresets();
+		if (mNumPresets != 0) {
+			mPresetNames = new String[mNumPresets];
+			byte[] value = new byte[PARAM_STRING_SIZE_MAX];
+			int[] param = new int[2];
+			param[0] = PARAM_GET_PRESET_NAME;
+			for (int i = 0; i < mNumPresets; i++) {
+				param[1] = i;
+				checkStatus(getParameter(param, value));
+				int length = 0;
+				while (value[length] != 0) length++;
+				mPresetNames[i] = new String(value, 0, length, java.nio.charset.StandardCharsets.ISO_8859_1);
+			}
+		}
+	}
 	public short getNumberOfBands()
 	throws IllegalStateException, IllegalArgumentException, UnsupportedOperationException {
 		if (mNumBands != 0) {

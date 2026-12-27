@@ -4,10 +4,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.UUID;
 
-/* AOSP media/java/android/media/audiofx/AudioEffect.java. ATL's one effect engine is AOSP's Dynamics Processing
- * (libdynproc, in AOSP's default audio_effects.xml): queryEffects() lists it, an AudioEffect of its type keeps the
- * parameters as the engine's command interface does and AudioTrack applies the enabled effect of its session
- * (input gain and limiter, see android_media_AudioTrack.c). For every other type the constructor fails the way AOSP's
+/* AOSP media/java/android/media/audiofx/AudioEffect.java. Two kinds of effects exist: AOSP's Dynamics Processing
+ * (libdynproc, in AOSP's default audio_effects.xml), whose AudioEffect keeps the parameters as the engine's command
+ * interface does and which AudioTrack applies for its session (input gain and limiter, see
+ * android_media_AudioTrack.c), and those of EffectEngine (equalizer, bass boost, virtualizer, loudness), which
+ * audio_effects.c applies to every player of the session. For every other type the constructor fails the way AOSP's
  * does when native_setup() finds no effect of the requested type (ERROR_BAD_VALUE -> IllegalArgumentException
  * "Effect type: ... not supported."). */
 public class AudioEffect {
@@ -121,14 +122,19 @@ public class AudioEffect {
 	private static final java.util.Map<Integer, java.util.List<AudioEffect>> sSessions = new java.util.HashMap<>();
 
 	/* AOSP AudioEffect(UUID, UUID, int, int): native_setup() finds the engine by type (EFFECT_TYPE_NULL: any) or by
-	 * uuid; only Dynamics Processing has one */
+	 * uuid */
 	public AudioEffect(UUID type, UUID uuid, int priority, int audioSession) {
-		Descriptor d = dynamicsProcessingDescriptor();
-		boolean typeOk = type.equals(EFFECT_TYPE_NULL) || type.equals(d.type);
-		boolean uuidOk = uuid.equals(EFFECT_TYPE_NULL) || uuid.equals(d.uuid);
-		if (!typeOk || !uuidOk || (type.equals(EFFECT_TYPE_NULL) && uuid.equals(EFFECT_TYPE_NULL)))
+		Descriptor d = null;
+		for (Descriptor known : queryEffects()) {
+			boolean typeOk = type.equals(EFFECT_TYPE_NULL) || type.equals(known.type);
+			boolean uuidOk = uuid.equals(EFFECT_TYPE_NULL) || uuid.equals(known.uuid);
+			if (typeOk && uuidOk)
+				d = known;
+		}
+		if (d == null || (type.equals(EFFECT_TYPE_NULL) && uuid.equals(EFFECT_TYPE_NULL)))
 			throw new IllegalArgumentException("Effect type: " + type + " not supported.");
 		mDescriptor = d;
+		mEngine = EffectEngine.create(d.type);
 		mSession = audioSession;
 		mInitialized = true;
 		synchronized (sSessions) {
@@ -136,6 +142,33 @@ public class AudioEffect {
 			sSessions.computeIfAbsent(audioSession, k -> new java.util.ArrayList<>()).add(this);
 		}
 	}
+
+	private EffectEngine mEngine; // null for Dynamics Processing
+	/* the session as native code knows it follows each change of its effects */
+	private void updateSession() {
+		if (mEngine == null)
+			return;
+		synchronized (sSessions) {
+			float[] params = null;
+			java.util.List<AudioEffect> effects = sSessions.get(mSession);
+			if (effects != null) {
+				for (AudioEffect e : effects) {
+					if (e.mEngine == null || !e.mEnabled)
+						continue;
+					if (params == null)
+						params = new float[EffectEngine.PARAM_COUNT];
+					synchronized (e) {
+						e.mEngine.addTo(params);
+					}
+				}
+			}
+			native_setSession(mSession, params);
+		}
+	}
+
+	private static native void native_setSession(int session, float[] params);
+	/** @hide the filters' memory of an AudioTrack */
+	public static native void native_freeState(long state);
 
 	/* the enabled effects of a session (the output mix, session 0, applies to all tracks), for AudioTrack */
 	/** @hide */
@@ -167,7 +200,9 @@ public class AudioEffect {
 	}
 
 	public static Descriptor[] queryEffects() {
-		return new Descriptor[] {dynamicsProcessingDescriptor()};
+		Descriptor[] all = java.util.Arrays.copyOf(EffectEngine.DESCRIPTORS, EffectEngine.DESCRIPTORS.length + 1);
+		all[all.length - 1] = dynamicsProcessingDescriptor();
+		return all;
 	}
 
 	/* AOSP isEffectTypeAvailable(): looks the type up in queryEffects() */
@@ -190,6 +225,7 @@ public class AudioEffect {
 	public int setEnabled(boolean enable) throws IllegalStateException {
 		checkState("setEnabled()");
 		mEnabled = enable;
+		updateSession();
 		return SUCCESS;
 	}
 
@@ -204,7 +240,10 @@ public class AudioEffect {
 			}
 		}
 		mInitialized = false;
+		boolean wasEnabled = mEnabled;
 		mEnabled = false;
+		if (wasEnabled)
+			updateSession();
 	}
 
 	private Descriptor mDescriptor;
@@ -231,6 +270,17 @@ public class AudioEffect {
 	 * a parameter's value as it was set and answers a get with it */
 	public int setParameter(byte[] param, byte[] value) throws IllegalStateException {
 		checkState("setParameter()");
+		if (mEngine != null) {
+			if (param.length < 4)
+				return ERROR_BAD_VALUE;
+			synchronized (this) {
+				if (!mEngine.set(byteArrayToInt(param), param.length >= 8 ? byteArrayToInt(param, 4) : 0, ByteBuffer.wrap(value).order(ByteOrder.nativeOrder())))
+					return ERROR_BAD_VALUE;
+			}
+			if (mEnabled)
+				updateSession();
+			return SUCCESS;
+		}
 		synchronized (this) {
 			mParameters.put(java.nio.ByteBuffer.wrap(param.clone()), value.clone());
 		}
@@ -260,9 +310,12 @@ public class AudioEffect {
 		checkState("getParameter()");
 		byte[] stored;
 		synchronized (this) {
-			stored = mParameters.get(java.nio.ByteBuffer.wrap(param));
+			if (mEngine != null)
+				stored = param.length < 4 ? null : mEngine.get(byteArrayToInt(param), param.length >= 8 ? byteArrayToInt(param, 4) : 0);
+			else
+				stored = mParameters.get(java.nio.ByteBuffer.wrap(param));
 		}
-		if (stored == null && param.length == 4 && byteArrayToInt(param) == 0x10)
+		if (stored == null && mEngine == null && param.length == 4 && byteArrayToInt(param) == 0x10)
 			stored = intToByteArray(2);
 		if (stored == null)
 			return ERROR_BAD_VALUE;

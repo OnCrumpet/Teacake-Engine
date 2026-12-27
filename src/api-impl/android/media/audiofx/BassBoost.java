@@ -2,9 +2,7 @@
 package android.media.audiofx;
 import android.util.Log;
 import java.util.StringTokenizer;
-/* AOSP media/java/android/media/audiofx/BassBoost.java. ATL has no effect engines, so the constructor fails like
- * AudioEffect's and no instance exists; the members are AOSP's, ending in AudioEffect's checkState() answer for an
- * uninitialized effect. */
+/* AOSP media/java/android/media/audiofx/BassBoost.java. */
 public class BassBoost extends AudioEffect {
 	private final static String TAG = "BassBoost";
 	public static final int PARAM_STRENGTH_SUPPORTED = 0;

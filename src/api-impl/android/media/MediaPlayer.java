@@ -538,7 +538,7 @@ public class MediaPlayer implements AudioRouting {
 				resumeAt = -1;
 				running = true;
 			}
-			int ret = native_step(player, left, right, loop);
+			int ret = native_step(player, left, right, loop, mAudioSessionId);
 			if (ret >= 0) {
 				position = ret;
 				continue;
@@ -833,9 +833,9 @@ public class MediaPlayer implements AudioRouting {
 	public void setAudioAttributes(AudioAttributes attributes) {}
 	public void setAudioStreamType(int dummy) {}
 
-	/* AOSP MediaPlayer.setAudioSessionId(): the session the player's audio is attached to (native, set before
-	 * setDataSource()); ATL keeps it for getAudioSessionId(), 0 until set */
-	private int mAudioSessionId;
+	/* AOSP MediaPlayer.setAudioSessionId(): the session the player's audio is attached to (set before
+	 * setDataSource()), whose effects apply to it; a new one until then */
+	private int mAudioSessionId = AudioManager.newAudioSessionId();
 
 	public void setAudioSessionId(int sessionId) {
 		mAudioSessionId = sessionId;
@@ -1250,7 +1250,7 @@ public class MediaPlayer implements AudioRouting {
 
 	private static native long native_open(String path, int fd, long offset, long length, MediaDataSource dataSource);
 	private static native int native_getDuration(long player);
-	private static native int native_step(long player, float left, float right, boolean looping);
+	private static native int native_step(long player, float left, float right, boolean looping, int session);
 	private static native void native_pause(long player);
 	private static native void native_drain(long player);
 	private static native void native_setPlaybackRate(long player, float speed, float pitch);

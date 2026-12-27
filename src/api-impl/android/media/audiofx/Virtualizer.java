@@ -6,9 +6,7 @@ import android.util.Log;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.StringTokenizer;
-/* AOSP media/java/android/media/audiofx/Virtualizer.java. ATL has no effect engines, so the constructor fails like
- * AudioEffect's and no instance exists; the members are AOSP's, ending in AudioEffect's checkState() answer for an
- * uninitialized effect. */
+/* AOSP media/java/android/media/audiofx/Virtualizer.java. */
 public class Virtualizer extends AudioEffect {
 	private final static String TAG = "Virtualizer";
 	private final static boolean DEBUG = false;

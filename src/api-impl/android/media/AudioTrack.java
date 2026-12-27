@@ -541,6 +541,8 @@ public class AudioTrack implements AudioRouting {
 	protected void finalize() {
 		if (pcm_handle != 0)
 			native_release();
+		android.media.audiofx.AudioEffect.native_freeState(effectsState);
+		effectsState = 0;
 	}
 
 	public int getState() {
@@ -585,6 +587,7 @@ public class AudioTrack implements AudioRouting {
 	/* for native code's use: the enabled Dynamics Processing of the track's session (AudioFlinger applies a session's
 	 * effect chain to the mix of its tracks), see updateEffect() */
 	float[] effect;
+	long effectsState; // the memory of the equalizer and the like (audio_effects.c)
 	float[] effectState = new float[2]; // the limiter's envelope per output channel
 
 	private static final java.util.UUID DYNAMICS_PROCESSING = android.media.audiofx.AudioEffect.EFFECT_TYPE_DYNAMICS_PROCESSING;
