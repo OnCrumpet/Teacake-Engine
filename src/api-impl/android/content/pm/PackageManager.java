@@ -3153,6 +3153,8 @@ public class PackageManager {
 				return android.hardware.camera2.impl.ExternalCameraDevice.available();
 			/* WebView is WebKitGTK (apps such as Jellyfin refuse to start without the feature) */
 			case "android.software.webview":
+			/* MidiManager is there, with no device plugged in */
+			case FEATURE_MIDI:
 				return true;
 			default:
 				// AOSP: a feature the device does not declare is not available

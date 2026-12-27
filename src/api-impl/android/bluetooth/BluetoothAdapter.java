@@ -95,7 +95,7 @@ public final class BluetoothAdapter {
 	 * Bluetooth could not even install: such apps do not check for null, so they get an adapter that stays off */
 	public static synchronized BluetoothAdapter getDefaultAdapter() {
 		if (sAdapter == null) {
-			if (!AdapterService.isAvailable() && !AdapterService.isRequired())
+			if (!AdapterService.isAvailable() && !AdapterService.isWanted())
 				return null;
 			sAdapter = new BluetoothAdapter();
 		}

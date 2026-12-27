@@ -105,7 +105,17 @@ public final class AdapterService implements Bluez.Observer {
 				mentioned = true;
 			}
 		}
-		return !mentioned && (pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH) || pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH_CONNECT));
+		return !mentioned && hasPermission(pkg);
+	}
+
+	private static boolean hasPermission(PackageParser.Package pkg) {
+		return pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH) || pkg.requestedPermissions.contains(Manifest.permission.BLUETOOTH_CONNECT);
+	}
+
+	/* true if the app can use Bluetooth at all. Such apps take an adapter for granted, which every phone has, also when
+	 * their manifest calls the feature optional (AAT) */
+	public static boolean isWanted() {
+		return isRequired() || hasPermission(ATLLoadedApp.getPrimaryApplication().pkg);
 	}
 
 	public Bluez bluez() {

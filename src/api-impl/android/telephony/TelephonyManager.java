@@ -206,8 +206,9 @@ public class TelephonyManager {
 		return null;
 	}
 
+	/* no cell in reach: AOSP's phone process answers with an empty list */
 	public List<CellInfo> getAllCellInfo() {
-		return null;
+		return new ArrayList<CellInfo>(0);
 	}
 
 	public abstract static class CellInfoCallback {
