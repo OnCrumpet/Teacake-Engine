@@ -72,6 +72,33 @@ __attribute__((constructor)) static void keep_host_home(void)
 	host_home = home ? strdup(home) : NULL;
 }
 
+/* The desktop's GStreamer and one that an app brings along share the environment, but neither can load the plugins the
+ * other one's variables lead to (Rufin crashed on them): an app has GST_ variables of its own, kept under another
+ * name. */
+static const char *own_name(const char *name, char *buf, size_t size)
+{
+	if (!name || strncmp(name, "GST_", 4))
+		return name;
+	return (size_t)snprintf(buf, size, "BIONIC_%s", name) < size ? buf : name;
+}
+
+char *bionic_getenv(const char *name);
+
+int bionic_setenv(const char *name, const char *value, int overwrite)
+{
+	char buf[256];
+	/* the app does not see the desktop's HOME, so its own takes that one's place (Kodi does not overwrite) */
+	if (!overwrite && name && !strcmp(name, "HOME") && !bionic_getenv(name))
+		overwrite = 1;
+	return setenv(own_name(name, buf, sizeof(buf)), value, overwrite);
+}
+
+int bionic_unsetenv(const char *name)
+{
+	char buf[256];
+	return unsetenv(own_name(name, buf, sizeof(buf)));
+}
+
 char *bionic_getenv(const char *name) {
 	if(!name) {
 		printf("!!! NULL passed to %s\n", __func__);
@@ -88,7 +115,8 @@ char *bionic_getenv(const char *name) {
 	if(!strcmp(name, "ANDROID_ROOT"))
 		return "/system";
 
-	return getenv(name);
+	char buf[256];
+	return getenv(own_name(name, buf, sizeof(buf)));
 }
 
 /* __gnu_strerror_r emulates glibc's strerror_r.
