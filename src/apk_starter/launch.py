@@ -161,7 +161,7 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     return env
 
 
-CACHE_FORMAT = 4                    # 2: with the permissions, 3: gecko_gpu, 4: web_page; older entries are read again
+CACHE_FORMAT = 5                    # 2: with the permissions, 3: gecko_gpu, 4: web_page, 5: no gecko_gpu; older entries are read again
 
 
 def cached_apk_info(paths: Paths, apk: Path, lang: str | None,
