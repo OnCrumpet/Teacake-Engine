@@ -3093,59 +3093,98 @@ JNIEXPORT jobjectArray JNICALL Java_android_webkit_WebView_native_1getHistory(JN
 	return array;
 }
 
-struct get_cookies_data {
+/* WebKit answers for its cookie store on the main thread only, while Android's CookieManager answers at once on
+ * any thread; HTTP libraries ask it on their own threads for the cookies of a login in a WebView */
+struct cookie_list {
+	gint refs; // the asking thread and the request
+	char *uri; // NULL: the cookies of all sites
+	GMutex lock;
+	GCond cond;
 	gboolean done;
 	GList *cookies;
 };
 
-static void get_cookies_cb(GObject *cookie_manager, GAsyncResult *res, gpointer user_data)
+static void cookie_list_unref(struct cookie_list *list)
 {
-	struct get_cookies_data *data = user_data;
-	data->cookies = webkit_cookie_manager_get_cookies_finish(WEBKIT_COOKIE_MANAGER(cookie_manager), res, NULL);
-	data->done = TRUE;
+	if (!g_atomic_int_dec_and_test(&list->refs))
+		return;
+	g_list_free_full(list->cookies, (GDestroyNotify)soup_cookie_free);
+	g_mutex_clear(&list->lock);
+	g_cond_clear(&list->cond);
+	g_free(list->uri);
+	g_free(list);
 }
 
+static void cookie_list_cb(GObject *source, GAsyncResult *res, gpointer user_data)
+{
+	struct cookie_list *list = user_data;
+	WebKitCookieManager *manager = WEBKIT_COOKIE_MANAGER(source);
+	g_mutex_lock(&list->lock);
+	list->cookies = list->uri ? webkit_cookie_manager_get_cookies_finish(manager, res, NULL) : webkit_cookie_manager_get_all_cookies_finish(manager, res, NULL);
+	list->done = TRUE;
+	g_cond_signal(&list->cond);
+	g_mutex_unlock(&list->lock);
+	cookie_list_unref(list);
+}
+
+static gboolean cookie_list_on_main(gpointer user_data)
+{
+	struct cookie_list *list = user_data;
+	WebKitCookieManager *manager = webkit_network_session_get_cookie_manager(webkit_network_session_get_default());
+	if (list->uri)
+		webkit_cookie_manager_get_cookies(manager, list->uri, NULL, cookie_list_cb, list);
+	else
+		webkit_cookie_manager_get_all_cookies(manager, NULL, cookie_list_cb, list);
+	return G_SOURCE_REMOVE;
+}
+
+/* the caller drops its reference; list->done stays FALSE without an answer */
+static struct cookie_list *cookie_list_get(const char *uri)
+{
+	struct cookie_list *list = g_new0(struct cookie_list, 1);
+	list->refs = 2;
+	list->uri = g_strdup(uri);
+	g_mutex_init(&list->lock);
+	g_cond_init(&list->cond);
+	if (g_thread_self() == main_thread_id) {
+		cookie_list_on_main(list);
+		while (!list->done)
+			g_main_context_iteration(g_main_context_default(), TRUE);
+		return list;
+	}
+	g_main_context_invoke(NULL, cookie_list_on_main, list);
+	/* the main thread may itself be waiting for this one, which is no deadlock on Android */
+	gint64 end = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+	g_mutex_lock(&list->lock);
+	while (!list->done && g_cond_wait_until(&list->cond, &list->lock, end))
+		;
+	if (!list->done)
+		fprintf(stderr, "CookieManager: no answer from the main thread\n");
+	g_mutex_unlock(&list->lock);
+	return list;
+}
+
+/* CookieManager.getCookie(): the value of a Cookie header, null without any cookie */
 JNIEXPORT jstring JNICALL Java_android_webkit_CookieManager_native_1getCookie(JNIEnv *env, jobject this, jstring url)
 {
-	if (!url)
+	if (!url || !getenv("ATL_UGLY_ENABLE_WEBVIEW"))
 		return NULL;
-	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
-		return _JSTRING("");
 
-	// Android's getCookie is synchronous, so we need to iterate the main loop until WebKit replies
-	if (g_thread_self() != main_thread_id) {
-		fprintf(stderr, "CookieManager.getCookie: not supported off the main thread\n");
-		return _JSTRING("");
-	}
-
-	struct get_cookies_data data = {0};
 	const char *uri = _CSTRING(url);
-	WebKitCookieManager *cookie_manager = webkit_network_session_get_cookie_manager(webkit_network_session_get_default());
-	webkit_cookie_manager_get_cookies(cookie_manager, uri, NULL, get_cookies_cb, &data);
+	struct cookie_list *list = cookie_list_get(uri);
 	(*env)->ReleaseStringUTFChars(env, url, uri);
-	while (!data.done)
-		g_main_context_iteration(g_main_context_default(), TRUE);
-
-	if (!data.cookies)
-		return NULL;
-
-	GString *cookie_string = g_string_new(NULL);
-	for (GList *l = data.cookies; l; l = l->next) {
-		SoupCookie *cookie = l->data;
-		g_string_append_printf(cookie_string, "%s%s=%s", l == data.cookies ? "" : "; ", soup_cookie_get_name(cookie), soup_cookie_get_value(cookie));
+	g_mutex_lock(&list->lock);
+	jstring ret = NULL;
+	if (list->cookies) {
+		GString *header = g_string_new(NULL);
+		for (GList *l = list->cookies; l; l = l->next)
+			g_string_append_printf(header, "%s%s=%s", l == list->cookies ? "" : "; ", soup_cookie_get_name(l->data), soup_cookie_get_value(l->data));
+		ret = _JSTRING(header->str);
+		g_string_free(header, TRUE);
 	}
-	g_list_free_full(data.cookies, (GDestroyNotify)soup_cookie_free);
-
-	jstring ret = _JSTRING(cookie_string->str);
-	g_string_free(cookie_string, TRUE);
+	g_mutex_unlock(&list->lock);
+	cookie_list_unref(list);
 	return ret;
-}
-
-static void get_all_cookies_cb(GObject *cookie_manager, GAsyncResult *res, gpointer user_data)
-{
-	struct get_cookies_data *data = user_data;
-	data->cookies = webkit_cookie_manager_get_all_cookies_finish(WEBKIT_COOKIE_MANAGER(cookie_manager), res, NULL);
-	data->done = TRUE;
 }
 
 /* CookieManager.hasCookies(): whether the cookie store holds any cookie; synchronous like getCookie() */
@@ -3154,19 +3193,11 @@ JNIEXPORT jboolean JNICALL Java_android_webkit_CookieManager_native_1hasCookies(
 	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
 		return JNI_FALSE;
 
-	if (g_thread_self() != main_thread_id) {
-		fprintf(stderr, "CookieManager.hasCookies: not supported off the main thread\n");
-		return JNI_FALSE;
-	}
-
-	struct get_cookies_data data = {0};
-	WebKitCookieManager *cookie_manager = webkit_network_session_get_cookie_manager(webkit_network_session_get_default());
-	webkit_cookie_manager_get_all_cookies(cookie_manager, NULL, get_all_cookies_cb, &data);
-	while (!data.done)
-		g_main_context_iteration(g_main_context_default(), TRUE);
-
-	jboolean ret = data.cookies != NULL;
-	g_list_free_full(data.cookies, (GDestroyNotify)soup_cookie_free);
+	struct cookie_list *list = cookie_list_get(NULL);
+	g_mutex_lock(&list->lock);
+	jboolean ret = list->cookies != NULL;
+	g_mutex_unlock(&list->lock);
+	cookie_list_unref(list);
 	return ret;
 }
 

@@ -4,6 +4,7 @@ import android.atl.ATLLoadedApp;
 import android.content.Context;
 import android.util.Log;
 import android.webkit.WebView;
+import java.util.Locale;
 import java.util.Objects;
 
 public class CookieManager {
@@ -75,7 +76,32 @@ public class CookieManager {
 	 * matches a pattern against the URL, so a null URL throws a NullPointerException */
 	public String getCookie(String url) {
 		Objects.requireNonNull(url, "url");
-		return native_getCookie(url);
+		return native_getCookie(isHostName(url) ? "http://" + url + "/" : url);
+	}
+
+	/* AOSP (Chromium AwCookieManager.guessInputType()): apps may give a bare host name where a URL belongs */
+	private static boolean isHostName(String url) {
+		if (url.isEmpty() || url.equals("."))
+			return false;
+		for (int i = 0; i < url.length(); i++)
+			if (":/?#@[]\\ ".indexOf(url.charAt(i)) >= 0)
+				return false;
+		return true;
+	}
+
+	/* AOSP (Chromium AwCookieManager.fixupPossibleBareHostnameToUrlValue()): ".example.org" sets the cookie for the
+	 * whole domain */
+	private static boolean setFixedCookie(String url, String value) {
+		if (isHostName(url)) {
+			String host = url;
+			if (url.startsWith(".")) {
+				host = url.substring(1);
+				if (!value.toLowerCase(Locale.ROOT).matches("(?s)^.*;\\s*domain=.*$"))
+					value += (value.matches("(?s)^.*;\\s*$") ? "" : ";") + " Domain=" + url;
+			}
+			url = "http://" + host + "/";
+		}
+		return native_setCookie(url, value);
 	}
 
 	/* AOSP CookieManager.setCookie(): value is a Set-Cookie header, an invalid one is ignored. As Chromium's
@@ -88,7 +114,7 @@ public class CookieManager {
 			return;
 		}
 		Objects.requireNonNull(url, "url");
-		native_setCookie(url, value);
+		setFixedCookie(url, value);
 	}
 
 	public void setCookie(String url, String value, ValueCallback<Boolean> callback) {
@@ -97,7 +123,7 @@ public class CookieManager {
 			return;
 		}
 		Objects.requireNonNull(url, "url");
-		boolean set = native_setCookie(url, value);
+		boolean set = setFixedCookie(url, value);
 		if (callback != null)
 			callback.onReceiveValue(set);
 	}
