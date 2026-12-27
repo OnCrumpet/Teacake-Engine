@@ -1,5 +1,7 @@
 """Read package, label, version, SDKs and icon from an APK without unpacking it."""
 import contextlib
+import io
+import mmap
 import re
 import struct
 import sys
@@ -18,7 +20,7 @@ from .i18n import _
 PACKAGE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")
 MAX_PACKAGE = 255
 MAX_MANIFEST = 8 << 20
-MAX_ARSC = 128 << 20
+MAX_ARSC = 512 << 20           # WM Keyboard has 133 MB
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,23 @@ def _read(z: zipfile.ZipFile, name: str, limit: int) -> bytes:
     if info.file_size > limit:
         raise ApkError(_("{file} is too large ({size} bytes)").format(file=name, size=info.file_size))
     return z.read(info)
+
+
+def _arsc(z: zipfile.ZipFile) -> bytes | memoryview:
+    """resources.arsc, mapped where it is stored without compression (as Android 11 wants it): only the pages that are
+    read come into memory"""
+    info = z.getinfo("resources.arsc")
+    if info.compress_type != zipfile.ZIP_STORED or info.flag_bits & 0x01 or z.fp is None or info.file_size < 1 << 20:
+        return _read(z, info.filename, MAX_ARSC)
+    try:
+        mapped = memoryview(mmap.mmap(z.fp.fileno(), 0, access=mmap.ACCESS_READ))
+    except (OSError, ValueError, io.UnsupportedOperation):
+        return _read(z, info.filename, MAX_ARSC)
+    signature, name, extra = struct.unpack_from("<4s22xHH", mapped, info.header_offset)
+    start = info.header_offset + 30 + name + extra
+    if signature != b"PK\x03\x04" or info.file_size != info.compress_size or start + info.file_size > len(mapped):
+        raise zipfile.BadZipFile("resources.arsc")
+    return mapped[start:start + info.file_size]
 
 
 def _pick(values: list[tuple[Config, str]], lang: str | None) -> str | None:
@@ -81,7 +100,7 @@ def read_icon(base: Path, parts: list[Path]) -> bytes | None:
 
 def _table(z: zipfile.ZipFile) -> ResourceTable | None:
     try:
-        return parse_table(_read(z, "resources.arsc", MAX_ARSC))
+        return parse_table(_arsc(z))
     except (KeyError, ApkError):
         return None
 
@@ -101,7 +120,7 @@ def read_apk_info(path: Path, lang: str | None = None) -> ApkInfo:
             if pkg is None or len(pkg) > MAX_PACKAGE or not PACKAGE_RE.fullmatch(pkg):
                 raise ApkError(_("invalid package name in manifest: {package}").format(package=repr(pkg)))
             try:
-                table = parse_table(_read(z, "resources.arsc", MAX_ARSC))
+                table = parse_table(_arsc(z))
             except KeyError:
                 table = None
             try:
