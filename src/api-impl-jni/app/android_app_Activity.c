@@ -730,6 +730,10 @@ static void pages_show(JNIEnv *env, GtkWidget *page)
 
 	if ((focus && !had_focus) || old_page == page)
 		return;
+	/* a view asked for the focus before its window was added (nativeRequestFocus()'s pending_focus) */
+	GtkWidget *new_focus = root ? gtk_root_get_focus(root) : NULL;
+	if (new_focus && gtk_widget_is_ancestor(new_focus, page))
+		return;
 	GWeakRef *ref = g_object_get_data(G_OBJECT(page), "atl-last-focus");
 	if (!ref) {
 		if (!had_focus)
