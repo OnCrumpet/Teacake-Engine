@@ -1,5 +1,6 @@
 package android.graphics.drawable;
 
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.os.SystemClock;
 
@@ -27,6 +28,15 @@ public class TransitionDrawable extends LayerDrawable {
 	/* for <transition> in XML; the layers come from inflate() */
 	TransitionDrawable() {
 		super();
+	}
+
+	private TransitionDrawable(TransitionState state, Resources res) {
+		super(state, res);
+	}
+
+	@Override
+	LayerState createConstantState(LayerState state, Resources res) {
+		return new TransitionState(state, this, res);
 	}
 
 	public void startTransition(int durationMillis) {
@@ -135,5 +145,22 @@ public class TransitionDrawable extends LayerDrawable {
 
 	public boolean isCrossFadeEnabled() {
 		return mCrossFade;
+	}
+
+	/* copies (a second getDrawable() of the same resource, mutate()) are transitions too */
+	static class TransitionState extends LayerState {
+		TransitionState(LayerState orig, TransitionDrawable owner, Resources res) {
+			super(orig, owner, res);
+		}
+
+		@Override
+		public Drawable newDrawable() {
+			return new TransitionDrawable(this, null);
+		}
+
+		@Override
+		public Drawable newDrawable(Resources res) {
+			return new TransitionDrawable(this, res);
+		}
 	}
 }
