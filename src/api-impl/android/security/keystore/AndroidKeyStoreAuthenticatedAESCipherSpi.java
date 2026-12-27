@@ -145,16 +145,18 @@ public class AndroidKeyStoreAuthenticatedAESCipherSpi {
 			return cipher.update(input, inputOffset, inputLen, output, outputOffset);
 		}
 
+		/* Cipher.doFinal() without input, as CipherInputStream and CipherOutputStream end, gives an SPI null; the Cipher here
+		 * would refuse that */
 		@Override
 		protected byte[] engineDoFinal(byte[] input, int inputOffset, int inputLen)
 		    throws IllegalBlockSizeException, BadPaddingException {
-			return cipher.doFinal(input, inputOffset, inputLen);
+			return input == null ? cipher.doFinal() : cipher.doFinal(input, inputOffset, inputLen);
 		}
 
 		@Override
 		protected int engineDoFinal(byte[] input, int inputOffset, int inputLen, byte[] output, int outputOffset)
 		    throws ShortBufferException, IllegalBlockSizeException, BadPaddingException {
-			return cipher.doFinal(input, inputOffset, inputLen, output, outputOffset);
+			return input == null ? cipher.doFinal(output, outputOffset) : cipher.doFinal(input, inputOffset, inputLen, output, outputOffset);
 		}
 	}
 }
