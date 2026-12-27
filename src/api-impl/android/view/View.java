@@ -1203,7 +1203,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	static final int PFLAG3_FITTING_SYSTEM_WINDOWS = 0x40;
 	static final int PFLAG3_CLUSTER = 0x8000;
 	private Drawable background;
-	private int backgroundTint = 0;
 
 	private int minWidth = 0;
 	private int minHeight = 0;
@@ -1423,8 +1422,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			setHorizontalFadingEdgeEnabled((fadingEdges & 0x1000) != 0);
 			setVerticalFadingEdgeEnabled((fadingEdges & 0x2000) != 0);
 		}
-		if (a.hasValue(com.android.internal.R.styleable.View_backgroundTint))
-			backgroundTint = a.getColor(com.android.internal.R.styleable.View_backgroundTint, 0);
+		if (a.hasValue(com.android.internal.R.styleable.View_backgroundTint)) {
+			mBackgroundTintList = a.getColorStateList(com.android.internal.R.styleable.View_backgroundTint);
+			mHasBackgroundTintList = mBackgroundTintList != null;
+		}
 		if (a.hasValue(com.android.internal.R.styleable.View_background)) {
 			try {
 				Drawable background = a.getDrawable(com.android.internal.R.styleable.View_background);
@@ -2671,6 +2672,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	protected void onFinishInflate() {}
 
 	public void invalidateDrawable(Drawable drawable) {
+		if (drawable == background && drawable instanceof ColorDrawable && !drawsColorBackground)
+			applyColorBackground((ColorDrawable)drawable, true);
 		invalidateInternal();
 	}
 
@@ -2721,8 +2724,23 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	protected native void native_setBackgroundColor(long widget, int color);
 	public void setBackgroundColor(int color) {
-		background = new ColorDrawable(color);
-		gtk(() -> native_setBackgroundColor(widget, color));
+		/* AOSP View.setBackgroundColor() */
+		if (background instanceof ColorDrawable)
+			((ColorDrawable)background.mutate()).setColor(color);
+		else
+			setBackgroundDrawable(new ColorDrawable(color));
+	}
+
+	/* Most colours stay as they were set and are the widget's own background. One that is changed later (the alpha
+	 * of a toolbar that comes in while scrolling, a colour animation) or tinted is drawn by its drawable */
+	private boolean drawsColorBackground;
+
+	private void applyColorBackground(ColorDrawable drawable, boolean changing) {
+		drawsColorBackground = (changing || !drawable.isPlain()) && !(this instanceof android.webkit.WebView);
+		if (drawsColorBackground)
+			gtk(() -> native_setBackgroundDrawable(widget, drawable.paintable));
+		else
+			gtk(() -> native_setBackgroundColor(widget, drawable.getColor()));
 	}
 
 	native void native_setVisibility(long widget, int visibility, float alpha, boolean sensitive);
@@ -3594,7 +3612,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			backgroundDrawable.setLayoutDirection(getLayoutDirection());
 		}
 		if (backgroundDrawable instanceof ColorDrawable) {
-			gtk(() -> native_setBackgroundColor(widget, ((ColorDrawable)backgroundDrawable).getColor()));
+			applyColorBackground((ColorDrawable)backgroundDrawable, false);
+			backgroundDrawable.setCallback(this);
+			applyBackgroundTint();
 			if (needsOutline())
 				invalidateOutline();
 			return;
@@ -3605,8 +3625,6 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			 * view's current state, not in the empty one (which a state_enabled=false item matches) */
 			if (backgroundDrawable.isStateful())
 				backgroundDrawable.setState(getDrawableState());
-			if (backgroundTint != 0)
-				backgroundDrawable.setTint(backgroundTint);
 			applyBackgroundTint();
 			/* View.setBackgroundDrawable() of android-14: the padding of the background (the insets of an
 			 * InsetDrawable, a nine-patch's padding) becomes the view's padding, so that a window or view

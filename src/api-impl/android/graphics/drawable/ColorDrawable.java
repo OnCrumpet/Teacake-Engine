@@ -1,13 +1,17 @@
 package android.graphics.drawable;
 
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.content.res.Resources.Theme;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.util.AttributeSet;
 import com.android.internal.R;
 import java.io.IOException;
@@ -21,6 +25,9 @@ public class ColorDrawable extends Drawable {
 	private int useColor;
 	private boolean mMutated;
 	private Paint paint;
+	private ColorStateList tint;
+	private PorterDuff.Mode tintMode = DEFAULT_TINT_MODE;
+	private PorterDuffColorFilter tintFilter;
 
 	public ColorDrawable() {
 		this.paint = new Paint();
@@ -40,6 +47,50 @@ public class ColorDrawable extends Drawable {
 		a.recycle();
 	}
 
+	/** whether the drawable shows getColor() just as it is, without a tint or colour filter */
+	public boolean isPlain() {
+		return tintFilter == null && paint.getColorFilter() == null;
+	}
+
+	/* AOSP ColorDrawable.setTintList(), setTintBlendMode(), setColorFilter(), onStateChange(), isStateful() */
+	@Override
+	public void setTintList(ColorStateList tint) {
+		this.tint = tint;
+		tintFilter = updateTintFilter(tintFilter, tint, tintMode);
+		invalidateSelf();
+	}
+
+	@Override
+	public void setTintMode(PorterDuff.Mode mode) {
+		tintMode = mode;
+		tintFilter = updateTintFilter(tintFilter, tint, mode);
+		invalidateSelf();
+	}
+
+	@Override
+	public void setColorFilter(ColorFilter filter) {
+		paint.setColorFilter(filter);
+		invalidateSelf();
+	}
+
+	@Override
+	public ColorFilter getColorFilter() {
+		return paint.getColorFilter();
+	}
+
+	@Override
+	protected boolean onStateChange(int[] stateSet) {
+		if (tint == null || tintMode == null)
+			return false;
+		tintFilter = updateTintFilter(tintFilter, tint, tintMode);
+		return true;
+	}
+
+	@Override
+	public boolean isStateful() {
+		return tint != null && tint.isStateful();
+	}
+
 	/* AOSP ColorDrawable.getColor(): the colour with setAlpha() applied */
 	public int getColor() {
 		return useColor;
@@ -48,9 +99,13 @@ public class ColorDrawable extends Drawable {
 	/* AOSP ColorDrawable.draw(): nothing is drawn for a fully transparent colour (and no colour filter) */
 	@Override
 	public void draw(Canvas canvas) {
-		if ((useColor >>> 24) != 0 || paint.getColorFilter() != null) {
+		final ColorFilter colorFilter = paint.getColorFilter();
+		if ((useColor >>> 24) != 0 || colorFilter != null || tintFilter != null) {
+			if (colorFilter == null)
+				paint.setColorFilter(tintFilter);
 			paint.setColor(useColor);
 			canvas.drawRect(getBounds(), paint);
+			paint.setColorFilter(colorFilter);
 		}
 	}
 
@@ -76,7 +131,7 @@ public class ColorDrawable extends Drawable {
 	/* AOSP ColorDrawable.getOpacity() */
 	@Override
 	public int getOpacity() {
-		if (paint.getColorFilter() != null)
+		if (!isPlain())
 			return PixelFormat.TRANSLUCENT;
 		switch (useColor >>> 24) {
 			case 255:
