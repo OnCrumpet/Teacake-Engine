@@ -80,6 +80,13 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChildren(JNIEnv *
 		gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->child, snapshot);
 }
 
+JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChildrenInJava(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	WrapperWidget *wrapper = view_drawn_wrapper(widget_ptr);
+	if (wrapper && !wrapper->children_canvas)
+		wrapper->children_canvas = _REF(J_new__GskCanvas(env, 0));
+}
+
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChild(JNIEnv *env, jobject this, jlong widget_ptr, jlong child_ptr, jlong snapshot_ptr)
 {
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));

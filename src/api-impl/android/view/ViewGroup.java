@@ -2326,14 +2326,41 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 
 	private boolean mChildrenDrawingOrderEnabled;
 
-	/* AOSP: the order the children are drawn in comes from getChildDrawingOrder(); GTK draws the children in
-	 * their order in the group, so the order is kept and asked for but does not change the drawing */
+	/* AOSP: the order the children are drawn in comes from getChildDrawingOrder() */
 	protected boolean isChildrenDrawingOrderEnabled() {
 		return mChildrenDrawingOrderEnabled;
 	}
 
 	protected void setChildrenDrawingOrderEnabled(boolean enabled) {
 		mChildrenDrawingOrderEnabled = enabled;
+		if (enabled && widget != 0) {
+			gtk(() -> native_drawChildrenInJava(widget));
+			invalidate();
+		}
+	}
+
+	protected native void native_drawChildrenInJava(long widget);
+
+	/** AOSP dispatchDraw() with buildOrderedChildList(); false: the children are drawn in their own order */
+	@Export
+	boolean drawChildrenInOrder(Canvas canvas, long drawingTime) {
+		if (!mChildrenDrawingOrderEnabled)
+			return false;
+		int count = children.size();
+		ArrayList<View> order = new ArrayList<>(count);
+		for (int i = 0; i < count; i++) {
+			int index = getChildDrawingOrder(count, i);
+			if (index < 0 || index >= count)
+				throw new IndexOutOfBoundsException("getChildDrawingOrder() returned invalid index " + index + " (child count is " + count + ")");
+			View child = children.get(index);
+			int at = order.size();
+			while (at > 0 && order.get(at - 1).getZ() > child.getZ())
+				at--;
+			order.add(at, child);
+		}
+		for (View child : order)
+			drawChild(canvas, child, drawingTime);
+		return true;
 	}
 
 	protected int getChildDrawingOrder(int childCount, int drawingPosition) {

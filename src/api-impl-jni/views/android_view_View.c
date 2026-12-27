@@ -104,7 +104,13 @@ static void draw_children_in_java(GtkWidget *widget, WrapperWidget *wrapper, Gdk
 	_SET_INT_FIELD(canvas, "width", wrapper->real_width);
 	_SET_INT_FIELD(canvas, "height", wrapper->real_height);
 	jlong time = g_get_monotonic_time() / 1000;
-	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+	drawing_child_of = widget;
+	gboolean drawn = J__ViewGroup__drawChildrenInOrder(env, wrapper->jobj, canvas, time);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	for (GtkWidget *child = drawn ? NULL : gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		if (!gtk_widget_get_mapped(child))
 			continue;
 		jobject view = WRAPPER_IS_WIDGET(child) && WRAPPER_WIDGET(child)->jobj ? (*env)->NewLocalRef(env, WRAPPER_WIDGET(child)->jobj) : NULL;

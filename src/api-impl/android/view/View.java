@@ -1507,16 +1507,14 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 				topPadding = paddingVertical;
 				bottomPadding = paddingVertical;
 			}
-
-			if (paddingHorizontal < 0) {
-				/* like AOSP, start/end override left/right once resolved */
-				if (paddingStart >= 0)
-					userPaddingStart = paddingStart;
-
-				if (paddingEnd >= 0)
-					userPaddingEnd = paddingEnd;
-			}
 		}
+		/* AOSP: start/end override the other paddings once resolved, also android:padding; in apps without
+		 * android:supportsRtl they only stand in for a left/right that is not defined */
+		boolean relativeWins = hasRtlSupport();
+		if (paddingStart >= 0 && (relativeWins || !leftPaddingDefined))
+			userPaddingStart = paddingStart;
+		if (paddingEnd >= 0 && (relativeWins || !rightPaddingDefined))
+			userPaddingEnd = paddingEnd;
 		if (leftPaddingDefined)
 			userPaddingLeftInitial = leftPadding;
 		if (rightPaddingDefined)
