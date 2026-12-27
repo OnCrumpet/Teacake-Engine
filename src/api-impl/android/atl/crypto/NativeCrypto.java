@@ -15,6 +15,22 @@ final class NativeCrypto {
 	static final int SHA384 = 4;
 	static final int SHA512 = 5;
 
+	static final String[] DIGESTS = {"MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512"};
+	static final int[] DIGEST_SIZES = {16, 20, 28, 32, 48, 64};
+	private static final String[] DIGEST_OIDS = {"1.2.840.113549.2.5", "1.3.14.3.2.26", "2.16.840.1.101.3.4.2.4",
+	                                             "2.16.840.1.101.3.4.2.1", "2.16.840.1.101.3.4.2.2", "2.16.840.1.101.3.4.2.3"};
+
+	/** the digest of an algorithm name in parameters */
+	static int digest(String name) throws java.security.InvalidAlgorithmParameterException {
+		String upper = name.toUpperCase(java.util.Locale.US);
+		for (int i = 0; i < DIGESTS.length; i++)
+			if (upper.equals(DIGESTS[i]) || upper.equals(DIGESTS[i].replace("-", "")) || upper.equals(DIGEST_OIDS[i]))
+				return i;
+		if (upper.equals("SHA"))
+			return SHA1;
+		throw new java.security.InvalidAlgorithmParameterException("Unsupported digest algorithm: " + name);
+	}
+
 	static native long EVP_MD_CTX_create(int md);
 	static native void EVP_DigestUpdate(long ctx, byte[] input, int offset, int len);
 	/** writes the digest and starts over; returns its length */
@@ -66,9 +82,24 @@ final class NativeCrypto {
 	static native byte[] ED25519_sign(byte[] privateKey, byte[] message);
 	static native boolean ED25519_verify(byte[] publicKey, byte[] message, byte[] signature);
 
-	/** PKCS#1 v1.5, or PSS with MGF1 of the digest mgfMd and the salt length */
-	static native byte[] RSA_sign(byte[] pkcs8, int md, boolean pss, int mgfMd, int saltLength, byte[] digest);
-	static native boolean RSA_verify(byte[] x509, int md, boolean pss, int mgfMd, int saltLength, byte[] digest, byte[] signature);
+	/** {PKCS#8, X.509} */
+	static native byte[][] RSA_generate_key(int bits, byte[] publicExponent);
+	static native byte[][] EC_generate_key(String curve);
+	static native boolean EC_curve_exists(String curve);
+	/** null if the keys do not fit together */
+	static native byte[] ECDH(byte[] pkcs8, byte[] x509);
+
+	/** ECDSA, or RSA with PKCS#1 v1.5 or, for pss, PSS with MGF1 of the digest mgfMd and the salt length */
+	static native byte[] EVP_PKEY_sign(byte[] pkcs8, int md, boolean pss, int mgfMd, int saltLength, byte[] digest);
+	static native boolean EVP_PKEY_verify(byte[] x509, int md, boolean pss, int mgfMd, int saltLength, byte[] digest, byte[] signature);
+
+	static final int RSA_PKCS1_PADDING = 0;
+	static final int RSA_NO_PADDING = 1;
+	static final int RSA_OAEP_PADDING = 2;
+
+	/** encrypting with a private key makes the block of a signature, decrypting with a public one opens it */
+	static native byte[] RSA_crypt(byte[] key, boolean privateKey, boolean encrypt, int padding, int md, int mgfMd, byte[] label, byte[] input)
+	    throws javax.crypto.BadPaddingException, javax.crypto.IllegalBlockSizeException;
 
 	static native byte[] Scrypt_generate_key(byte[] password, byte[] salt, int n, int r, int p, int length);
 

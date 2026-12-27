@@ -4,30 +4,22 @@ import java.security.AlgorithmParameters;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.InvalidParameterException;
-import java.security.Key;
-import java.security.KeyFactory;
 import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.ProviderException;
 import java.security.PublicKey;
 import java.security.SignatureException;
 import java.security.SignatureSpi;
-import java.security.interfaces.RSAKey;
 import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PSSParameterSpec;
-import java.util.Locale;
 
 /**
- * RSA signatures in libcrypto, like Conscrypt's OpenSSLSignature: those that Android's Bouncy Castle does not have
- * (the PSS ones and SHA224withRSA).
+ * RSA and ECDSA signatures in libcrypto, like Conscrypt's OpenSSLSignature. Android's Bouncy Castle lacks the PSS ones
+ * and computes the others in Java, which is slow with a private key.
  */
-public abstract class OpenSSLRSASignature extends SignatureSpi {
-	private static final String[] DIGESTS = {"MD5", "SHA-1", "SHA-224", "SHA-256", "SHA-384", "SHA-512"};
-	private static final String[] DIGEST_OIDS = {"1.2.840.113549.2.5", "1.3.14.3.2.26", "2.16.840.1.101.3.4.2.4",
-	                                             "2.16.840.1.101.3.4.2.1", "2.16.840.1.101.3.4.2.2", "2.16.840.1.101.3.4.2.3"};
-	private static final int[] SIZES = {16, 20, 28, 32, 48, 64};
-
+public abstract class OpenSSLSignature extends SignatureSpi {
+	private final String algorithm; // of the key
 	private final int md;
 	private final boolean pss;
 	private int mgfMd;
@@ -36,41 +28,25 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 	private byte[] privateKey; // PKCS#8
 	private byte[] publicKey; // X.509
 
-	private OpenSSLRSASignature(int md, boolean pss) {
+	private OpenSSLSignature(String algorithm, int md, boolean pss) {
+		this.algorithm = algorithm;
 		this.md = md;
 		this.pss = pss;
 		this.mgfMd = md;
-		this.saltLength = SIZES[md];
+		this.saltLength = NativeCrypto.DIGEST_SIZES[md];
 		this.ctx = NativeCrypto.EVP_MD_CTX_create(md);
-	}
-
-	/* the encoded key; of a key that only has the numbers through the RSA key factory */
-	private static byte[] encoded(Key key, String format) throws InvalidKeyException {
-		if (!(key instanceof RSAKey) && !(key != null && "RSA".equalsIgnoreCase(key.getAlgorithm())))
-			throw new InvalidKeyException("Need RSA key; was " + (key == null ? null : key.getClass().getName()));
-		byte[] bytes = format.equals(key.getFormat()) ? key.getEncoded() : null;
-		if (bytes == null) {
-			try {
-				bytes = KeyFactory.getInstance("RSA").translateKey(key).getEncoded();
-			} catch (GeneralSecurityException e) {
-				throw new InvalidKeyException("Key cannot be encoded", e);
-			}
-		}
-		if (bytes == null)
-			throw new InvalidKeyException("Key cannot be encoded");
-		return bytes;
 	}
 
 	@Override
 	protected void engineInitSign(PrivateKey key) throws InvalidKeyException {
-		privateKey = encoded(key, "PKCS#8");
+		privateKey = NativeKeys.encoded(key, algorithm);
 		publicKey = null;
 		NativeCrypto.EVP_DigestReset(ctx);
 	}
 
 	@Override
 	protected void engineInitVerify(PublicKey key) throws InvalidKeyException {
-		publicKey = encoded(key, "X.509");
+		publicKey = NativeKeys.encoded(key, algorithm);
 		privateKey = null;
 		NativeCrypto.EVP_DigestReset(ctx);
 	}
@@ -86,7 +62,7 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 	}
 
 	private byte[] digest() {
-		byte[] digest = new byte[SIZES[md]];
+		byte[] digest = new byte[NativeCrypto.DIGEST_SIZES[md]];
 		NativeCrypto.EVP_DigestFinal(ctx, digest, 0); // also starts over
 		return digest;
 	}
@@ -96,7 +72,7 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 		if (privateKey == null)
 			throw new SignatureException("Not initialized for signing");
 		try {
-			return NativeCrypto.RSA_sign(privateKey, md, pss, mgfMd, saltLength, digest());
+			return NativeCrypto.EVP_PKEY_sign(privateKey, md, pss, mgfMd, saltLength, digest());
 		} catch (RuntimeException e) {
 			throw new SignatureException(e);
 		}
@@ -107,20 +83,10 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 		if (publicKey == null)
 			throw new SignatureException("Not initialized for verifying");
 		try {
-			return NativeCrypto.RSA_verify(publicKey, md, pss, mgfMd, saltLength, digest(), signature);
+			return NativeCrypto.EVP_PKEY_verify(publicKey, md, pss, mgfMd, saltLength, digest(), signature);
 		} catch (RuntimeException e) {
 			throw new SignatureException(e);
 		}
-	}
-
-	private static int digestIndex(String name) throws InvalidAlgorithmParameterException {
-		String upper = name.toUpperCase(Locale.US);
-		for (int i = 0; i < DIGESTS.length; i++)
-			if (upper.equals(DIGESTS[i]) || upper.equals(DIGESTS[i].replace("-", "")) || upper.equals(DIGEST_OIDS[i]))
-				return i;
-		if (upper.equals("SHA"))
-			return NativeCrypto.SHA1;
-		throw new InvalidAlgorithmParameterException("Unsupported digest algorithm: " + name);
 	}
 
 	@Override
@@ -133,7 +99,7 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 		if (!(params instanceof PSSParameterSpec))
 			throw new InvalidAlgorithmParameterException("Unsupported parameter: " + params + ". Only " + PSSParameterSpec.class.getName() + " supported");
 		PSSParameterSpec spec = (PSSParameterSpec)params;
-		if (digestIndex(spec.getDigestAlgorithm()) != md)
+		if (NativeCrypto.digest(spec.getDigestAlgorithm()) != md)
 			throw new InvalidAlgorithmParameterException("Changing content digest algorithm not supported");
 		String mgf = spec.getMGFAlgorithm();
 		if (!"MGF1".equalsIgnoreCase(mgf) && !"1.2.840.113549.1.1.8".equals(mgf))
@@ -142,7 +108,7 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 			throw new InvalidAlgorithmParameterException("Unsupported MGF parameters: " + spec.getMGFParameters() + ". Only " + MGF1ParameterSpec.class.getName() + " supported");
 		if (spec.getTrailerField() != 1)
 			throw new InvalidAlgorithmParameterException("Unsupported trailer field: " + spec.getTrailerField() + ". Only 1 supported");
-		mgfMd = digestIndex(((MGF1ParameterSpec)spec.getMGFParameters()).getDigestAlgorithm());
+		mgfMd = NativeCrypto.digest(((MGF1ParameterSpec)spec.getMGFParameters()).getDigestAlgorithm());
 		saltLength = spec.getSaltLength();
 	}
 
@@ -152,7 +118,7 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 			return null;
 		try {
 			AlgorithmParameters params = AlgorithmParameters.getInstance("PSS");
-			params.init(new PSSParameterSpec(DIGESTS[md], "MGF1", new MGF1ParameterSpec(DIGESTS[mgfMd]), saltLength, 1));
+			params.init(new PSSParameterSpec(NativeCrypto.DIGESTS[md], "MGF1", new MGF1ParameterSpec(NativeCrypto.DIGESTS[mgfMd]), saltLength, 1));
 			return params;
 		} catch (GeneralSecurityException e) {
 			throw new ProviderException("Failed to create PSS AlgorithmParameters", e);
@@ -181,27 +147,67 @@ public abstract class OpenSSLRSASignature extends SignatureSpi {
 		}
 	}
 
-	public static final class SHA224 extends OpenSSLRSASignature {
-		public SHA224() { super(NativeCrypto.SHA224, false); }
+	public static final class MD5RSA extends OpenSSLSignature {
+		public MD5RSA() { super("RSA", NativeCrypto.MD5, false); }
 	}
 
-	public static final class SHA1PSS extends OpenSSLRSASignature {
-		public SHA1PSS() { super(NativeCrypto.SHA1, true); }
+	public static final class SHA1RSA extends OpenSSLSignature {
+		public SHA1RSA() { super("RSA", NativeCrypto.SHA1, false); }
 	}
 
-	public static final class SHA224PSS extends OpenSSLRSASignature {
-		public SHA224PSS() { super(NativeCrypto.SHA224, true); }
+	public static final class SHA224RSA extends OpenSSLSignature {
+		public SHA224RSA() { super("RSA", NativeCrypto.SHA224, false); }
 	}
 
-	public static final class SHA256PSS extends OpenSSLRSASignature {
-		public SHA256PSS() { super(NativeCrypto.SHA256, true); }
+	public static final class SHA256RSA extends OpenSSLSignature {
+		public SHA256RSA() { super("RSA", NativeCrypto.SHA256, false); }
 	}
 
-	public static final class SHA384PSS extends OpenSSLRSASignature {
-		public SHA384PSS() { super(NativeCrypto.SHA384, true); }
+	public static final class SHA384RSA extends OpenSSLSignature {
+		public SHA384RSA() { super("RSA", NativeCrypto.SHA384, false); }
 	}
 
-	public static final class SHA512PSS extends OpenSSLRSASignature {
-		public SHA512PSS() { super(NativeCrypto.SHA512, true); }
+	public static final class SHA512RSA extends OpenSSLSignature {
+		public SHA512RSA() { super("RSA", NativeCrypto.SHA512, false); }
+	}
+
+	public static final class SHA1PSS extends OpenSSLSignature {
+		public SHA1PSS() { super("RSA", NativeCrypto.SHA1, true); }
+	}
+
+	public static final class SHA224PSS extends OpenSSLSignature {
+		public SHA224PSS() { super("RSA", NativeCrypto.SHA224, true); }
+	}
+
+	public static final class SHA256PSS extends OpenSSLSignature {
+		public SHA256PSS() { super("RSA", NativeCrypto.SHA256, true); }
+	}
+
+	public static final class SHA384PSS extends OpenSSLSignature {
+		public SHA384PSS() { super("RSA", NativeCrypto.SHA384, true); }
+	}
+
+	public static final class SHA512PSS extends OpenSSLSignature {
+		public SHA512PSS() { super("RSA", NativeCrypto.SHA512, true); }
+	}
+
+	public static final class SHA1ECDSA extends OpenSSLSignature {
+		public SHA1ECDSA() { super("EC", NativeCrypto.SHA1, false); }
+	}
+
+	public static final class SHA224ECDSA extends OpenSSLSignature {
+		public SHA224ECDSA() { super("EC", NativeCrypto.SHA224, false); }
+	}
+
+	public static final class SHA256ECDSA extends OpenSSLSignature {
+		public SHA256ECDSA() { super("EC", NativeCrypto.SHA256, false); }
+	}
+
+	public static final class SHA384ECDSA extends OpenSSLSignature {
+		public SHA384ECDSA() { super("EC", NativeCrypto.SHA384, false); }
+	}
+
+	public static final class SHA512ECDSA extends OpenSSLSignature {
+		public SHA512ECDSA() { super("EC", NativeCrypto.SHA512, false); }
 	}
 }

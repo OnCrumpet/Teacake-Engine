@@ -1,14 +1,16 @@
 package android.atl.crypto;
 
+import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
 import java.security.Provider;
 
 /**
  * The first security provider, as Conscrypt's ("AndroidOpenSSL") is on Android: digests, HMAC, AES (ECB, CBC, CTR,
- * GCM, GCM-SIV, CMAC), ChaCha20, SecureRandom, secret key generation, X25519, Ed25519 and RSA-PSS in OpenSSL's libcrypto, with Conscrypt's algorithm
+ * GCM, GCM-SIV, CMAC), ChaCha20, SecureRandom, key generation, RSA, ECDSA, ECDH, X25519 and Ed25519 in OpenSSL's libcrypto, with Conscrypt's algorithm
  * names, aliases and key constraints. Without it these come from Bouncy Castle, which computes them in Java; that is
  * much slower whenever Java runs slowly (interpreter, method trace, debugger), and an app that hashes or decrypts on
- * one thread then takes much longer for it than on Android. Other signatures, key agreement, key pairs and the rest
- * of what Conscrypt has stay with Bouncy Castle, also when an app removes that (see getService()).
+ * one thread then takes much longer for it than on Android. The rest of what Conscrypt has stays with Bouncy Castle,
+ * also when an app removes that (see getService()).
  */
 public final class OpenSSLProvider extends Provider {
 	private static final String PREFIX = OpenSSLProvider.class.getPackage().getName() + ".";
@@ -88,11 +90,38 @@ public final class OpenSSLProvider extends Provider {
 		for (String service : new String[] {"KeyAgreement.XDH", "Signature.EdDSA"})
 			put(service + " SupportedKeyFormats", "PKCS#8|X.509");
 
-		/* === RSA signatures that Bouncy Castle does not have === */
-		putRSASignature("SHA224withRSA", "SHA224", "SHA224withRSAEncryption", "SHA224/RSA", "1.2.840.113549.1.1.14", "OID.1.2.840.113549.1.1.14",
-		                "2.16.840.1.101.3.4.2.4with1.2.840.113549.1.1.1", "2.16.840.1.101.3.4.2.4with1.2.840.113549.1.1.14");
-		for (String digest : new String[] {"SHA1", "SHA224", "SHA256", "SHA384", "SHA512"})
-			putRSASignature(digest + "withRSA/PSS", digest + "PSS", digest + "withRSAandMGF1");
+		/* === RSA and EC === (the keys are Bouncy Castle's, whose key factories make them) */
+		put("KeyPairGenerator.RSA", PREFIX + "NativeKeys$RSAKeyPairGenerator");
+		putAliases("KeyPairGenerator", "RSA", "1.2.840.113549.1.1.1", "1.2.840.113549.1.1.7", "2.5.8.1.1");
+		put("KeyPairGenerator.EC", PREFIX + "NativeKeys$ECKeyPairGenerator");
+		putAliases("KeyPairGenerator", "EC", "1.2.840.10045.2.1", "1.3.133.16.840.63.0.2");
+		put("KeyAgreement.ECDH", PREFIX + "NativeKeys$ECDHKeyAgreement");
+		put("KeyAgreement.ECDH SupportedKeyClasses", EC_KEYS);
+
+		final String rsa = "1.2.840.113549.1.1.", ecdsa = "1.2.840.10045.4.", sha = "2.16.840.1.101.3.4.2.";
+		putRSASignature("MD5", rsa + "4", "1.2.840.113549.2.5");
+		putRSASignature("SHA1", rsa + "5", "1.3.14.3.2.26");
+		putAliases("Signature", "SHA1withRSA", "SHA-1/RSA", "1.3.14.3.2.29", "OID.1.3.14.3.2.29");
+		putRSASignature("SHA224", rsa + "14", sha + "4");
+		putRSASignature("SHA256", rsa + "11", sha + "1");
+		putRSASignature("SHA384", rsa + "12", sha + "2");
+		putRSASignature("SHA512", rsa + "13", sha + "3");
+		putECDSASignature("SHA1", ecdsa + "1", "1.3.14.3.2.26");
+		putAliases("Signature", "SHA1withECDSA", "ECDSA", "ECDSAwithSHA1");
+		putECDSASignature("SHA224", ecdsa + "3.1", sha + "4");
+		putECDSASignature("SHA256", ecdsa + "3.2", sha + "1");
+		putECDSASignature("SHA384", ecdsa + "3.3", sha + "2");
+		putECDSASignature("SHA512", ecdsa + "3.4", sha + "3");
+		for (String digest : new String[] {"SHA1", "SHA224", "SHA256", "SHA384", "SHA512"}) {
+			putSignature(digest + "withRSA/PSS", digest + "PSS", RSA_KEYS);
+			putAliases("Signature", digest + "withRSA/PSS", digest + "withRSAandMGF1");
+		}
+
+		putRSACipher("NoPadding", "Raw");
+		putRSACipher("PKCS1Padding", "PKCS1");
+		putRSACipher("OAEPPadding", "OAEP_SHA1");
+		for (String digest : new String[] {"1", "224", "256", "384", "512"})
+			putRSACipher("OAEPWithSHA-" + digest + "AndMGF1Padding", "OAEP_SHA" + digest);
 
 		/* === SecureRandom === (the provider's only one, hence also what new SecureRandom() gets) */
 		put("SecureRandom.SHA1PRNG", PREFIX + "OpenSSLRandom");
@@ -147,7 +176,25 @@ public final class OpenSSLProvider extends Provider {
 	    "AlgorithmParameters", "CertificateFactory", "Cipher", "KeyAgreement", "KeyFactory", "KeyPairGenerator", "Signature");
 
 	private static final String BC_CLASS = "com.android.org.bouncycastle.jce.provider.BouncyCastleProvider";
-	private Provider bouncyCastle;
+	private static Provider bouncyCastle;
+
+	/* the system's Bouncy Castle, also when an app removed it or put its own copy in its place */
+	private static synchronized Provider bouncyCastle() throws ReflectiveOperationException {
+		Provider bc = java.security.Security.getProvider("BC");
+		if (bc != null && bc.getClass().getName().equals(BC_CLASS))
+			return bc;
+		if (bouncyCastle == null)
+			bouncyCastle = (Provider)Class.forName(BC_CLASS).newInstance();
+		return bouncyCastle;
+	}
+
+	static KeyFactory bouncyCastleKeyFactory(String algorithm) throws NoSuchAlgorithmException {
+		try {
+			return KeyFactory.getInstance(algorithm, bouncyCastle());
+		} catch (ReflectiveOperationException e) {
+			throw new NoSuchAlgorithmException(e);
+		}
+	}
 
 	/* Apps remove the system's provider "BC" to put their own copy of Bouncy Castle in its place (F-Droid Nearby). On
 	 * Android they still get RSA and EC keys from Conscrypt then. */
@@ -159,15 +206,11 @@ public final class OpenSSLProvider extends Provider {
 		Provider bc = java.security.Security.getProvider("BC");
 		if (bc != null && bc.getClass().getName().equals(BC_CLASS))
 			return null; // it is asked next
-		synchronized (this) {
-			try {
-				if (bouncyCastle == null)
-					bouncyCastle = (Provider)Class.forName(BC_CLASS).newInstance();
-			} catch (ReflectiveOperationException e) {
-				return null;
-			}
+		try {
+			return bouncyCastle().getService(type, algorithm);
+		} catch (ReflectiveOperationException e) {
+			return null;
 		}
-		return bouncyCastle.getService(type, algorithm);
 	}
 
 	private void putAliases(String type, String algorithm, String... aliases) {
@@ -181,11 +224,33 @@ public final class OpenSSLProvider extends Provider {
 		put("Cipher." + transformation + " SupportedKeyFormats", "RAW");
 	}
 
-	/* like Conscrypt: only encodable keys, so AndroidKeyStore's private keys go to their own provider */
-	private void putRSASignature(String algorithm, String className, String... aliases) {
-		put("Signature." + algorithm, PREFIX + "OpenSSLRSASignature$" + className);
-		put("Signature." + algorithm + " SupportedKeyFormats", "PKCS#8|X.509");
-		putAliases("Signature", algorithm, aliases);
+	/* Keys with the numbers for libcrypto: AndroidKeyStore's private keys have their own provider, and an RSA key without
+	 * its primes stays with Bouncy Castle */
+	private static final String RSA_KEYS = "java.security.interfaces.RSAPrivateCrtKey|java.security.interfaces.RSAPublicKey";
+	private static final String EC_KEYS = "java.security.interfaces.ECPrivateKey|java.security.interfaces.ECPublicKey";
+
+	private void putSignature(String algorithm, String className, String keyClasses) {
+		put("Signature." + algorithm, PREFIX + "OpenSSLSignature$" + className);
+		put("Signature." + algorithm + " SupportedKeyClasses", keyClasses);
+	}
+
+	private void putRSASignature(String digest, String oid, String digestOid) {
+		String algorithm = digest + "withRSA";
+		putSignature(algorithm, digest + "RSA", RSA_KEYS);
+		putAliases("Signature", algorithm, algorithm + "Encryption", digest + "/RSA", oid, "OID." + oid,
+		           digestOid + "with1.2.840.113549.1.1.1", digestOid + "with" + oid);
+	}
+
+	private void putECDSASignature(String digest, String oid, String digestOid) {
+		String algorithm = digest + "withECDSA";
+		putSignature(algorithm, digest + "ECDSA", EC_KEYS);
+		putAliases("Signature", algorithm, digest + "/ECDSA", oid, "OID." + oid, digestOid + "with1.2.840.10045.2.1");
+	}
+
+	private void putRSACipher(String padding, String className) {
+		put("Cipher.RSA/ECB/" + padding, PREFIX + "RSACipher$" + className);
+		put("Cipher.RSA/ECB/" + padding + " SupportedKeyClasses", RSA_KEYS);
+		put("Alg.Alias.Cipher.RSA/None/" + padding, "RSA/ECB/" + padding);
 	}
 
 	private void putMac(String algorithm, String... aliases) {

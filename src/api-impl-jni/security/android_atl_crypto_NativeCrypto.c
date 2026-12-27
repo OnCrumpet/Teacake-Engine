@@ -5,12 +5,14 @@
  */
 
 #include <errno.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/random.h>
 
 #include <openssl/core_names.h>
+#include <openssl/ec.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/proverr.h>
@@ -512,16 +514,16 @@ JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_ED25519_1verify(
 	return ok;
 }
 
-/* ---- RSA signatures ---- */
+/* ---- RSA and EC ---- */
 
-/* a context for signing (private key as PKCS#8) or verifying (public key as X.509) a digest */
-static EVP_PKEY_CTX *rsa_context(JNIEnv *env, jboolean sign, jbyteArray encoded_key, jint md, jboolean pss, jint mgf_md, jint salt_length)
+/* the key from PKCS#8 (private) or X.509 (public); NULL without an exception if it is neither */
+static EVP_PKEY *parse_key(JNIEnv *env, jboolean private, jbyteArray encoded)
 {
-	jsize len = (*env)->GetArrayLength(env, encoded_key);
-	jbyte *bytes = (*env)->GetByteArrayElements(env, encoded_key, NULL);
+	jsize len = (*env)->GetArrayLength(env, encoded);
+	jbyte *bytes = (*env)->GetByteArrayElements(env, encoded, NULL);
 	const unsigned char *p = (const unsigned char *)bytes;
 	EVP_PKEY *key = NULL;
-	if (sign) {
+	if (private) {
 		PKCS8_PRIV_KEY_INFO *info = d2i_PKCS8_PRIV_KEY_INFO(NULL, &p, len);
 		if (info)
 			key = EVP_PKCS82PKEY(info);
@@ -529,22 +531,121 @@ static EVP_PKEY_CTX *rsa_context(JNIEnv *env, jboolean sign, jbyteArray encoded_
 	} else {
 		key = d2i_PUBKEY(NULL, &p, len);
 	}
-	(*env)->ReleaseByteArrayElements(env, encoded_key, bytes, JNI_ABORT);
+	(*env)->ReleaseByteArrayElements(env, encoded, bytes, JNI_ABORT);
+	return key;
+}
+
+/* {PKCS#8, X.509}; frees the key */
+static jobjectArray marshal_key_pair(JNIEnv *env, EVP_PKEY *key)
+{
+	unsigned char *private = NULL, *public = NULL;
+	PKCS8_PRIV_KEY_INFO *info = key ? EVP_PKEY2PKCS8(key) : NULL;
+	int private_len = info ? i2d_PKCS8_PRIV_KEY_INFO(info, &private) : 0;
+	int public_len = info ? i2d_PUBKEY(key, &public) : 0;
+	jobjectArray result = NULL;
+	if (private_len > 0 && public_len > 0) {
+		result = (*env)->NewObjectArray(env, 2, (*env)->FindClass(env, "[B"), NULL);
+		if (result) {
+			(*env)->SetObjectArrayElement(env, result, 0, new_bytes(env, private, private_len));
+			(*env)->SetObjectArrayElement(env, result, 1, new_bytes(env, public, public_len));
+		}
+	} else {
+		throw_openssl(env, "java/lang/RuntimeException", "key generation");
+	}
+	if (private)
+		OPENSSL_clear_free(private, private_len);
+	OPENSSL_free(public);
+	PKCS8_PRIV_KEY_INFO_free(info);
+	EVP_PKEY_free(key);
+	return result;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1generate_1key(JNIEnv *env, jclass clazz, jint bits, jbyteArray public_exponent)
+{
+	jbyte *exponent_bytes = (*env)->GetByteArrayElements(env, public_exponent, NULL);
+	BIGNUM *exponent = BN_bin2bn((unsigned char *)exponent_bytes, (*env)->GetArrayLength(env, public_exponent), NULL);
+	(*env)->ReleaseByteArrayElements(env, public_exponent, exponent_bytes, JNI_ABORT);
+	EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, NULL);
+	EVP_PKEY *key = NULL;
+	if (ctx && exponent && EVP_PKEY_keygen_init(ctx) > 0 && EVP_PKEY_CTX_set_rsa_keygen_bits(ctx, bits) > 0 &&
+	    EVP_PKEY_CTX_set1_rsa_keygen_pubexp(ctx, exponent) > 0 && EVP_PKEY_generate(ctx, &key) <= 0)
+		key = NULL;
+	EVP_PKEY_CTX_free(ctx);
+	BN_free(exponent);
+	return marshal_key_pair(env, key);
+}
+
+/* by its name, NIST's name or its OID */
+static int curve_nid(JNIEnv *env, jstring curve)
+{
+	const char *name = (*env)->GetStringUTFChars(env, curve, NULL);
+	int nid = EC_curve_nist2nid(name);
+	if (nid == NID_undef)
+		nid = OBJ_txt2nid(name);
+	(*env)->ReleaseStringUTFChars(env, curve, name);
+	ERR_clear_error();
+	return nid;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_EC_1curve_1exists(JNIEnv *env, jclass clazz, jstring curve)
+{
+	int nid = curve_nid(env, curve);
+	EC_GROUP *group = nid != NID_undef ? EC_GROUP_new_by_curve_name(nid) : NULL;
+	bool exists = group != NULL;
+	EC_GROUP_free(group);
+	ERR_clear_error();
+	return exists;
+}
+
+JNIEXPORT jobjectArray JNICALL Java_android_atl_crypto_NativeCrypto_EC_1generate_1key(JNIEnv *env, jclass clazz, jstring curve)
+{
+	EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_EC, NULL);
+	EVP_PKEY *key = NULL;
+	if (ctx && EVP_PKEY_keygen_init(ctx) > 0 && EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, curve_nid(env, curve)) > 0 &&
+	    EVP_PKEY_generate(ctx, &key) <= 0)
+		key = NULL;
+	EVP_PKEY_CTX_free(ctx);
+	return marshal_key_pair(env, key);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_ECDH(JNIEnv *env, jclass clazz, jbyteArray pkcs8, jbyteArray x509)
+{
+	EVP_PKEY *own = parse_key(env, JNI_TRUE, pkcs8);
+	EVP_PKEY *peer = own ? parse_key(env, JNI_FALSE, x509) : NULL;
+	EVP_PKEY_CTX *ctx = peer ? EVP_PKEY_CTX_new(own, NULL) : NULL;
+	unsigned char secret[66 + 6]; // the largest curves have 571 bits
+	size_t len = sizeof(secret);
+	jbyteArray result = NULL;
+	if (ctx && EVP_PKEY_derive_init(ctx) > 0 && EVP_PKEY_derive_set_peer(ctx, peer) > 0 && EVP_PKEY_derive(ctx, secret, &len) > 0)
+		result = new_bytes(env, secret, len);
+	ERR_clear_error();
+	OPENSSL_cleanse(secret, sizeof(secret));
+	EVP_PKEY_CTX_free(ctx);
+	EVP_PKEY_free(peer);
+	EVP_PKEY_free(own);
+	return result;
+}
+
+/* a context for signing (private key as PKCS#8) or verifying (public key as X.509) a digest */
+static EVP_PKEY_CTX *signature_context(JNIEnv *env, jboolean sign, jbyteArray encoded_key, jint md, jboolean pss, jint mgf_md, jint salt_length)
+{
+	EVP_PKEY *key = parse_key(env, sign, encoded_key);
 	EVP_PKEY_CTX *ctx = key ? EVP_PKEY_CTX_new(key, NULL) : NULL;
+	bool rsa = key && EVP_PKEY_get_base_id(key) == EVP_PKEY_RSA;
 	EVP_PKEY_free(key); // the context keeps its own reference
 	if (ctx && (sign ? EVP_PKEY_sign_init(ctx) : EVP_PKEY_verify_init(ctx)) > 0 &&
-	    EVP_PKEY_CTX_set_rsa_padding(ctx, pss ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) > 0 &&
+	    (!rsa || EVP_PKEY_CTX_set_rsa_padding(ctx, pss ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) > 0) &&
 	    EVP_PKEY_CTX_set_signature_md(ctx, get_md(md)) > 0 &&
 	    (!pss || (EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, get_md(mgf_md)) > 0 && EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, salt_length) > 0)))
 		return ctx;
 	EVP_PKEY_CTX_free(ctx);
-	throw_openssl(env, "java/lang/RuntimeException", "RSA key");
+	throw_openssl(env, "java/lang/RuntimeException", "signature key");
 	return NULL;
 }
 
-JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1sign(JNIEnv *env, jclass clazz, jbyteArray pkcs8, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest)
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1sign(JNIEnv *env, jclass clazz, jbyteArray pkcs8, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest)
 {
-	EVP_PKEY_CTX *ctx = rsa_context(env, JNI_TRUE, pkcs8, md, pss, mgf_md, salt_length);
+	EVP_PKEY_CTX *ctx = signature_context(env, JNI_TRUE, pkcs8, md, pss, mgf_md, salt_length);
 	if (!ctx)
 		return NULL;
 	unsigned char digest_bytes[EVP_MAX_MD_SIZE];
@@ -564,9 +665,9 @@ JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1sign(JNIE
 	return result;
 }
 
-JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1verify(JNIEnv *env, jclass clazz, jbyteArray x509, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest, jbyteArray signature)
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1verify(JNIEnv *env, jclass clazz, jbyteArray x509, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest, jbyteArray signature)
 {
-	EVP_PKEY_CTX *ctx = rsa_context(env, JNI_FALSE, x509, md, pss, mgf_md, salt_length);
+	EVP_PKEY_CTX *ctx = signature_context(env, JNI_FALSE, x509, md, pss, mgf_md, salt_length);
 	if (!ctx)
 		return JNI_FALSE;
 	jbyte *digest_bytes = (*env)->GetByteArrayElements(env, digest, NULL);
@@ -578,6 +679,48 @@ JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1verify(JNIE
 	EVP_PKEY_CTX_free(ctx);
 	ERR_clear_error();
 	return ok;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1crypt(JNIEnv *env, jclass clazz, jbyteArray encoded_key, jboolean private, jboolean encrypt, jint padding, jint md, jint mgf_md, jbyteArray label, jbyteArray input)
+{
+	static const int paddings[] = {RSA_PKCS1_PADDING, RSA_NO_PADDING, RSA_PKCS1_OAEP_PADDING}; // as NativeCrypto.RSA_*_PADDING
+	EVP_PKEY *key = parse_key(env, private, encoded_key);
+	size_t len = key ? EVP_PKEY_get_size(key) : 0;
+	EVP_PKEY_CTX *ctx = key ? EVP_PKEY_CTX_new(key, NULL) : NULL;
+	EVP_PKEY_free(key); // the context keeps its own reference
+	/* the block of a signature is made with the private key and opened with the public one */
+	int (*init)(EVP_PKEY_CTX *) = encrypt ? (private ? EVP_PKEY_sign_init : EVP_PKEY_encrypt_init)
+	                                      : (private ? EVP_PKEY_decrypt_init : EVP_PKEY_verify_recover_init);
+	int (*crypt)(EVP_PKEY_CTX *, unsigned char *, size_t *, const unsigned char *, size_t) =
+	    encrypt ? (private ? EVP_PKEY_sign : EVP_PKEY_encrypt) : (private ? EVP_PKEY_decrypt : EVP_PKEY_verify_recover);
+	int ok = ctx && init(ctx) > 0 && EVP_PKEY_CTX_set_rsa_padding(ctx, paddings[padding]) > 0;
+	if (ok && padding == 2) {
+		ok = EVP_PKEY_CTX_set_rsa_oaep_md(ctx, get_md(md)) > 0 && EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, get_md(mgf_md)) > 0;
+		jsize label_len = label ? (*env)->GetArrayLength(env, label) : 0;
+		if (ok && label_len) {
+			unsigned char *label_bytes = OPENSSL_malloc(label_len); // the context takes it
+			(*env)->GetByteArrayRegion(env, label, 0, label_len, (jbyte *)label_bytes);
+			ok = EVP_PKEY_CTX_set0_rsa_oaep_label(ctx, label_bytes, label_len) > 0;
+		}
+	}
+	/* a wrong key is an error, as in BoringSSL; OpenSSL would make up a text instead */
+	if (ok && padding == 0 && private && !encrypt)
+		EVP_PKEY_CTX_ctrl_str(ctx, "rsa_pkcs1_implicit_rejection", "0");
+	unsigned char *output = ok ? malloc(len) : NULL;
+	jbyte *input_bytes = (*env)->GetByteArrayElements(env, input, NULL);
+	if (output)
+		ok = crypt(ctx, output, &len, (unsigned char *)input_bytes, (*env)->GetArrayLength(env, input)) > 0;
+	(*env)->ReleaseByteArrayElements(env, input, input_bytes, JNI_ABORT);
+	jbyteArray result = NULL;
+	if (output && ok)
+		result = new_bytes(env, output, len);
+	else if (!ctx)
+		throw_openssl(env, "java/lang/RuntimeException", "RSA key");
+	else
+		throw_openssl(env, encrypt ? "javax/crypto/IllegalBlockSizeException" : "javax/crypto/BadPaddingException", "RSA");
+	free(output);
+	EVP_PKEY_CTX_free(ctx);
+	return result;
 }
 
 /* ---- scrypt ---- */
