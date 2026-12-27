@@ -19,6 +19,7 @@ JNIEXPORT jlong JNICALL Java_android_text_Layout_native_1constructor(JNIEnv *env
 	pango_layout_set_text(layout, str ? str : "", -1);
 	g_free(str);
 	android_paint_apply_text_decoration(layout, android_paint);
+	pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR); // Android breaks a word that is wider than the layout
 	pango_layout_set_width(layout, width == -1 ? -1 : width * PANGO_SCALE);
 	return _INTPTR(layout);
 }
