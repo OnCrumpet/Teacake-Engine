@@ -2020,10 +2020,11 @@ JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventPropagation(JN
 
 /* whether GTK delivers the event the Java dispatch is handling to this view's widget: GTK gives it only to the
  * widget it picked under the pointer and to that widget's ancestors, so a native widget lying below another view
- * (a full-size overlay that the Java dispatch passed because it did not consume the touch) does not get it */
+ * (a full-size overlay that the Java dispatch passed because it did not consume the touch) does not get it. Neither does
+ * the GtkText of an EditText get a touch on the padding around it */
 JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventReaches(JNIEnv *env, jobject this)
 {
-	GtkWidget *widget = GTK_WIDGET(_PTR(_GET_LONG_FIELD(this, "widget")));
+	GtkWidget *widget = atl_edit_inner(GTK_WIDGET(_PTR(_GET_LONG_FIELD(this, "widget"))));
 	GtkNative *native = gtk_widget_get_native(widget);
 	double x, y, off_x, off_y;
 	if (!java_dispatch_event || !native || !gdk_event_get_position(java_dispatch_event, &x, &y))

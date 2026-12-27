@@ -561,6 +561,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 	// directly, or alternatively put a VT into absolute-positioning mode that only
 	// reads the raw screen-coordinate x/y values.
 	private int mNestedYOffset = 0;
+	private final int[] mScrollOffset = new int[2];
+	private final int[] mScrollConsumed = new int[2];
 
 	// True when the popup should be hidden because of a call to
 	// dispatchDisplayHint()
@@ -1529,7 +1531,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 	}
 
 	protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {
-		// super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+		super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
 		if (gainFocus && mSelectedPosition < 0 && !isInTouchMode()) {
 			if (!isAttachedToWindow() && mAdapter != null) {
 				// Data may have changed while we were detached and it's valid
@@ -1978,7 +1980,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 	@Override
 	protected void dispatchDraw(Canvas canvas) {
 		int saveCount = 0;
-		final boolean clipToPadding = false; // (mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK;
+		final boolean clipToPadding = getClipToPadding() && (paddingLeft | paddingTop | paddingRight | paddingBottom) != 0;
 		if (clipToPadding) {
 			saveCount = canvas.save();
 			final int scrollX = getScrollX();
@@ -2790,9 +2792,8 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 		final int deltaY = y - mMotionY;
 		final int distance = Math.abs(deltaY);
 		final boolean overscroll = getScrollY() != 0;
-		if ((overscroll || distance > mTouchSlop) /*
-		    && (getNestedScrollAxes() & SCROLL_AXIS_VERTICAL) == 0 */
-		) {
+		if ((overscroll || distance > mTouchSlop)
+		    && (getNestedScrollAxes() & SCROLL_AXIS_VERTICAL) == 0) {
 			createScrollingCache();
 			if (overscroll) {
 				mTouchMode = TOUCH_MODE_OVERSCROLL;
@@ -2828,16 +2829,16 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 		if (mLastY == Integer.MIN_VALUE) {
 			rawDeltaY -= mMotionCorrection;
 		}
-		// if (dispatchNestedPreScroll(0, mLastY != Integer.MIN_VALUE ? mLastY - y : -rawDeltaY,
-		// 		mScrollConsumed, mScrollOffset)) {
-		// 	rawDeltaY += mScrollConsumed[1];
-		// 	scrollOffsetCorrection = -mScrollOffset[1];
-		// 	scrollConsumedCorrection = mScrollConsumed[1];
-		// 	if (vtev != null) {
-		// 		vtev.offsetLocation(0, mScrollOffset[1]);
-		// 		mNestedYOffset += mScrollOffset[1];
-		// 	}
-		// }
+		if (dispatchNestedPreScroll(0, mLastY != Integer.MIN_VALUE ? mLastY - y : -rawDeltaY,
+				mScrollConsumed, mScrollOffset)) {
+			rawDeltaY += mScrollConsumed[1];
+			scrollOffsetCorrection = -mScrollOffset[1];
+			scrollConsumedCorrection = mScrollConsumed[1];
+			if (vtev != null) {
+				vtev.offsetLocation(0, mScrollOffset[1]);
+				mNestedYOffset += mScrollOffset[1];
+			}
+		}
 		final int deltaY = rawDeltaY;
 		int incrementalDeltaY =
 		    mLastY != Integer.MIN_VALUE ? y - mLastY + scrollConsumedCorrection : deltaY;
@@ -2872,11 +2873,11 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 					motionIndex = getChildCount() / 2;
 				}
 
-				// int motionViewPrevTop = 0;
+				int motionViewPrevTop = 0;
 				View motionView = this.getChildAt(motionIndex);
-				// if (motionView != null) {
-				// 	motionViewPrevTop = motionView.getTop();
-				// }
+				if (motionView != null) {
+					motionViewPrevTop = motionView.getTop();
+				}
 
 				// No need to do all this work if we're not going to move anyway
 				boolean atEdge = false;
@@ -2889,20 +2890,21 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 				if (motionView != null) {
 					// Check if the top of the motion view is where it is
 					// supposed to be
-					// final int motionViewRealTop = motionView.getTop();
+					final int motionViewRealTop = motionView.getTop();
 					if (atEdge) {
 						// Apply overscroll
 
-						// int overscroll = -incrementalDeltaY -
-						// 		(motionViewRealTop - motionViewPrevTop);
-						// if (dispatchNestedScroll(0, overscroll - incrementalDeltaY, 0, overscroll,
-						// 		mScrollOffset)) {
-						// 	lastYCorrection -= mScrollOffset[1];
-						// 	if (vtev != null) {
-						// 		vtev.offsetLocation(0, mScrollOffset[1]);
-						// 		mNestedYOffset += mScrollOffset[1];
-						// 	}
-						// } else {
+						int overscroll = -incrementalDeltaY -
+						                 (motionViewRealTop - motionViewPrevTop);
+						if (dispatchNestedScroll(0, overscroll - incrementalDeltaY, 0, overscroll,
+						                         mScrollOffset)) {
+							lastYCorrection -= mScrollOffset[1];
+							if (vtev != null) {
+								vtev.offsetLocation(0, mScrollOffset[1]);
+								mNestedYOffset += mScrollOffset[1];
+							}
+						}
+						// else {
 						// 	final boolean atOverscrollEdge = overScrollBy(0, overscroll,
 						// 			0, getScrollY(), 0, 0, 0, mOverscrollDistance, true);
 
@@ -3064,7 +3066,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			return false;
 		}
 
-		// startNestedScroll(SCROLL_AXIS_VERTICAL);
+		startNestedScroll(SCROLL_AXIS_VERTICAL);
 
 		// if (mFastScroll != null && mFastScroll.onTouchEvent(ev)) {
 		// 	return true;
@@ -3359,17 +3361,17 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 						          && firstChildTop == contentTop - mOverscrollDistance)
 						         || (mFirstPosition + childCount == mItemCount
 						             && lastChildBottom == contentBottom + mOverscrollDistance))) {
-							// if (!dispatchNestedPreFling(0, -initialVelocity)) {
-							if (mFlingRunnable == null) {
-								mFlingRunnable = new FlingRunnable();
+							if (!dispatchNestedPreFling(0, -initialVelocity)) {
+								if (mFlingRunnable == null) {
+									mFlingRunnable = new FlingRunnable();
+								}
+								reportScrollStateChange(OnScrollListener.SCROLL_STATE_FLING);
+								mFlingRunnable.start(-initialVelocity);
+								dispatchNestedFling(0, -initialVelocity, true);
+							} else {
+								mTouchMode = TOUCH_MODE_REST;
+								reportScrollStateChange(OnScrollListener.SCROLL_STATE_IDLE);
 							}
-							reportScrollStateChange(OnScrollListener.SCROLL_STATE_FLING);
-							mFlingRunnable.start(-initialVelocity);
-							// 	dispatchNestedFling(0, -initialVelocity, true);
-							// } else {
-							// 	mTouchMode = TOUCH_MODE_REST;
-							// 	reportScrollStateChange(OnScrollListener.SCROLL_STATE_IDLE);
-							// }
 						} else {
 							mTouchMode = TOUCH_MODE_REST;
 							reportScrollStateChange(OnScrollListener.SCROLL_STATE_IDLE);
@@ -3379,9 +3381,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 							if (mPositionScroller != null) {
 								mPositionScroller.stop();
 							}
-							// if (flingVelocity && !dispatchNestedPreFling(0, -initialVelocity)) {
-							// 	dispatchNestedFling(0, -initialVelocity, false);
-							// }
+							if (flingVelocity && !dispatchNestedPreFling(0, -initialVelocity)) {
+								dispatchNestedFling(0, -initialVelocity, false);
+							}
 						}
 					}
 				} else {
@@ -3524,28 +3526,28 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
 	@Override
 	public boolean onStartNestedScroll(View child, View target, int nestedScrollAxes) {
-		return ((nestedScrollAxes & 2 /*SCROLL_AXIS_VERTICAL*/) != 0);
+		return ((nestedScrollAxes & SCROLL_AXIS_VERTICAL) != 0);
 	}
 
-	// @Override
-	// public void onNestedScrollAccepted(View child, View target, int axes) {
-	// 	super.onNestedScrollAccepted(child, target, axes);
-	// 	startNestedScroll(SCROLL_AXIS_VERTICAL);
-	// }
+	@Override
+	public void onNestedScrollAccepted(View child, View target, int axes) {
+		super.onNestedScrollAccepted(child, target, axes);
+		startNestedScroll(SCROLL_AXIS_VERTICAL);
+	}
 
 	public void onNestedScroll(View target, int dxConsumed, int dyConsumed,
 	                           int dxUnconsumed, int dyUnconsumed) {
 		final int motionIndex = getChildCount() / 2;
 		final View motionView = getChildAt(motionIndex);
-		// final int oldTop = motionView != null ? motionView.getTop() : 0;
+		final int oldTop = motionView != null ? motionView.getTop() : 0;
 		if (motionView == null || trackMotionScroll(-dyUnconsumed, -dyUnconsumed)) {
-			// int myUnconsumed = dyUnconsumed;
-			// int myConsumed = 0;
-			// if (motionView != null) {
-			// 	myConsumed = motionView.getTop() - oldTop;
-			// 	myUnconsumed -= myConsumed;
-			// }
-			// dispatchNestedScroll(0, myConsumed, 0, myUnconsumed, null);
+			int myUnconsumed = dyUnconsumed;
+			int myConsumed = 0;
+			if (motionView != null) {
+				myConsumed = motionView.getTop() - oldTop;
+				myUnconsumed -= myConsumed;
+			}
+			dispatchNestedScroll(0, myConsumed, 0, myUnconsumed, null);
 		}
 	}
 
@@ -3558,13 +3560,12 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			if (mFlingRunnable == null) {
 				mFlingRunnable = new FlingRunnable();
 			}
-			// if (!dispatchNestedPreFling(0, velocityY)) {
-			mFlingRunnable.start((int)velocityY);
-			// }
+			if (!dispatchNestedPreFling(0, velocityY)) {
+				mFlingRunnable.start((int)velocityY);
+			}
 			return true;
 		}
-		// return dispatchNestedFling(velocityX, velocityY, consumed);
-		return false;
+		return dispatchNestedFling(velocityX, velocityY, consumed);
 	}
 
 	@Override
@@ -3706,7 +3707,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 				initOrResetVelocityTracker();
 				mVelocityTracker.addMovement(ev);
 				mNestedYOffset = 0;
-				// startNestedScroll(SCROLL_AXIS_VERTICAL);
+				startNestedScroll(SCROLL_AXIS_VERTICAL);
 				if (touchMode == TOUCH_MODE_FLING) {
 					return true;
 				}
@@ -4295,10 +4296,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 		// there is no effective padding.
 		int effectivePaddingTop = 0;
 		int effectivePaddingBottom = 0;
-		// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-		// 	effectivePaddingTop = listPadding.top;
-		// 	effectivePaddingBottom = listPadding.bottom;
-		// }
+		if (getClipToPadding()) {
+			effectivePaddingTop = listPadding.top;
+			effectivePaddingBottom = listPadding.bottom;
+		}
 
 		// FIXME account for grid vertical spacing too?
 		final int spaceAbove = effectivePaddingTop - firstTop;
@@ -4356,9 +4357,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
 		if (down) {
 			int top = -incrementalDeltaY;
-			// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-			// 	top += listPadding.top;
-			// }
+			if (getClipToPadding()) {
+				top += listPadding.top;
+			}
 			for (int i = 0; i < childCount; i++) {
 				final View child = getChildAt(i);
 				if (child.getBottom() >= top) {
@@ -4375,9 +4376,9 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			}
 		} else {
 			int bottom = getHeight() - incrementalDeltaY;
-			// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-			// 	bottom -= listPadding.bottom;
-			// }
+			if (getClipToPadding()) {
+				bottom -= listPadding.bottom;
+			}
 			for (int i = childCount - 1; i >= 0; i--) {
 				final View child = getChildAt(i);
 				if (child.getTop() <= bottom) {
@@ -4973,10 +4974,10 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 				if (mFiltered && mPopup != null && mPopup.isShowing()) {
 					if (event.getAction() == KeyEvent.ACTION_DOWN
 					    && event.getRepeatCount() == 0) {
-						// KeyEvent.DispatcherState state = getKeyDispatcherState();
-						// if (state != null) {
-						// 	state.startTracking(event, this);
-						// }
+						KeyEvent.DispatcherState state = getKeyDispatcherState();
+						if (state != null) {
+							state.startTracking(event, this);
+						}
 						handled = true;
 					} else if (event.getAction() == KeyEvent.ACTION_UP
 					           && event.isTracking() && !event.isCanceled()) {
@@ -5707,7 +5708,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 				return;
 			}
 
-			// scrap.dispatchStartTemporaryDetach();
+			scrap.dispatchStartTemporaryDetach();
 
 			// Don't scrap views that have transient state.
 			final boolean scrapHasTransientState = scrap.hasTransientState();
@@ -5784,7 +5785,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 
 					if (victim.hasTransientState()) {
 						// Store views with transient state for later use.
-						// victim.dispatchStartTemporaryDetach();
+						victim.dispatchStartTemporaryDetach();
 
 						if (mAdapter != null && mAdapterHasStableIds) {
 							if (mTransientStateViewsById == null) {
@@ -5812,7 +5813,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 							scrapViews = mScrapViews[whichScrap];
 						}
 
-						// victim.dispatchStartTemporaryDetach();
+						victim.dispatchStartTemporaryDetach();
 						lp.scrappedFromPosition = mFirstActivePosition + i;
 						scrapViews.add(victim);
 

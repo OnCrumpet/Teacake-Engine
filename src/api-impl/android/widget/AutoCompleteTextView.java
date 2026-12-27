@@ -777,18 +777,17 @@ public class AutoCompleteTextView extends EditText implements Filter.FilterListe
 			// special case for the back key, we do not even try to send it
 			// to the drop down list but instead, consume it immediately
 			if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-				// KeyEvent.DispatcherState state = getKeyDispatcherState();
-				// if (state != null) {
-				// 	state.startTracking(event, this);
-				// }
+				KeyEvent.DispatcherState state = getKeyDispatcherState();
+				if (state != null) {
+					state.startTracking(event, this);
+				}
 				return true;
 			} else if (event.getAction() == KeyEvent.ACTION_UP) {
-				// KeyEvent.DispatcherState state = getKeyDispatcherState();
-				// if (state != null) {
-				// 	state.handleUpEvent(event);
-				// }
-				/* ATL: no key dispatcher state that tracks the down event */
-				if (/*event.isTracking() &&*/ !event.isCanceled()) {
+				KeyEvent.DispatcherState state = getKeyDispatcherState();
+				if (state != null) {
+					state.handleUpEvent(event);
+				}
+				if (event.isTracking() && !event.isCanceled()) {
 					dismissDropDown();
 					return true;
 				}
@@ -1110,7 +1109,7 @@ public class AutoCompleteTextView extends EditText implements Filter.FilterListe
 		setText(text);
 		// make sure we keep the caret at the end of the text view
 		Editable spannable = getText();
-		// Selection.setSelection(spannable, spannable.length());
+		Selection.setSelection(spannable, spannable.length());
 	}
 
 	/** {@inheritDoc} */
@@ -1165,12 +1164,12 @@ public class AutoCompleteTextView extends EditText implements Filter.FilterListe
 	}
 
 	protected void onFocusChanged(boolean focused, int direction, Rect previouslyFocusedRect) {
-		// super.onFocusChanged(focused, direction, previouslyFocusedRect);
+		super.onFocusChanged(focused, direction, previouslyFocusedRect);
 
-		// if (isTemporarilyDetached()) {
-		// 	// If we are temporarily in the detach state, then do nothing.
-		// 	return;
-		// }
+		if (isTemporarilyDetached()) {
+			// If we are temporarily in the detach state, then do nothing.
+			return;
+		}
 
 		// Perform validation if the view is losing focus.
 		if (!focused) {

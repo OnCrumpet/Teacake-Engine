@@ -55,6 +55,7 @@ struct _AtlEdit {
 	int height_width, height, baseline, line_height;
 	guint width_serial;
 	int width;
+	int given_height; /* at the last allocation */
 };
 G_DEFINE_TYPE(AtlEdit, atl_edit, GTK_TYPE_WIDGET)
 
@@ -72,6 +73,10 @@ gboolean atl_edit_get_multiline(AtlEdit *edit)
 }
 
 /* ---- measuring ---- */
+
+/* the GtkTextView breaks its lines one pixel earlier than its width, to leave room for the cursor at a line's end
+ * (gtktextview.c, SPACE_FOR_CURSOR) */
+#define CURSOR_ROOM 1
 
 static PangoLayout *make_layout(AtlEdit *edit, int width)
 {
@@ -91,7 +96,7 @@ static void measure_height(AtlEdit *edit, int width)
 {
 	if (edit->height_serial == edit->serial && edit->height_width == width)
 		return;
-	PangoLayout *layout = make_layout(edit, width);
+	PangoLayout *layout = make_layout(edit, width < 0 ? -1 : width - CURSOR_ROOM);
 	PangoLayoutIter *iter = pango_layout_get_iter(layout);
 	int height = 0, paragraph = 0;
 	int line_height = 0;
@@ -123,7 +128,7 @@ static int measure_width(AtlEdit *edit)
 		PangoRectangle extents;
 		pango_layout_get_extents(layout, NULL, &extents);
 		g_object_unref(layout);
-		edit->width = PANGO_PIXELS_CEIL(extents.width);
+		edit->width = PANGO_PIXELS_CEIL(extents.width) + CURSOR_ROOM;
 		edit->width_serial = edit->serial;
 	}
 	return edit->width;
@@ -187,6 +192,12 @@ static void atl_edit_size_allocate(GtkWidget *widget, int width, int height, int
 	int y = 0;
 	if (edit->yalign > 0)
 		y = MAX(0, (int)((height - atl_edit_get_content_height(edit, width)) * edit->yalign));
+	/* A new line first scrolls the view up, then the app gives it more room; the GtkTextView does not look at its scroll
+	 * position while it still moves there, and would stay scrolled in a text that fits. */
+	GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(edit->scroller));
+	if (height > edit->given_height && gtk_adjustment_get_value(adjustment) != 0 && atl_edit_get_content_height(edit, width) <= height)
+		gtk_adjustment_set_value(adjustment, 0);
+	edit->given_height = height;
 	gtk_widget_size_allocate(edit->scroller, &(GtkAllocation){0, y, width, height - y}, -1);
 	if (gtk_widget_get_child_visible(edit->hint_label)) {
 		int minimum_width, minimum_height;

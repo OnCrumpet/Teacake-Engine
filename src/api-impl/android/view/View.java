@@ -4210,7 +4210,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	/* AOSP: a focused view gives up the focus (GTK's focus change calls onFocusChanged() and tells the parents);
 	 * outside of touch mode the root view then places the focus again (rootViewRequestFocus()) */
 	public void clearFocus() {
-		if (!isFocused())
+		/* not isFocused(): a dropdown's list says it has the focus of the text field it belongs to (DropDownListView) */
+		if (!gtkReady() || !nativeIsFocused(widget))
 			return;
 		gtk(() -> nativeClearFocus(widget));
 		if (!isInTouchMode()) {
@@ -7856,11 +7857,20 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return mSelfRequestedFrameRate;
 	}
 
+	/* AOSP View.isTemporarilyDetached(): a list view keeps the view for another row (PFLAG3_TEMPORARY_DETACH) */
+	private boolean mTemporarilyDetached;
+
+	public final boolean isTemporarilyDetached() {
+		return mTemporarilyDetached;
+	}
+
 	public void dispatchStartTemporaryDetach() {
+		mTemporarilyDetached = true;
 		onStartTemporaryDetach();
 	}
 
 	public void dispatchFinishTemporaryDetach() {
+		mTemporarilyDetached = false;
 		onFinishTemporaryDetach();
 	}
 

@@ -635,17 +635,17 @@ public class ListView extends AbsListView {
 		final int count = getChildCount();
 		if (down) {
 			int paddingTop = 0;
-			// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-			// 	paddingTop = getListPaddingTop();
-			// }
+			if (getClipToPadding()) {
+				paddingTop = getListPaddingTop();
+			}
 			final int startOffset = count > 0 ? getChildAt(count - 1).getBottom() + mDividerHeight : paddingTop;
 			fillDown(mFirstPosition + count, startOffset);
 			correctTooHigh(getChildCount());
 		} else {
 			int paddingBottom = 0;
-			// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-			// 	paddingBottom = getListPaddingBottom();
-			// }
+			if (getClipToPadding()) {
+				paddingBottom = getListPaddingBottom();
+			}
 			final int startOffset = count > 0 ? getChildAt(0).getTop() - mDividerHeight : getHeight() - paddingBottom;
 			fillUp(mFirstPosition - 1, startOffset);
 			correctTooLow(getChildCount());
@@ -667,9 +667,9 @@ public class ListView extends AbsListView {
 		View selectedView = null;
 
 		int end = (getBottom() - getTop());
-		// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-		// 	end -= mListPadding.bottom;
-		// }
+		if (getClipToPadding()) {
+			end -= mListPadding.bottom;
+		}
 
 		while (nextTop < end && pos < mItemCount) {
 			// is this the selected item?
@@ -701,9 +701,9 @@ public class ListView extends AbsListView {
 		View selectedView = null;
 
 		int end = 0;
-		// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-		// 	end = mListPadding.top;
-		// }
+		if (getClipToPadding()) {
+			end = mListPadding.top;
+		}
 
 		while (nextBottom > end && pos >= 0) {
 			// is this the selected item?
@@ -1602,7 +1602,7 @@ public class ListView extends AbsListView {
 					focusLayoutRestoreView = findFocus();
 					if (focusLayoutRestoreView != null) {
 						// Tell it we are going to mess with it.
-						// focusLayoutRestoreView.onStartTemporaryDetach();
+						focusLayoutRestoreView.onStartTemporaryDetach();
 					}
 				}
 				requestFocus();
@@ -1769,7 +1769,7 @@ public class ListView extends AbsListView {
 			// our view hierarchy.
 			if (focusLayoutRestoreView != null
 			    && focusLayoutRestoreView.getWindowToken() != null) {
-				// focusLayoutRestoreView.onFinishTemporaryDetach();
+				focusLayoutRestoreView.onFinishTemporaryDetach();
 			}
 
 			mLayoutMode = LAYOUT_NORMAL;
@@ -3160,10 +3160,10 @@ public class ListView extends AbsListView {
 
 			int effectivePaddingTop = 0;
 			int effectivePaddingBottom = 0;
-			// if ((mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK) {
-			// 	effectivePaddingTop = mListPadding.top;
-			// 	effectivePaddingBottom = mListPadding.bottom;
-			// }
+			if (getClipToPadding()) {
+				effectivePaddingTop = mListPadding.top;
+				effectivePaddingBottom = mListPadding.bottom;
+			}
 
 			final int listBottom = getBottom() - getTop() - effectivePaddingBottom + getScrollY();
 			if (!mStackFromBottom) {

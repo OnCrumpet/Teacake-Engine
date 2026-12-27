@@ -409,7 +409,7 @@ public class ExpandableListView extends ListView {
 		}
 
 		int saveCount = 0;
-		final boolean clipToPadding = false /*(mGroupFlags & CLIP_TO_PADDING_MASK) == CLIP_TO_PADDING_MASK*/;
+		final boolean clipToPadding = getClipToPadding();
 		if (clipToPadding) {
 			saveCount = canvas.save();
 			final int scrollX = getScrollX();
