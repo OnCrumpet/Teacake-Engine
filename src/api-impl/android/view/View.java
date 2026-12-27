@@ -1634,7 +1634,121 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			setScaleX(sx);
 			setScaleY(sy);
 		}
+		readRarerAttributes(a);
 		a.recycle();
+	}
+
+	/* the attributes that few views have: only those that are there are looked at. As in AOSP's constructor, the plain
+	 * flags are set without their setters, which a subclass may override before its fields are there */
+	private void readRarerAttributes(TypedArray a) {
+		int x = 0;
+		int y = 0;
+		int count = a.getIndexCount();
+		for (int i = 0; i < count; i++) {
+			int attr = a.getIndex(i);
+			switch (attr) {
+				case com.android.internal.R.styleable.View_transitionName:
+					setTransitionName(a.getString(attr));
+					break;
+				case com.android.internal.R.styleable.View_focusableInTouchMode:
+					if (a.getBoolean(attr, false))
+						setFlags(FOCUSABLE_IN_TOUCH_MODE | FOCUSABLE, FOCUSABLE_IN_TOUCH_MODE | FOCUSABLE_MASK);
+					break;
+				case com.android.internal.R.styleable.View_focusedByDefault:
+					mFocusedByDefault = a.getBoolean(attr, false);
+					break;
+				case com.android.internal.R.styleable.View_keepScreenOn:
+					keepScreenOn = a.getBoolean(attr, false); // told to GTK once the view is in a window
+					break;
+				case com.android.internal.R.styleable.View_saveEnabled:
+					saveEnabled = a.getBoolean(attr, true);
+					break;
+				case com.android.internal.R.styleable.View_hapticFeedbackEnabled:
+					setFlags(a.getBoolean(attr, true) ? HAPTIC_FEEDBACK_ENABLED : 0, HAPTIC_FEEDBACK_ENABLED);
+					break;
+				case com.android.internal.R.styleable.View_filterTouchesWhenObscured:
+					mFilterTouchesWhenObscured = a.getBoolean(attr, false);
+					break;
+				case com.android.internal.R.styleable.View_contextClickable:
+					mContextClickable = a.getBoolean(attr, false);
+					updateHoverable();
+					break;
+				case com.android.internal.R.styleable.View_allowClickWhenDisabled:
+					mAllowClickWhenDisabled = a.getBoolean(attr, false);
+					break;
+				case com.android.internal.R.styleable.View_nestedScrollingEnabled:
+					setNestedScrollingEnabled(a.getBoolean(attr, false));
+					break;
+				case com.android.internal.R.styleable.View_layerType:
+					setLayerType(a.getInt(attr, LAYER_TYPE_NONE), null);
+					break;
+				case com.android.internal.R.styleable.View_outlineProvider:
+					ViewOutlineProvider[] providers = {ViewOutlineProvider.BACKGROUND, null, ViewOutlineProvider.BOUNDS, ViewOutlineProvider.PADDED_BOUNDS};
+					int provider = a.getInt(attr, 0);
+					setOutlineProvider(provider >= 0 && provider < providers.length ? providers[provider] : ViewOutlineProvider.BACKGROUND);
+					break;
+				case com.android.internal.R.styleable.View_clipToOutline:
+					setClipToOutline(a.getBoolean(attr, false));
+					break;
+				case com.android.internal.R.styleable.View_outlineAmbientShadowColor:
+					setOutlineAmbientShadowColor(a.getColor(attr, 0xff000000));
+					break;
+				case com.android.internal.R.styleable.View_outlineSpotShadowColor:
+					setOutlineSpotShadowColor(a.getColor(attr, 0xff000000));
+					break;
+				case com.android.internal.R.styleable.View_backgroundTintMode:
+					setBackgroundTintMode(Drawable.parseTintMode(a.getInt(attr, -1), null));
+					break;
+				case com.android.internal.R.styleable.View_foregroundTint:
+					setForegroundTintList(a.getColorStateList(attr));
+					break;
+				case com.android.internal.R.styleable.View_foregroundTintMode:
+					setForegroundTintBlendMode(Drawable.parseBlendMode(a.getInt(attr, -1), null));
+					break;
+				case com.android.internal.R.styleable.View_forceHasOverlappingRendering:
+					forceHasOverlappingRendering(a.getBoolean(attr, true));
+					break;
+				case com.android.internal.R.styleable.View_forceDarkAllowed:
+					mForceDarkAllowed = a.getBoolean(attr, true);
+					break;
+				case com.android.internal.R.styleable.View_scrollX:
+					x = a.getDimensionPixelOffset(attr, 0);
+					break;
+				case com.android.internal.R.styleable.View_scrollY:
+					y = a.getDimensionPixelOffset(attr, 0);
+					break;
+				case com.android.internal.R.styleable.View_labelFor:
+					mLabelForId = a.getResourceId(attr, NO_ID);
+					break;
+				case com.android.internal.R.styleable.View_importantForAccessibility:
+					importantForAccessibility = a.getInt(attr, IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+					break;
+				case com.android.internal.R.styleable.View_accessibilityLiveRegion:
+					mAccessibilityLiveRegion = a.getInt(attr, ACCESSIBILITY_LIVE_REGION_NONE);
+					break;
+				case com.android.internal.R.styleable.View_accessibilityPaneTitle:
+					accessibilityPaneTitle = a.getString(attr);
+					break;
+				case com.android.internal.R.styleable.View_accessibilityHeading:
+					accessibilityHeading = a.getBoolean(attr, false);
+					break;
+				case com.android.internal.R.styleable.View_screenReaderFocusable:
+					screenReaderFocusable = a.getBoolean(attr, false);
+					break;
+				case com.android.internal.R.styleable.View_importantForAutofill:
+					mImportantForAutofill = a.getInt(attr, IMPORTANT_FOR_AUTOFILL_AUTO);
+					break;
+				case com.android.internal.R.styleable.View_pointerIcon:
+					int icon = a.getResourceId(attr, 0);
+					if (icon != 0)
+						setPointerIcon(PointerIcon.load(getResources(), icon));
+					else if (a.getInt(attr, PointerIcon.TYPE_NOT_SPECIFIED) != PointerIcon.TYPE_NOT_SPECIFIED)
+						setPointerIcon(PointerIcon.getSystemIcon(context, a.getInt(attr, PointerIcon.TYPE_NOT_SPECIFIED)));
+					break;
+			}
+		}
+		if (x != 0 || y != 0)
+			scrollTo(x, y);
 	}
 
 	/* AOSP View.onCreateDrawableState(); ATL: state_focused follows whether GTK shows the focus
