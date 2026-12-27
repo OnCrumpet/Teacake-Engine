@@ -452,7 +452,12 @@ public class EditText extends TextView {
 		String gtkText = mEditable.toString();
 		gtk(() -> {
 			programmatic_text = true;
+			mTextChangeSent = false;
 			setNativeText(gtkText);
+			/* AOSP tells the listeners about every setText(). GTK is silent when an empty text stays empty, and
+			 * pages that fill their list by setText(null) in onCreate() stayed empty */
+			if (!mTextChangeSent)
+				sendTextChanged(gtkText);
 			programmatic_text = false;
 		});
 		if (mEditable.nextSpanTransition(-1, mEditable.length() + 1, CharacterStyle.class) <= mEditable.length() || mHasSpans)
@@ -549,6 +554,8 @@ public class EditText extends TextView {
 		listeners.add(watcher);
 	}
 
+	private boolean mTextChangeSent;
+
 	/* the text is being set by the app, not typed (InputTrace) */
 	private boolean programmatic_text;
 
@@ -557,6 +564,7 @@ public class EditText extends TextView {
 	private void sendTextChanged(String text) {
 		if (settingText != null && !settingText.equals(text))
 			return;
+		mTextChangeSent = true;
 		if (!programmatic_text)
 			InputTrace.textChanged(this, text.length());
 		String previous = mPreviousText != null ? mPreviousText : "";
