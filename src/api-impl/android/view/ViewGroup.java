@@ -2254,6 +2254,8 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	 * layer is invalidated as a whole, so it becomes the target for its parents */
 	@Override
 	public void onDescendantInvalidated(View child, View target) {
+		if (child == target && child != null)
+			child.renderNodesChanged();
 		if (getLayerType() == LAYER_TYPE_SOFTWARE) {
 			target = this;
 		}

@@ -184,6 +184,13 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeApplyProperties(JNIEn
 		node = new_node;
 	}
 	if (clip_path_ptr) {
+		GskRenderNode *area = atl_path_area_node(_PTR(clip_path_ptr));
+		if (area) {
+			new_node = gsk_container_node_new((GskRenderNode *[]){area, node}, 2);
+			gsk_render_node_unref(area);
+			gsk_render_node_unref(node);
+			node = new_node;
+		}
 		new_node = gsk_fill_node_new(node, _PTR(clip_path_ptr), GSK_FILL_RULE_WINDING);
 		gsk_render_node_unref(node);
 		node = new_node;

@@ -2707,8 +2707,18 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	private void invalidateInternal() {
 		propagateInvalidation();
 		if (gtkReady())
-			gtk(() -> nativeInvalidate(widget));
+			nativeInvalidate(widget);
+		else if (widget != 0 && !mInvalidatePosted) {
+			/* AOSP: with hardware acceleration a view may be invalidated from any thread */
+			mInvalidatePosted = true;
+			gtk(() -> {
+				mInvalidatePosted = false;
+				nativeInvalidate(widget);
+			});
+		}
 	}
+
+	private volatile boolean mInvalidatePosted;
 	private static native void nativeInvalidate(long widget);
 
 	/* called from native code for GTK widgets or from invalidate() for Java widgets. AOSP (hardware accelerated)
@@ -2716,8 +2726,26 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	 * it on to its own parent */
 	@Export
 	private void propagateInvalidation() {
-		if (parent != null)
+		if (parent == null)
+			return;
+		boolean outer = mPropagatesInvalidation;
+		mPropagatesInvalidation = true;
+		try {
 			parent.onDescendantInvalidated(this, this);
+		} finally {
+			mPropagatesInvalidation = outer;
+		}
+	}
+
+	private boolean mPropagatesInvalidation;
+	private boolean mDraws;
+
+	/* The parent hears onDescendantInvalidated() from the app: a render node that the view drew has changed, and with it
+	 * what the view shows, without an invalidate(). On AOSP the window draws its next frame then, in which hwui takes
+	 * the node as it is. (Compose moves its layers so; Readrops' pictures stayed away until something else changed.) */
+	void renderNodesChanged() {
+		if (!mPropagatesInvalidation && !mDraws && gtkReady())
+			gtk(() -> nativeInvalidate(widget));
 	}
 
 	protected native void native_setBackgroundColor(long widget, int color);
@@ -6066,8 +6094,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return handler;
 	}
 
+	/* AOSP: true in a window drawn by hwui, as all are by default. Compose keeps its layers in render nodes then, which
+	 * are drawn anew only where something changed; else each layer is a view of its own, and Readrops' list, which
+	 * records those into a render node, showed old contents */
 	public boolean isHardwareAccelerated() {
-		return false;
+		return isAttachedToWindow();
 	}
 
 	private Rect clipBounds;
@@ -8046,6 +8077,15 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	@Export
 	void drawWithLayer(Canvas canvas) {
+		mDraws = true;
+		try {
+			drawInLayer(canvas);
+		} finally {
+			mDraws = false;
+		}
+	}
+
+	private void drawInLayer(Canvas canvas) {
 		android.atl.GskCanvas gsk = (android.atl.GskCanvas)canvas;
 		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
 			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);

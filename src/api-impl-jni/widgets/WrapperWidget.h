@@ -123,6 +123,7 @@ void wrapper_widget_update_overflow(GtkWidget *wrapper);
 void wrapper_widget_snapshot_shadow(GtkWidget *parent, GtkWidget *child, GdkSnapshot *snapshot);
 void atl_snapshot_shadow(GdkSnapshot *snapshot, const graphene_rect_t *rect, float radius, GskPath *path, float z, const GdkRGBA *ambient_color,
                          const GdkRGBA *spot_color, float light_x, float light_y, float light_z, float light_radius, gboolean transparent);
+GskRenderNode *atl_path_area_node(GskPath *path);
 void atl_enter_was_sent(void);
 void wrapper_widget_consume_touch_events(WrapperWidget *wrapper);
 void wrapper_widget_register_invalidation_listener(WrapperWidget *wrapper);

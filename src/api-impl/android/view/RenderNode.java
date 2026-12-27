@@ -241,7 +241,8 @@ public class RenderNode {
 		float old_height = height;
 		width = right - left;
 		height = bottom - top;
-		return old_width != width || old_height != height || setTranslationX(left) || setTranslationY(top);
+		/* each of them, not only until the first that changed */
+		return (old_width != width || old_height != height) | setTranslationX(left) | setTranslationY(top);
 	}
 
 	public boolean offsetLeftAndRight(int offset) {
@@ -332,15 +333,17 @@ public class RenderNode {
 	public long getGskNode() {
 		if (render_node == 0)
 			render_node = nativeCreateEmpyNode();
-		long old_render_node = render_node;
+		/* not told by the node's address: with two children patched, the second new node may get the address of the first */
+		boolean patched = false;
 		for (int i = 0; i < children.size(); i++) {
 			long new_child_node = children.get(i).getGskNode();
 			if (new_child_node != children_nodes.get(i)) {
 				render_node = nativePatchNode(render_node, children_nodes.get(i), new_child_node);
 				children_nodes.set(i, new_child_node);
+				patched = true;
 			}
 		}
-		if (transformed_node == 0 || old_render_node != render_node) {
+		if (transformed_node == 0 || patched) {
 			nativeUnref(transformed_node);
 			/* hwui RenderNode::applyViewPropertyTransforms(): the stretch applies inside the property transforms */
 			long node = (stretchX != 0 || stretchY != 0) ? nativeStretch(render_node, width, height, stretchX, stretchY) : render_node;

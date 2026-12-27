@@ -8,6 +8,19 @@
 
 #include "../generated_headers/android_atl_GskCanvas.h"
 
+/* Apps clip and draw without an end on some side (Compose: Float.NEGATIVE_INFINITY, Float.MAX_VALUE). GTK computes the
+ * damage of a frame in whole numbers, where such a rectangle has no valid size, and then shows none of the frame's
+ * changes (Readrops). Nothing on a screen is that far away. */
+#define FAR_AWAY 1e6f
+static graphene_rect_t edges_rect(float left, float top, float right, float bottom)
+{
+	left = CLAMP(left, -FAR_AWAY, FAR_AWAY);
+	top = CLAMP(top, -FAR_AWAY, FAR_AWAY);
+	right = CLAMP(right, -FAR_AWAY, FAR_AWAY);
+	bottom = CLAMP(bottom, -FAR_AWAY, FAR_AWAY);
+	return GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+}
+
 /* like Skia, the paint's alpha modulates the bitmap before the color filter (RippleDrawable draws its
  * ALPHA_8 mask with an opaque SRC_IN filter and puts the ripple's alpha into the paint) */
 static void push_paint_alpha(GdkSnapshot *snapshot, struct AndroidPaint *paint)
@@ -253,7 +266,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, 
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	graphene_rect_t bounds = edges_rect(left, top, right, bottom);
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
 	bool shadow = android_paint_push_shadow(snapshot, paint);
@@ -271,7 +284,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1strokeRect(JNIEnv *env
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left - width / 2, top - width / 2, right - left + width, bottom - top + width);
+	graphene_rect_t bounds = edges_rect(left - width / 2, top - width / 2, right + width / 2, bottom + width / 2);
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
 	bool shadow = android_paint_push_shadow(snapshot, paint);
@@ -350,7 +363,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLinearGradient(JNI
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	graphene_rect_t bounds = edges_rect(left, top, right, bottom);
 	int n_stops;
 	bool degenerate = x0 == x1 && y0 == y1;
 	GskColorStop *stops = color_stops(env, colors_arr, positions_arr, degenerate ? TILE_CLAMP : tile_mode, true, &n_stops);
@@ -373,7 +386,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRadialGradient(JNI
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	graphene_rect_t bounds = GRAPHENE_RECT_INIT(left, top, right - left, bottom - top);
+	graphene_rect_t bounds = edges_rect(left, top, right, bottom);
 	push_shader_paint(snapshot, paint);
 	if (start_x != end_x || start_y != end_y || start_radius >= end_radius) {
 		/* GSK only has concentric circles */
@@ -405,7 +418,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawSweepGradient(JNIE
 	int n_stops;
 	GskColorStop *stops = color_stops(env, colors_arr, positions_arr, TILE_CLAMP, false, &n_stops);
 	push_shader_paint(snapshot, paint);
-	gtk_snapshot_append_conic_gradient(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &GRAPHENE_POINT_INIT(cx, cy), 90, stops, n_stops);
+	gtk_snapshot_append_conic_gradient(snapshot, (graphene_rect_t[]){edges_rect(left, top, right, bottom)}, &GRAPHENE_POINT_INIT(cx, cy), 90, stops, n_stops);
 	pop_shader_paint(snapshot, paint);
 	g_free(stops);
 }
@@ -648,7 +661,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 	/* makes radii that do not fit smaller by the same factor, like Skia (a pill often has a radius of 1000dp) */
 	GskRoundedRect round_rect;
 	const graphene_size_t radii = GRAPHENE_SIZE_INIT(rx, ry);
-	gsk_rounded_rect_init(&round_rect, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), &radii, &radii, &radii, &radii);
+	gsk_rounded_rect_init(&round_rect, (graphene_rect_t[]){edges_rect(left, top, right, bottom)}, &radii, &radii, &radii, &radii);
 	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
 	/* half of the stroke lies outside of the shape; filled and stroked it is one larger shape */
 	if (paint->is_stroke) {
@@ -693,7 +706,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1concat(JNIEnv *env, jc
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipRect(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
-	gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top));
+	gtk_snapshot_push_clip(snapshot, (graphene_rect_t[]){edges_rect(left, top, right, bottom)});
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushOpacity(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat opacity)
@@ -761,7 +774,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, 
 	/* an inverse fill type clips to everything outside the path */
 	gtk_snapshot_push_mask(snapshot, inverse ? GSK_MASK_MODE_INVERTED_ALPHA : GSK_MASK_MODE_ALPHA);
 	if (has_area)
-		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top));
+		gtk_snapshot_push_clip(snapshot, (graphene_rect_t[]){edges_rect(left, top, right, bottom)});
 	gtk_snapshot_append_fill(snapshot, path, fill_rule, &(GdkRGBA){1, 1, 1, 1});
 	if (has_area)
 		gtk_snapshot_pop(snapshot);

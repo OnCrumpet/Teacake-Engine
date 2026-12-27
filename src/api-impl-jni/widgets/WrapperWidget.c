@@ -280,6 +280,18 @@ static void append_blurred(GdkSnapshot *snapshot, const GskRoundedRect *rect, co
 	gtk_snapshot_pop(snapshot);
 }
 
+/* Something invisible that covers the path, to be drawn first into a gsk_fill_node of it. When two such nodes share
+ * their path, GTK 4.24 looks for changes only where the old one had contents (gsk_fill_node_diff() cuts the changed
+ * region to the bounds of its first node), so what an app adds below them stayed away (the feeds in Readrops' side
+ * list). With this node the bounds are those of the path from the start. NULL for an empty path */
+GskRenderNode *atl_path_area_node(GskPath *path)
+{
+	graphene_rect_t bounds;
+	if (!gsk_path_get_bounds(path, &bounds))
+		return NULL;
+	return gsk_color_node_new(&(GdkRGBA){0, 0, 0, 0}, &bounds);
+}
+
 /* The elevation shadow of AOSP: EndReorderBarrierDrawable::drawShadow() (hwui) draws it in the parent
  * right before the child, with SkShadowUtils::DrawShadow() for the outline at the child's Z and the
  * light source of the window. GSK draws Skia's blur variant of it: the ambient shadow is the outline
@@ -595,9 +607,12 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		clips++;
 	}
 	if (wrapper->has_outline_clip) {
-		if (wrapper->outline_clip_path)
+		if (wrapper->outline_clip_path) {
 			gtk_snapshot_push_fill(snapshot, wrapper->outline_clip_path, GSK_FILL_RULE_WINDING);
-		else
+			g_autoptr(GskRenderNode) area = atl_path_area_node(wrapper->outline_clip_path);
+			if (area)
+				gtk_snapshot_append_node(snapshot, area);
+		} else
 			gtk_snapshot_push_rounded_clip(snapshot, &wrapper->outline_clip);
 		clips++;
 	}
