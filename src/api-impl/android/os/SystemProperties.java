@@ -125,31 +125,52 @@ public class SystemProperties {
 		return path.isEmpty() ? null : path;
 	}
 
+	/* AOSP: a property that is not set reads as an empty string, never as null */
 	public static String get(String prop) {
-		android.util.Log.i("SystemProperties", "Grabbing String prop " + prop);
-		return properties.getProperty(prop);
+		return get(prop, null);
 	}
 
 	public static String get(String prop, String def) {
 		android.util.Log.i("SystemProperties", "Grabbing String prop " + prop + ", default " + def);
-		return properties.getProperty(prop, def);
+		return properties.getProperty(prop, def != null ? def : "");
 	}
 
+	/* AOSP: what cannot be read as the type asked for gives the default */
 	public static boolean getBoolean(String prop, boolean def) {
 		android.util.Log.i("SystemProperties", "Grabbing boolean prop " + prop + ", default " + def);
-		String val = properties.getProperty(prop);
-		return val == null ? def : Boolean.parseBoolean(val);
+		switch (properties.getProperty(prop, "")) {
+			case "1":
+			case "y":
+			case "yes":
+			case "on":
+			case "true":
+				return true;
+			case "0":
+			case "n":
+			case "no":
+			case "off":
+			case "false":
+				return false;
+			default:
+				return def;
+		}
 	}
 
 	public static int getInt(String prop, int def) {
 		android.util.Log.i("SystemProperties", "Grabbing int prop " + prop + ", default " + def);
-		String val = properties.getProperty(prop);
-		return val == null ? def : Integer.parseInt(val);
+		try {
+			return Integer.decode(properties.getProperty(prop, ""));
+		} catch (NumberFormatException e) {
+			return def;
+		}
 	}
 
 	public static long getLong(String prop, long def) {
 		android.util.Log.i("SystemProperties", "Grabbing long prop " + prop + ", default " + def);
-		String val = properties.getProperty(prop);
-		return val == null ? def : Long.parseLong(val);
+		try {
+			return Long.decode(properties.getProperty(prop, ""));
+		} catch (NumberFormatException e) {
+			return def;
+		}
 	}
 }
