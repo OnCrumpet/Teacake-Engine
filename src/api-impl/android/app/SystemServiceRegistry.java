@@ -63,6 +63,7 @@ import android.nfc.NfcManager;
 import android.os.BatteryManager;
 import android.os.DropBoxManager;
 import android.os.HardwarePropertiesManager;
+import android.os.ProfilingManager;
 import android.os.SecurityStateManager;
 import android.os.PowerManager;
 import android.os.UserManager;
@@ -755,6 +756,13 @@ public final class SystemServiceRegistry {
             @Override
             public HardwarePropertiesManager createService(ContextImpl ctx) {
                 return new HardwarePropertiesManager(ctx);
+            }});
+
+        registerService(Context.PROFILING_SERVICE, ProfilingManager.class,
+                new CachedServiceFetcher<ProfilingManager>() {
+            @Override
+            public ProfilingManager createService(ContextImpl ctx) {
+                return new ProfilingManager(ctx);
             }});
 
         registerService(Context.SECURITY_STATE_SERVICE, SecurityStateManager.class,
