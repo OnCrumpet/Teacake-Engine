@@ -83,6 +83,9 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		/* a window that shows nothing (see isUnseen()) and has no window of GTK */
 		boolean unseen;
 
+		/* a layer in the app's window (see isLayer()) */
+		boolean layer;
+
 		/* like ViewRootImpl: the root view of the window; the focus search of a window is the focus search in it */
 		View root;
 
@@ -198,6 +201,16 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		});
 	}
 
+	/* A window that covers the app's and lets every touch through (the dimming of night light apps) is a layer in the
+	 * app's window: one of its own is see-through only on desktops with a compositor, and costs a surface */
+	private static boolean isLayer(WindowManager.LayoutParams params) {
+		return (params.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0 && fillsWindow(params);
+	}
+
+	private static boolean fillsWindow(WindowManager.LayoutParams params) {
+		return params.width == WindowManager.LayoutParams.MATCH_PARENT && params.height == WindowManager.LayoutParams.MATCH_PARENT && params.x == 0 && params.y == 0;
+	}
+
 	/* the view is the root of an added window */
 	static boolean isRoot(View view) {
 		return view.parent instanceof WindowViewParent;
@@ -207,7 +220,9 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		/* as on AOSP, a focusable window that is not FLAG_NOT_TOUCH_MODAL takes all touches, also
 		 * those outside of it (Compose's popups dismiss themselves on these) */
 		boolean touchModal = (windowParams.flags & (WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL)) == 0;
-		native_addView(view.gtkWidget(), view, windowParams.type, touchModal, absoluteGravity(view, windowParams), windowParams.x, windowParams.y, windowParams.width, windowParams.height);
+		WindowViewParent parent = (WindowViewParent)view.parent;
+		parent.layer = isLayer(windowParams);
+		native_addView(view.gtkWidget(), view, windowParams.type, parent.layer, touchModal, absoluteGravity(view, windowParams), windowParams.x, windowParams.y, windowParams.width, windowParams.height);
 		native_setLook(view.gtkWidget(), windowParams.alpha, (windowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0);
 	}
 
@@ -264,6 +279,11 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 				layoutUnseen(view, parent);
 			else
 				show(view, windowParams);
+			return;
+		}
+		if (parent.layer && !fillsWindow(windowParams)) {
+			native_removeView(view.gtkWidget());
+			show(view, windowParams);
 			return;
 		}
 		native_setLook(view.gtkWidget(), windowParams.alpha, (windowParams.flags & WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0);
@@ -339,7 +359,7 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		java.util.Objects.requireNonNull(callback, "callback must not be null");
 	}
 
-	private static native void native_addView(long widget, View view, int type, boolean touchModal, int gravity, int x, int y, int width, int height);
+	private static native void native_addView(long widget, View view, int type, boolean layer, boolean touchModal, int gravity, int x, int y, int width, int height);
 	private static native void native_updateViewLayout(long widget, int gravity, int x, int y, int width, int height);
 	private static native void native_setLook(long widget, float alpha, boolean touchable);
 	private static native void native_removeView(long widget);

@@ -2,9 +2,13 @@ package android.accessibilityservice;
 
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.Region;
 import android.os.Handler;
 import android.os.IBinder;
+import android.util.ArrayMap;
+import android.util.SparseArray;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -106,6 +110,52 @@ public abstract class AccessibilityService extends Service {
 
 	protected boolean onKeyEvent(KeyEvent event) {
 		return false;
+	}
+
+	@Deprecated
+	protected boolean onGesture(int gestureId) {
+		return false;
+	}
+
+	public void onMotionEvent(MotionEvent event) {}
+
+	public void onSystemActionsChanged() {}
+
+	public final List<AccessibilityNodeInfo.AccessibilityAction> getSystemActions() {
+		return new ArrayList<AccessibilityNodeInfo.AccessibilityAction>();
+	}
+
+	/* the cache of nodes belongs to the connection */
+	public boolean setCacheEnabled(boolean enabled) {
+		return false;
+	}
+
+	public boolean isCacheEnabled() {
+		return false;
+	}
+
+	public boolean clearCache() {
+		return false;
+	}
+
+	public boolean clearCachedSubtree(AccessibilityNodeInfo node) {
+		return false;
+	}
+
+	public boolean isNodeInCache(AccessibilityNodeInfo node) {
+		return false;
+	}
+
+	public void setAccessibilityFocusAppearance(int strokeWidth, int color) {}
+
+	public void setGestureDetectionPassthroughRegion(int displayId, Region region) {}
+
+	public void setTouchExplorationPassthroughRegion(int displayId, Region region) {}
+
+	public void setAnimationScale(float scale) {}
+
+	public final SparseArray<List<AccessibilityWindowInfo>> getWindowsOnAllDisplays() {
+		return new SparseArray<List<AccessibilityWindowInfo>>();
 	}
 
 	public List<AccessibilityWindowInfo> getWindows() {
@@ -215,6 +265,191 @@ public abstract class AccessibilityService extends Service {
 
 		public long getTimestamp() {
 			return mTimestamp;
+		}
+	}
+
+	private final Object mLock = new Object();
+	private SoftKeyboardController mSoftKeyboardController;
+	private FingerprintGestureController mFingerprintGestureController;
+	private final SparseArray<MagnificationController> mMagnificationControllers = new SparseArray<>(0);
+	private final SparseArray<AccessibilityButtonController> mAccessibilityButtonControllers = new SparseArray<>(0);
+
+	public final SoftKeyboardController getSoftKeyboardController() {
+		synchronized (mLock) {
+			if (mSoftKeyboardController == null)
+				mSoftKeyboardController = new SoftKeyboardController();
+			return mSoftKeyboardController;
+		}
+	}
+
+	public final MagnificationController getMagnificationController() {
+		return getMagnificationController(android.view.Display.DEFAULT_DISPLAY);
+	}
+
+	public final MagnificationController getMagnificationController(int displayId) {
+		synchronized (mLock) {
+			MagnificationController controller = mMagnificationControllers.get(displayId);
+			if (controller == null) {
+				controller = new MagnificationController();
+				mMagnificationControllers.put(displayId, controller);
+			}
+			return controller;
+		}
+	}
+
+	public final FingerprintGestureController getFingerprintGestureController() {
+		synchronized (mLock) {
+			if (mFingerprintGestureController == null)
+				mFingerprintGestureController = new FingerprintGestureController();
+			return mFingerprintGestureController;
+		}
+	}
+
+	public final AccessibilityButtonController getAccessibilityButtonController() {
+		return getAccessibilityButtonController(android.view.Display.DEFAULT_DISPLAY);
+	}
+
+	public final AccessibilityButtonController getAccessibilityButtonController(int displayId) {
+		synchronized (mLock) {
+			AccessibilityButtonController controller = mAccessibilityButtonControllers.get(displayId);
+			if (controller == null) {
+				controller = new AccessibilityButtonController();
+				mAccessibilityButtonControllers.put(displayId, controller);
+			}
+			return controller;
+		}
+	}
+
+	/* the listeners are kept only to tell whether one was added; without a connection none is ever called */
+	public static final class SoftKeyboardController {
+		public static final int ENABLE_IME_SUCCESS = 0;
+		public static final int ENABLE_IME_FAIL_BY_ADMIN = 1;
+		public static final int ENABLE_IME_FAIL_UNKNOWN = 2;
+
+		private final ArrayMap<OnShowModeChangedListener, Handler> mListeners = new ArrayMap<>();
+
+		SoftKeyboardController() {}
+
+		public void addOnShowModeChangedListener(OnShowModeChangedListener listener) {
+			addOnShowModeChangedListener(listener, null);
+		}
+
+		public void addOnShowModeChangedListener(OnShowModeChangedListener listener, Handler handler) {
+			synchronized (mListeners) {
+				mListeners.put(listener, handler);
+			}
+		}
+
+		public boolean removeOnShowModeChangedListener(OnShowModeChangedListener listener) {
+			synchronized (mListeners) {
+				boolean hasKey = mListeners.containsKey(listener);
+				mListeners.remove(listener);
+				return hasKey;
+			}
+		}
+
+		public int getShowMode() {
+			return SHOW_MODE_AUTO;
+		}
+
+		public boolean setShowMode(int showMode) {
+			return false;
+		}
+
+		public boolean switchToInputMethod(String imeId) {
+			return false;
+		}
+
+		public int setInputMethodEnabled(String imeId, boolean enabled) {
+			return ENABLE_IME_FAIL_UNKNOWN;
+		}
+
+		public interface OnShowModeChangedListener {
+			void onShowModeChanged(SoftKeyboardController controller, int showMode);
+		}
+	}
+
+	public static final class MagnificationController {
+		private final ArrayMap<OnMagnificationChangedListener, Handler> mListeners = new ArrayMap<>();
+
+		MagnificationController() {}
+
+		public void addListener(OnMagnificationChangedListener listener) {
+			addListener(listener, null);
+		}
+
+		public void addListener(OnMagnificationChangedListener listener, Handler handler) {
+			synchronized (mListeners) {
+				mListeners.put(listener, handler);
+			}
+		}
+
+		public boolean removeListener(OnMagnificationChangedListener listener) {
+			synchronized (mListeners) {
+				boolean hasKey = mListeners.containsKey(listener);
+				mListeners.remove(listener);
+				return hasKey;
+			}
+		}
+
+		public MagnificationConfig getMagnificationConfig() {
+			return null;
+		}
+
+		@Deprecated
+		public float getScale() {
+			return 1.0f;
+		}
+
+		@Deprecated
+		public float getCenterX() {
+			return 0.0f;
+		}
+
+		@Deprecated
+		public float getCenterY() {
+			return 0.0f;
+		}
+
+		@Deprecated
+		public Region getMagnificationRegion() {
+			return new Region();
+		}
+
+		public Region getCurrentMagnificationRegion() {
+			return new Region();
+		}
+
+		public boolean reset(boolean animate) {
+			return false;
+		}
+
+		public boolean resetCurrentMagnification(boolean animate) {
+			return false;
+		}
+
+		public boolean setMagnificationConfig(MagnificationConfig config, boolean animate) {
+			return false;
+		}
+
+		@Deprecated
+		public boolean setScale(float scale, boolean animate) {
+			return false;
+		}
+
+		@Deprecated
+		public boolean setCenter(float centerX, float centerY, boolean animate) {
+			return false;
+		}
+
+		public interface OnMagnificationChangedListener {
+			@Deprecated
+			void onMagnificationChanged(MagnificationController controller, Region region, float scale, float centerX, float centerY);
+
+			default void onMagnificationChanged(MagnificationController controller, Region region, MagnificationConfig config) {
+				if (config.getMode() == MagnificationConfig.MAGNIFICATION_MODE_FULLSCREEN)
+					onMagnificationChanged(controller, region, config.getScale(), config.getCenterX(), config.getCenterY());
+			}
 		}
 	}
 }

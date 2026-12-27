@@ -1,5 +1,8 @@
 srcs = [
+	'android/accessibilityservice/AccessibilityButtonController.java',
 	'android/accessibilityservice/AccessibilityService.java',
+	'android/accessibilityservice/FingerprintGestureController.java',
+	'android/accessibilityservice/MagnificationConfig.java',
 	'android/adservices/AdServicesState.java',
 	'android/adservices/adid/AdId.java',
 	'android/adservices/adid/AdIdManager.java',

@@ -156,12 +156,37 @@ static void on_window_realize(GtkWidget *popover, gpointer user_data)
 	g_signal_connect_object(gtk_native_get_surface(GTK_NATIVE(popover)), "layout", G_CALLBACK(on_surface_layout), popover, G_CONNECT_AFTER);
 }
 
+static gboolean is_layer(GtkWidget *container)
+{
+	return g_object_get_data(G_OBJECT(container), "atl-layer") != NULL;
+}
+
+/* A window that covers the app's and lets every touch through (WindowManagerImpl.isLayer()): in the overlay around the
+ * pages, above them. The keys and the focus stay with the page. */
+static void add_layer(GtkWidget *widget, bool overlay)
+{
+	GtkWidget *layer = g_object_ref_sink(gtk_overlay_new());
+	gtk_overlay_set_child(GTK_OVERLAY(layer), gtk_widget_get_parent(widget));
+	gtk_widget_set_can_focus(layer, FALSE);
+	g_object_set_data(G_OBJECT(layer), "atl-layer", GINT_TO_POINTER(1));
+	if (overlay)
+		g_object_set_data(G_OBJECT(layer), "overlay", GINT_TO_POINTER(1));
+	gtk_overlay_add_overlay(GTK_OVERLAY(gtk_widget_get_parent(activity_pages_stack())), layer);
+}
+
+/* the popover or the layer of the added window */
+static GtkWidget *container_of(jlong widget_ptr)
+{
+	GtkWidget *parent = gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))));
+	return is_layer(parent) ? parent : gtk_widget_get_parent(parent);
+}
+
 /* An added window is a popover in the widget of the app's window, like the popups of
  * PopupWindow: not in the current activity's page, which removes it while its views are detached
  * from the window (Compose removes its popups then), and with its top left corner at (x, y) as the
  * gravity measures them. A touch-modal window closes on a press outside of it (GTK's autohide),
  * which the view learns as an outside touch. */
-JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEnv *env, jclass clazz, jlong widget_ptr, jobject view, jint type, jboolean touch_modal, jint gravity, jint x, jint y, jint width, jint height)
+JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEnv *env, jclass clazz, jlong widget_ptr, jobject view, jint type, jboolean layer, jboolean touch_modal, jint gravity, jint x, jint y, jint width, jint height)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
 	bool overlay = type >= FIRST_SYSTEM_WINDOW;
@@ -170,6 +195,10 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEn
 	if (!window_manager_class)
 		window_manager_class = _REF(clazz);
 	set_window_size(env, widget);
+	if (layer) {
+		add_layer(widget, overlay);
+		return;
+	}
 	GtkPopover *popover = GTK_POPOVER(g_object_ref(gtk_popover_new()));
 	gtk_popover_set_child(popover, gtk_widget_get_parent(widget));
 	add_window_style(popover);
@@ -196,7 +225,7 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEn
 
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1setLook(JNIEnv *env, jclass clazz, jlong widget_ptr, jfloat alpha, jboolean touchable)
 {
-	GtkWidget *popover = gtk_widget_get_parent(gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr)))));
+	GtkWidget *popover = container_of(widget_ptr);
 	gtk_widget_set_opacity(popover, alpha);
 	if (gtk_widget_get_can_target(popover) != touchable) {
 		gtk_widget_set_can_target(popover, touchable);
@@ -206,15 +235,29 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1setLook(JNIEn
 
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1updateViewLayout(JNIEnv *env, jclass clazz, jlong widget_ptr, jint gravity, jint x, jint y, jint width, jint height)
 {
-	GtkPopover *popover = GTK_POPOVER(gtk_widget_get_parent(gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))))));
+	GtkWidget *container = container_of(widget_ptr);
 	set_window_size(env, _PTR(widget_ptr));
+	if (is_layer(container)) {
+		gtk_widget_queue_resize(container);
+		return;
+	}
+	GtkPopover *popover = GTK_POPOVER(container);
 	atl_popover_place_at_location(popover, gravity, x, y);
 	gtk_popover_present(popover);
 }
 
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1removeView(JNIEnv *env, jclass clazz, jlong widget_ptr)
 {
-	GtkPopover *popover = GTK_POPOVER(gtk_widget_get_parent(gtk_widget_get_parent(gtk_widget_get_parent(GTK_WIDGET(_PTR(widget_ptr))))));
+	GtkWidget *container = container_of(widget_ptr);
+	if (is_layer(container)) {
+		gtk_overlay_remove_overlay(GTK_OVERLAY(gtk_widget_get_parent(container)), container);
+		gtk_overlay_set_child(GTK_OVERLAY(container), NULL);
+		if (g_object_get_data(G_OBJECT(container), "overlay"))
+			activity_overlay_removed();
+		g_object_unref(container);
+		return;
+	}
+	GtkPopover *popover = GTK_POPOVER(container);
 	if (g_object_get_data(G_OBJECT(popover), "touch-modal"))
 		touch_modal_windows--;
 	g_signal_handlers_disconnect_matched(popover, G_SIGNAL_MATCH_FUNC, 0, 0, NULL, on_closed, NULL);
