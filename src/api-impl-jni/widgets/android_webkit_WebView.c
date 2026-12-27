@@ -2566,6 +2566,8 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	}
 	WebKitSettings *settings = webkit_settings_new();
 	webkit_settings_set_enable_smooth_scrolling(settings, FALSE);
+	/* AOSP WebSettings.getDefaultTextEncodingName(): pages that name no encoding are UTF-8 (WebKit: ISO-8859-1) */
+	webkit_settings_set_default_charset(settings, "utf-8");
 	// Android's fonts; atl_webext.c brings Roboto to the web process
 	webkit_settings_set_default_font_family(settings, "Roboto");
 	webkit_settings_set_sans_serif_font_family(settings, "Roboto");
