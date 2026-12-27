@@ -90,9 +90,9 @@ public class NinePatchDrawable extends Drawable {
 	public boolean getPadding(Rect padding) {
 		if (mPadding != null) {
 			padding.set(mPadding);
-			return true;
+			return (mPadding.left | mPadding.top | mPadding.right | mPadding.bottom) != 0;
 		}
-		return false;
+		return super.getPadding(padding);
 	}
 
 	private ColorStateList tintList;
