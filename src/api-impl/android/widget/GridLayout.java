@@ -983,15 +983,15 @@ public class GridLayout extends ViewGroup {
 		super.onDebugDraw(canvas);
 	}*/
 
-	//@Override
+	@Override
 	public void onViewAdded(View child) {
-		//super.onViewAdded(child);
+		super.onViewAdded(child);
 		invalidateStructure();
 	}
 
-	//@Override
+	@Override
 	public void onViewRemoved(View child) {
-		//super.onViewRemoved(child);
+		super.onViewRemoved(child);
 		invalidateStructure();
 	}
 
@@ -1001,9 +1001,9 @@ public class GridLayout extends ViewGroup {
 	 *
 	 * @hide
 	 */
-	//@Override
+	@Override
 	protected void onChildVisibilityChanged(View child, int oldVisibility, int newVisibility) {
-		//super.onChildVisibilityChanged(child, oldVisibility, newVisibility);
+		super.onChildVisibilityChanged(child, oldVisibility, newVisibility);
 		if (oldVisibility == GONE || newVisibility == GONE) {
 			invalidateStructure();
 		}

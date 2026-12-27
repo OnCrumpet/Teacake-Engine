@@ -137,7 +137,10 @@ public class ATLExternalStorageProvider extends FileSystemProvider {
 
 	@Override
 	protected File getFileForDocId(String docId, boolean visible) throws FileNotFoundException {
-		return fileFor(docId);
+		File file = fileFor(docId);
+		if (!file.exists())
+			throw new FileNotFoundException("Missing file for " + docId + " at " + file);
+		return file;
 	}
 
 	@Override

@@ -92,6 +92,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	private android.atl.ATLProcess.RemoteCaller remoteCaller; // the starter in another process (android:process)
 	private int coveringOtherProcesses; // the activities of other processes on top of this one (startInOtherProcess())
 	private int resultRequestCode;
+	private List<Activity> startedForResult; // the activities that this one waits for a result of (finishActivity())
 	/* like AOSP: what setResult() set, handed over by finish() */
 	private int mResultCode = RESULT_CANCELED;
 	private Intent mResultData;
@@ -840,7 +841,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 					/* like AOSP, a negative request code asks for no result */
 					if (requestCode >= 0) {
 						activity.resultRequestCode = requestCode;
-						activity.resultActivity = Activity.this;
+						activity.setResultActivity(Activity.this);
 					}
 					nativeStartActivity(activity);
 				}
@@ -1062,6 +1063,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		finishing = true;
 		if (!wasFinishing && resultActivity != null)
 			resultActivity.addPendingResult(resultRequestCode, resultCode, resultData);
+		if (resultActivity != null && resultActivity.startedForResult != null)
+			resultActivity.startedForResult.remove(this);
 		if (!wasFinishing && remoteCaller != null)
 			remoteCaller.finished(resultCode, resultData);
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
@@ -1172,7 +1175,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		try {
 			Activity activity = internalCreateActivity(component.getClassName(), getWindow().native_window, atl_record_intent);
 			activity.resultRequestCode = resultRequestCode;
-			activity.resultActivity = resultActivity;
+			activity.setResultActivity(resultActivity);
+			if (resultActivity != null)
+				resultActivity.startedForResult.remove(this);
+			/* what this one started answers to the new instance */
+			if (startedForResult != null) {
+				for (Activity started : startedForResult)
+					started.setResultActivity(activity);
+			}
 			activity.mLastNonConfigurationInstances = (NonConfigurationInstances)lastNonConfigurationInstances;
 			return activity;
 		} catch (ReflectiveOperationException e) {
@@ -2898,8 +2908,21 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	public void finishActivity(int requestCode) {
-		/* TODO: track started activities so we can finish the right one here */
-		Slog.w(TAG, "finishActivity: stub");
+		if (startedForResult == null)
+			return;
+		for (Activity activity : startedForResult.toArray(new Activity[0])) {
+			if (activity.resultRequestCode == requestCode)
+				activity.finish();
+		}
+	}
+
+	private void setResultActivity(Activity starter) {
+		resultActivity = starter;
+		if (starter == null)
+			return;
+		if (starter.startedForResult == null)
+			starter.startedForResult = new ArrayList<>();
+		starter.startedForResult.add(this);
 	}
 
 	public void finishAfterTransition() {

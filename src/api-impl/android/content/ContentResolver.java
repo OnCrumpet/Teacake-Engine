@@ -380,12 +380,18 @@ public class ContentResolver {
 	}
 
 	public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri, String mimeType, Bundle opts) throws FileNotFoundException {
-		/* FIXME */
-		return openAssetFileDescriptor(uri, "r");
+		return openTypedAssetFileDescriptor(uri, mimeType, opts, null);
 	}
 
 	public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri, String mimeType, Bundle opts, CancellationSignal cancellationSignal) throws FileNotFoundException {
-		return openTypedAssetFileDescriptor(uri, mimeType, opts);
+		/* the files that filePath() knows have no provider that could convert them */
+		ContentProvider provider = mWrapped == null && filePath(uri) != null ? null : providerFor(uri.getAuthority());
+		if (provider == null)
+			return openAssetFileDescriptor(uri, "r");
+		AssetFileDescriptor afd = provider.openTypedAssetFile(uri, mimeType, opts, cancellationSignal);
+		if (afd == null)
+			throw new FileNotFoundException("No typed file for " + uri);
+		return afd;
 	}
 
 	public InputStream openInputStream(Uri uri) throws FileNotFoundException {

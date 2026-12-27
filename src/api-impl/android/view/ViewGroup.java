@@ -198,6 +198,9 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	public void onViewAdded(View view) {}
 	public void onViewRemoved(View view) {}
 
+	/* AOSP's tells the LayoutTransition and a running drag; the groups that override it count on the call */
+	protected void onChildVisibilityChanged(View child, int oldVisibility, int newVisibility) {}
+
 	protected void addViewInternal(View child, int index, LayoutParams params, boolean callOnViewAdded) {
 		if (child.parent == this)
 			return;
@@ -1905,7 +1908,8 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 	}
 
 	public void offsetChildrenTopAndBottom(int offset) {
-		// FIXME
+		for (int i = getChildCount() - 1; i >= 0; i--)
+			getChildAt(i).offsetTopAndBottom(offset);
 	}
 
 	private native void native_offsetRect(long from_widget, long to_widget, Rect rect);

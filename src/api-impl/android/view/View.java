@@ -2389,6 +2389,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	protected native long native_constructor(Context context, AttributeSet attrs); // will create a custom GtkWidget with a custom drawing function
 	static native boolean native_hasAndroidLayout(long widget);
 	private native void native_drawThroughJava(long widget);
+
+	/** @hide ATL: has GTK ask draw() for the picture of this view, though its class does not override it */
+	protected final void drawThroughJava() {
+		gtk(() -> native_drawThroughJava(widget));
+	}
 	public native void native_setLayoutParams(long widget, int width, int height, int gravity, float weight, int leftMargin, int topMargin, int rightMargin, int bottomMargin);
 	protected native void native_destructor(long widget);
 	/**
@@ -2789,7 +2794,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if ((visibility == View.GONE) != (this.visibility == View.GONE) && parent instanceof ViewGroup) {
 			((ViewGroup)parent).requestLayout();
 		}
+		final int oldVisibility = this.visibility;
 		this.visibility = visibility;
+		if (parent instanceof ViewGroup)
+			((ViewGroup)parent).onChildVisibilityChanged(this, oldVisibility, visibility);
 		gtk(() -> native_setVisibility(widget, getDrawnVisibility(), alpha * transitionAlpha, isEnabled()));
 		/* a view that goes while it animates: the animation runs on as on AOSP (see GoneAnimationTicker) */
 		if (visibility == GONE && currentAnimation != null && animationMore)

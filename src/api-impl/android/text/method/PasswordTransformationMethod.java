@@ -173,8 +173,5 @@ public class PasswordTransformationMethod implements TransformationMethod, TextW
 	private static char DOT = '\u2022';
 
 	@Override
-	public void afterTextChanged(Editable s) {
-		// TODO Auto-generated method stub
-		throw new UnsupportedOperationException("Unimplemented method 'afterTextChanged'");
-	}
+	public void afterTextChanged(Editable s) {}
 }

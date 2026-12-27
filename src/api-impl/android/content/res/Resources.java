@@ -111,8 +111,7 @@ public class Resources {
 	private ThemedResourceCache<Drawable.ConstantState> mDrawableCacheInternal = new ThemedResourceCache<Drawable.ConstantState>() {
 		@Override
 		protected boolean shouldInvalidateEntry(Drawable.ConstantState entry, int configChanges) {
-			// TODO Auto-generated method stub
-			throw new UnsupportedOperationException("Unimplemented method 'shouldInvalidateEntry'");
+			return Configuration.needNewResources(configChanges, entry.getChangingConfigurations());
 		}
 	};
 	/*package*/ Object mDrawableCache = Build.VERSION.SDK_INT < 23
@@ -122,8 +121,7 @@ public class Resources {
 	/*package*/ final ThemedResourceCache<Drawable.ConstantState> mColorDrawableCache = new ThemedResourceCache<Drawable.ConstantState>() {
 		@Override
 		protected boolean shouldInvalidateEntry(Drawable.ConstantState entry, int configChanges) {
-			// TODO Auto-generated method stub
-			throw new UnsupportedOperationException("Unimplemented method 'shouldInvalidateEntry'");
+			return Configuration.needNewResources(configChanges, entry.getChangingConfigurations());
 		}
 	};
 	/*package*/ boolean mPreloading;
@@ -954,7 +952,6 @@ public class Resources {
 		return getColorStateList(id, null);
 	}
 
-	/* FIXME use the theme */
 	public ColorStateList getColorStateList(int id, Theme theme) throws NotFoundException {
 		TypedValue value;
 		synchronized (mAccessLock) {

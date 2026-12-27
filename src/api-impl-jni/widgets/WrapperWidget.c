@@ -1440,7 +1440,9 @@ static int find_view_traits(JNIEnv *env, jobject jobj)
 {
 	jclass class = _CLASS(jobj);
 	int traits = 0;
-	if (_METHOD(class, "onDraw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__onDraw)
+	jmethodID on_draw = _METHOD(class, "onDraw", "(Landroid/graphics/Canvas;)V");
+	/* LinearLayout's own onDraw() only draws dividers; it asks for it when it has some */
+	if ((on_draw != _CACHED_METHOD(View__onDraw) && on_draw != _CACHED_METHOD(LinearLayout__onDraw))
 	    || _METHOD(class, "draw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__draw)
 	    || _METHOD(class, "dispatchDraw", "(Landroid/graphics/Canvas;)V") != _CACHED_METHOD(View__dispatchDraw))
 		traits |= VIEW_DRAWS;

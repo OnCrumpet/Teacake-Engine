@@ -17,14 +17,15 @@
 package android.app;
 
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.FileUtils;
+import android.os.Handler;
+import android.os.Looper;
 import android.system.ErrnoException;
-// import android.os.FileUtils;
-// import android.os.Looper;
 import android.system.Os;
 import android.system.StructStat;
+import android.system.StructTimespec;
 import android.util.Log;
-import android.util.Slog;
-// import com.google.android.collect.Maps;
 import com.android.internal.util.XmlUtils;
 import dalvik.system.BlockGuard;
 import java.io.BufferedInputStream;
@@ -41,32 +42,51 @@ import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import libcore.io.IoUtils;
 import org.xmlpull.v1.XmlPullParserException;
 
 public final class SharedPreferencesImpl implements SharedPreferences {
 	private static final String TAG = "SharedPreferencesImpl";
-	private static final boolean DEBUG = false;
+	private static final Object CONTENT = new Object();
 
 	// Lock ordering rules:
-	//  - acquire SharedPreferencesImpl.this before EditorImpl.this
-	//  - acquire mWritingToDiskLock before EditorImpl.this
+	//  - acquire SharedPreferencesImpl.mLock before EditorImpl.mLock
+	//  - acquire mWritingToDiskLock before EditorImpl.mLock
 
 	private final File mFile;
 	private final File mBackupFile;
 	private final int mMode;
-
-	private Map<String, Object> mMap;    // guarded by 'this'
-	private int mDiskWritesInFlight = 0; // guarded by 'this'
-	private boolean mLoaded = false;     // guarded by 'this'
-	private long mStatTimestamp;         // guarded by 'this'
-	private long mStatSize;              // guarded by 'this'
-
+	private final Object mLock = new Object();
 	private final Object mWritingToDiskLock = new Object();
-	private static final Object mContent = new Object();
+
+	private Map<String, Object> mMap;
+	private Throwable mThrowable;
+
+	private int mDiskWritesInFlight = 0;
+
+	private boolean mLoaded = false;
+
+	private StructTimespec mStatTimestamp;
+
+	private long mStatSize;
+
 	private final WeakHashMap<OnSharedPreferenceChangeListener, Object> mListeners =
-	    new WeakHashMap<OnSharedPreferenceChangeListener, Object>();
+			new WeakHashMap<OnSharedPreferenceChangeListener, Object>();
+
+	/** Current memory state (always increasing) */
+	private long mCurrentMemoryStateGeneration;
+
+	/** Latest memory state that was committed to disk */
+	private long mDiskStateGeneration;
+
+	private static final ThreadPoolExecutor sLoadExecutor = new ThreadPoolExecutor(0, 1, 10L,
+			TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(),
+			new SharedPreferencesThreadFactory());
 
 	public SharedPreferencesImpl(File file, int mode) {
 		mFile = file;
@@ -74,73 +94,93 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 		mMode = mode;
 		mLoaded = false;
 		mMap = null;
+		mThrowable = null;
 		startLoadFromDisk();
 	}
 
 	private void startLoadFromDisk() {
-		synchronized (this) {
+		synchronized (mLock) {
 			mLoaded = false;
 		}
-		new Thread("SharedPreferencesImpl-load") {
-			public void run() {
-				synchronized (SharedPreferencesImpl.this) {
-					loadFromDiskLocked();
-				}
-			}
-		}.start();
+
+		sLoadExecutor.execute(() -> {
+			loadFromDisk();
+		});
 	}
 
-	private void loadFromDiskLocked() {
-		if (mLoaded) {
-			return;
+	private void loadFromDisk() {
+		synchronized (mLock) {
+			if (mLoaded) {
+				return;
+			}
+			if (mBackupFile.exists()) {
+				mFile.delete();
+				mBackupFile.renameTo(mFile);
+			}
 		}
-		if (mBackupFile.exists()) {
-			mFile.delete();
-			mBackupFile.renameTo(mFile);
-		}
+
 		// Debugging
 		if (mFile.exists() && !mFile.canRead()) {
-			Slog.w(TAG, "Attempt to read preferences file " + mFile + " without permission");
+			Log.w(TAG, "Attempt to read preferences file " + mFile + " without permission");
 		}
-		Map map = null;
+
+		Map<String, Object> map = null;
 		StructStat stat = null;
+		Throwable thrown = null;
 		try {
 			stat = Os.stat(mFile.getPath());
 			if (mFile.canRead()) {
 				BufferedInputStream str = null;
 				try {
 					str = new BufferedInputStream(
-					    new FileInputStream(mFile), 16 * 1024);
-					map = XmlUtils.readMapXml(str);
-				} catch (XmlPullParserException e) {
-					Slog.w(TAG, "getSharedPreferences", e);
-				} catch (FileNotFoundException e) {
-					Slog.w(TAG, "getSharedPreferences", e);
-				} catch (IOException e) {
-					Slog.w(TAG, "getSharedPreferences", e);
+							new FileInputStream(mFile), 16 * 1024);
+					map = (Map<String, Object>) XmlUtils.readMapXml(str);
+				} catch (Exception e) {
+					Log.w(TAG, "Cannot read " + mFile.getAbsolutePath(), e);
 				} finally {
 					IoUtils.closeQuietly(str);
 				}
 			}
 		} catch (ErrnoException e) {
+			// An errno exception means the stat failed. Treat as empty/non-existing by
+			// ignoring.
+		} catch (Throwable t) {
+			thrown = t;
 		}
-		mLoaded = true;
-		if (map != null) {
-			mMap = map;
-			mStatTimestamp = stat.st_mtime;
-			mStatSize = stat.st_size;
-		} else {
-			mMap = new HashMap<String, Object>();
+
+		synchronized (mLock) {
+			mLoaded = true;
+			mThrowable = thrown;
+
+			// It's important that we always signal waiters, even if we'll make
+			// them fail with an exception. The try-finally is pretty wide, but
+			// better safe than sorry.
+			try {
+				if (thrown == null) {
+					if (map != null) {
+						mMap = map;
+						mStatTimestamp = stat.st_mtim;
+						mStatSize = stat.st_size;
+					} else {
+						mMap = new HashMap<>();
+					}
+				}
+				// In case of a thrown exception, we retain the old map. That allows
+				// any open editors to commit and store updates.
+			} catch (Throwable t) {
+				mThrowable = t;
+			} finally {
+				mLock.notifyAll();
+			}
 		}
-		notifyAll();
 	}
 
-	private static File makeBackupFile(File prefsFile) {
+	static File makeBackupFile(File prefsFile) {
 		return new File(prefsFile.getPath() + ".bak");
 	}
 
 	void startReloadIfChangedUnexpectedly() {
-		synchronized (this) {
+		synchronized (mLock) {
 			// TODO: wait for any pending writes to disk?
 			if (!hasFileChangedUnexpectedly()) {
 				return;
@@ -152,14 +192,13 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 	// Has the file changed out from under us?  i.e. writes that
 	// we didn't instigate.
 	private boolean hasFileChangedUnexpectedly() {
-		synchronized (this) {
+		synchronized (mLock) {
 			if (mDiskWritesInFlight > 0) {
 				// If we know we caused it, it's not unexpected.
-				if (DEBUG)
-					Slog.d(TAG, "disk write in flight, not unexpected.");
 				return false;
 			}
 		}
+
 		final StructStat stat;
 		try {
 			/*
@@ -171,19 +210,22 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 		} catch (ErrnoException e) {
 			return true;
 		}
-		synchronized (this) {
-			return mStatTimestamp != stat.st_mtime || mStatSize != stat.st_size;
+
+		synchronized (mLock) {
+			return !stat.st_mtim.equals(mStatTimestamp) || mStatSize != stat.st_size;
 		}
 	}
 
+	@Override
 	public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener) {
-		synchronized (this) {
-			mListeners.put(listener, mContent);
+		synchronized(mLock) {
+			mListeners.put(listener, CONTENT);
 		}
 	}
 
+	@Override
 	public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener listener) {
-		synchronized (this) {
+		synchronized(mLock) {
 			mListeners.remove(listener);
 		}
 	}
@@ -197,76 +239,84 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 		}
 		while (!mLoaded) {
 			try {
-				wait();
+				mLock.wait();
 			} catch (InterruptedException unused) {
 			}
 		}
+		if (mThrowable != null) {
+			throw new IllegalStateException(mThrowable);
+		}
 	}
 
+	@Override
 	public Map<String, ?> getAll() {
-		if (Log.isLoggable(TAG, Log.VERBOSE))
-			Slog.v(TAG, "\n\n...> getAll()\n\n");
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
-			// noinspection unchecked
+			//noinspection unchecked
 			return new HashMap<String, Object>(mMap);
 		}
 	}
 
+	@Override
 	public String getString(String key, String defValue) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			String v = (String)mMap.get(key);
 			return v != null ? v : defValue;
 		}
 	}
 
+	@Override
 	public Set<String> getStringSet(String key, Set<String> defValues) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
-			Set<String> v = (Set<String>)mMap.get(key);
+			Set<String> v = (Set<String>) mMap.get(key);
 			return v != null ? v : defValues;
 		}
 	}
 
+	@Override
 	public int getInt(String key, int defValue) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			Integer v = (Integer)mMap.get(key);
 			return v != null ? v : defValue;
 		}
 	}
+	@Override
 	public long getLong(String key, long defValue) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			Long v = (Long)mMap.get(key);
 			return v != null ? v : defValue;
 		}
 	}
+	@Override
 	public float getFloat(String key, float defValue) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			Float v = (Float)mMap.get(key);
 			return v != null ? v : defValue;
 		}
 	}
+	@Override
 	public boolean getBoolean(String key, boolean defValue) {
-		synchronized (this) {
-			if (Log.isLoggable(TAG, Log.VERBOSE))
-				Slog.v(TAG, "android.app.SharedPreferencesImpl.getBoolean(" + key + ", " + defValue + ")");
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			Boolean v = (Boolean)mMap.get(key);
 			return v != null ? v : defValue;
 		}
 	}
 
+	@Override
 	public boolean contains(String key) {
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 			return mMap.containsKey(key);
 		}
 	}
 
+	@Override
 	public Editor edit() {
 		// TODO: remove the need to call awaitLoadedLocked() when
 		// requesting an editor.  will require some work on the
@@ -275,7 +325,7 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 		//      context.getSharedPreferences(..).edit().putString(..).apply()
 		//
 		// ... all without blocking.
-		synchronized (this) {
+		synchronized (mLock) {
 			awaitLoadedLocked();
 		}
 
@@ -284,96 +334,123 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 
 	// Return value from EditorImpl#commitToMemory()
 	private static class MemoryCommitResult {
-		public boolean changesMade;                             // any keys different?
-		public List<String> keysModified;                       // may be null
-		public Set<OnSharedPreferenceChangeListener> listeners; // may be null
-		public Map<?, ?> mapToWriteToDisk;
-		public final CountDownLatch writtenToDiskLatch = new CountDownLatch(1);
-		public volatile boolean writeToDiskResult = false;
+		final long memoryStateGeneration;
+		final boolean keysCleared;
+		final List<String> keysModified;
+		final Set<OnSharedPreferenceChangeListener> listeners;
+		final Map<String, Object> mapToWriteToDisk;
+		final CountDownLatch writtenToDiskLatch = new CountDownLatch(1);
 
-		public void setDiskWriteResult(boolean result) {
+		volatile boolean writeToDiskResult = false;
+		boolean wasWritten = false;
+
+		private MemoryCommitResult(long memoryStateGeneration, boolean keysCleared,
+				List<String> keysModified,
+				Set<OnSharedPreferenceChangeListener> listeners,
+				Map<String, Object> mapToWriteToDisk) {
+			this.memoryStateGeneration = memoryStateGeneration;
+			this.keysCleared = keysCleared;
+			this.keysModified = keysModified;
+			this.listeners = listeners;
+			this.mapToWriteToDisk = mapToWriteToDisk;
+		}
+
+		void setDiskWriteResult(boolean wasWritten, boolean result) {
+			this.wasWritten = wasWritten;
 			writeToDiskResult = result;
 			writtenToDiskLatch.countDown();
 		}
 	}
 
 	public final class EditorImpl implements Editor {
+		private final Object mEditorLock = new Object();
+
 		private final Map<String, Object> mModified = new HashMap<>();
+
 		private boolean mClear = false;
 
+		@Override
 		public Editor putString(String key, String value) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, value);
 				return this;
 			}
 		}
+		@Override
 		public Editor putStringSet(String key, Set<String> values) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key,
-				              (values == null) ? null : new HashSet<String>(values));
+						(values == null) ? null : new HashSet<String>(values));
 				return this;
 			}
 		}
+		@Override
 		public Editor putInt(String key, int value) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, value);
 				return this;
 			}
 		}
+		@Override
 		public Editor putLong(String key, long value) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, value);
 				return this;
 			}
 		}
+		@Override
 		public Editor putFloat(String key, float value) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, value);
 				return this;
 			}
 		}
+		@Override
 		public Editor putBoolean(String key, boolean value) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, value);
 				return this;
 			}
 		}
 
+		@Override
 		public Editor remove(String key) {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mModified.put(key, this);
 				return this;
 			}
 		}
 
+		@Override
 		public Editor clear() {
-			synchronized (this) {
+			synchronized (mEditorLock) {
 				mClear = true;
 				return this;
 			}
 		}
 
+		@Override
 		public void apply() {
 			final MemoryCommitResult mcr = commitToMemory();
 			final Runnable awaitCommit = new Runnable() {
-				public void run() {
-					try {
-						mcr.writtenToDiskLatch.await();
-					} catch (InterruptedException ignored) {
+					@Override
+					public void run() {
+						try {
+							mcr.writtenToDiskLatch.await();
+						} catch (InterruptedException ignored) {
+						}
 					}
-				}
-			};
+				};
 
-			//            QueuedWork.add(awaitCommit);
-			// since we've made this synchronous, we can't exactly start "waiting" for the commit before we made the commit
-			//			awaitCommit.run();
+			QueuedWork.addFinisher(awaitCommit);
 
 			Runnable postWriteRunnable = new Runnable() {
-				public void run() {
-					awaitCommit.run();
-					//                        QueuedWork.remove(awaitCommit);
-				}
-			};
+					@Override
+					public void run() {
+						awaitCommit.run();
+						QueuedWork.removeFinisher(awaitCommit);
+					}
+				};
 
 			SharedPreferencesImpl.this.enqueueDiskWrite(mcr, postWriteRunnable);
 
@@ -386,8 +463,13 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 
 		// Returns true if any changes were made
 		private MemoryCommitResult commitToMemory() {
-			MemoryCommitResult mcr = new MemoryCommitResult();
-			synchronized (SharedPreferencesImpl.this) {
+			long memoryStateGeneration;
+			boolean keysCleared = false;
+			List<String> keysModified = null;
+			Set<OnSharedPreferenceChangeListener> listeners = null;
+			Map<String, Object> mapToWriteToDisk;
+
+			synchronized (SharedPreferencesImpl.this.mLock) {
 				// We optimistically don't make a deep copy until
 				// a memory commit comes in when we're already
 				// writing to disk.
@@ -398,60 +480,73 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 					// noinspection unchecked
 					mMap = new HashMap<String, Object>(mMap);
 				}
-				mcr.mapToWriteToDisk = mMap;
+				mapToWriteToDisk = mMap;
 				mDiskWritesInFlight++;
 
 				boolean hasListeners = mListeners.size() > 0;
 				if (hasListeners) {
-					mcr.keysModified = new ArrayList<String>();
-					mcr.listeners =
-					    new HashSet<OnSharedPreferenceChangeListener>(mListeners.keySet());
+					keysModified = new ArrayList<String>();
+					listeners = new HashSet<OnSharedPreferenceChangeListener>(mListeners.keySet());
 				}
 
-				synchronized (this) {
+				synchronized (mEditorLock) {
+					boolean changesMade = false;
+
 					if (mClear) {
-						if (!mMap.isEmpty()) {
-							mcr.changesMade = true;
-							mMap.clear();
+						if (!mapToWriteToDisk.isEmpty()) {
+							changesMade = true;
+							mapToWriteToDisk.clear();
 						}
+						keysCleared = true;
 						mClear = false;
 					}
 
 					for (Map.Entry<String, Object> e : mModified.entrySet()) {
 						String k = e.getKey();
 						Object v = e.getValue();
-						if (v == this) { // magic value for a removal mutation
-							if (!mMap.containsKey(k)) {
+						// "this" is the magic value for a removal mutation. In addition,
+						// setting a value to "null" for a given key is specified to be
+						// equivalent to calling remove on that key.
+						if (v == this || v == null) {
+							if (!mapToWriteToDisk.containsKey(k)) {
 								continue;
 							}
-							mMap.remove(k);
+							mapToWriteToDisk.remove(k);
 						} else {
-							boolean isSame = false;
-							if (mMap.containsKey(k)) {
-								Object existingValue = mMap.get(k);
+							if (mapToWriteToDisk.containsKey(k)) {
+								Object existingValue = mapToWriteToDisk.get(k);
 								if (existingValue != null && existingValue.equals(v)) {
 									continue;
 								}
 							}
-							mMap.put(k, v);
+							mapToWriteToDisk.put(k, v);
 						}
 
-						mcr.changesMade = true;
+						changesMade = true;
 						if (hasListeners) {
-							mcr.keysModified.add(k);
+							keysModified.add(k);
 						}
 					}
 
 					mModified.clear();
+
+					if (changesMade) {
+						mCurrentMemoryStateGeneration++;
+					}
+
+					memoryStateGeneration = mCurrentMemoryStateGeneration;
 				}
 			}
-			return mcr;
+			return new MemoryCommitResult(memoryStateGeneration, keysCleared, keysModified,
+					listeners, mapToWriteToDisk);
 		}
 
+		@Override
 		public boolean commit() {
 			MemoryCommitResult mcr = commitToMemory();
+
 			SharedPreferencesImpl.this.enqueueDiskWrite(
-			    mcr, null /* sync write on this thread okay */);
+				mcr, null /* sync write on this thread okay */);
 			try {
 				mcr.writtenToDiskLatch.await();
 			} catch (InterruptedException e) {
@@ -461,29 +556,32 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 			return mcr.writeToDiskResult;
 		}
 
-		private void notifyListeners(final MemoryCommitResult mcr) { /*
-		     if (mcr.listeners == null || mcr.keysModified == null
-|| mcr.keysModified.size() == 0) {
-			 return;
-		     }
-		     if (Looper.myLooper() == Looper.getMainLooper()) {
-			 for (int i = mcr.keysModified.size() - 1; i >= 0; i--) {
-			     final String key = mcr.keysModified.get(i);
-			     for (OnSharedPreferenceChangeListener listener : mcr.listeners) {
-				 if (listener != null) {
-				     listener.onSharedPreferenceChanged(SharedPreferencesImpl.this, key);
-				 }
-			     }
-			 }
-		     } else {
-			 // Run this function on the main thread.
-			 ActivityThread.sMainThreadHandler.post(new Runnable() {
-				 public void run() {
-				     notifyListeners(mcr);
-				 }
-			     });
-		     }
-		 */
+		private void notifyListeners(final MemoryCommitResult mcr) {
+			if (mcr.listeners == null || (mcr.keysModified == null && !mcr.keysCleared)) {
+				return;
+			}
+			if (Looper.myLooper() == Looper.getMainLooper()) {
+				/* CALLBACK_ON_CLEAR_CHANGE */
+				Application app = ActivityThread.currentApplication();
+				if (mcr.keysCleared && app != null && app.getApplicationInfo().targetSdkVersion >= Build.VERSION_CODES.R) {
+					for (OnSharedPreferenceChangeListener listener : mcr.listeners) {
+						if (listener != null) {
+							listener.onSharedPreferenceChanged(SharedPreferencesImpl.this, null);
+						}
+					}
+				}
+				for (int i = mcr.keysModified.size() - 1; i >= 0; i--) {
+					final String key = mcr.keysModified.get(i);
+					for (OnSharedPreferenceChangeListener listener : mcr.listeners) {
+						if (listener != null) {
+							listener.onSharedPreferenceChanged(SharedPreferencesImpl.this, key);
+						}
+					}
+				}
+			} else {
+				// Run this function on the main thread.
+				new Handler(Looper.getMainLooper()).post(() -> notifyListeners(mcr));
+			}
 		}
 	}
 
@@ -504,28 +602,29 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 	 *   them where possible to apply() ...)
 	 */
 	private void enqueueDiskWrite(final MemoryCommitResult mcr,
-	                              final Runnable postWriteRunnable) {
-		final Runnable writeToDiskRunnable = new Runnable() {
-			public void run() {
-				synchronized (mWritingToDiskLock) {
-					writeToFile(mcr);
-				}
-				synchronized (SharedPreferencesImpl.this) {
-					mDiskWritesInFlight--;
-				}
-				if (postWriteRunnable != null) {
-					postWriteRunnable.run();
-				}
-			}
-		};
-
+								  final Runnable postWriteRunnable) {
 		final boolean isFromSyncCommit = (postWriteRunnable == null);
+
+		final Runnable writeToDiskRunnable = new Runnable() {
+				@Override
+				public void run() {
+					synchronized (mWritingToDiskLock) {
+						writeToFile(mcr, isFromSyncCommit);
+					}
+					synchronized (mLock) {
+						mDiskWritesInFlight--;
+					}
+					if (postWriteRunnable != null) {
+						postWriteRunnable.run();
+					}
+				}
+			};
 
 		// Typical #commit() path with fewer allocations, doing a write on
 		// the current thread.
 		if (isFromSyncCommit) {
 			boolean wasEmpty = false;
-			synchronized (SharedPreferencesImpl.this) {
+			synchronized (mLock) {
 				wasEmpty = mDiskWritesInFlight == 1;
 			}
 			if (wasEmpty) {
@@ -534,8 +633,7 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 			}
 		}
 
-		// QueuedWork.singleThreadExecutor().execute(writeToDiskRunnable);
-		writeToDiskRunnable.run();
+		QueuedWork.queue(writeToDiskRunnable, !isFromSyncCommit);
 	}
 
 	private static FileOutputStream createFileOutputStream(File file) {
@@ -545,82 +643,81 @@ public final class SharedPreferencesImpl implements SharedPreferences {
 		} catch (FileNotFoundException e) {
 			File parent = file.getParentFile();
 			if (!parent.mkdir()) {
-				Slog.e(TAG, "Couldn't create directory for SharedPreferences file " + file);
+				Log.e(TAG, "Couldn't create directory for SharedPreferences file " + file);
 				return null;
 			}
-			/*            FileUtils.setPermissions(
-					parent.getPath(),
-					FileUtils.S_IRWXU|FileUtils.S_IRWXG|FileUtils.S_IXOTH,
-					-1, -1);*/
 			try {
 				str = new FileOutputStream(file);
 			} catch (FileNotFoundException e2) {
-				Slog.e(TAG, "Couldn't create SharedPreferences file " + file, e2);
+				Log.e(TAG, "Couldn't create SharedPreferences file " + file, e2);
 			}
 		}
 		return str;
 	}
 
-	// Note: must hold mWritingToDiskLock
-	private void writeToFile(MemoryCommitResult mcr) {
-		// Rename the current file so it may be used as a backup during the next read
+	/* AOSP renames the file to the backup, writes a new one, syncs it and removes the backup. ATL writes the new one
+	 * beside the old one and puts it in its place: a crash leaves one of the two whole, also without the fsync() that
+	 * commit() would have the main thread wait for on a slow disk. Only the writes of apply() are synced, on
+	 * QueuedWork's thread. */
+	private void writeToFile(MemoryCommitResult mcr, boolean isFromSyncCommit) {
 		if (mFile.exists()) {
-			if (!mcr.changesMade) {
-				// If the file already exists, but no changes were
-				// made to the underlying map, it's wasteful to
-				// re-write the file.  Return as if we wrote it
-				// out.
-				mcr.setDiskWriteResult(true);
+			boolean needsWrite = false;
+
+			// Only need to write if the disk state is older than this commit
+			if (mDiskStateGeneration < mcr.memoryStateGeneration) {
+				if (isFromSyncCommit) {
+					needsWrite = true;
+				} else {
+					synchronized (mLock) {
+						// No need to persist intermediate states. Just wait for the latest state to
+						// be persisted.
+						if (mCurrentMemoryStateGeneration == mcr.memoryStateGeneration) {
+							needsWrite = true;
+						}
+					}
+				}
+			}
+
+			if (!needsWrite) {
+				mcr.setDiskWriteResult(false, true);
 				return;
 			}
-			if (!mBackupFile.exists()) {
-				if (!mFile.renameTo(mBackupFile)) {
-					Slog.e(TAG, "Couldn't rename file " + mFile + " to backup file " + mBackupFile);
-					mcr.setDiskWriteResult(false);
-					return;
-				}
-			} else {
-				mFile.delete();
-			}
 		}
-		// Attempt to write the file, delete the backup and return true as atomically as
-		// possible.  If any exception occurs, delete the new file; next time we will restore
-		// from the backup.
-		try {
-			FileOutputStream str = createFileOutputStream(mFile);
+
+		File newFile = new File(mFile.getPath() + ".new");
+		try (FileOutputStream str = createFileOutputStream(newFile)) {
 			if (str == null) {
-				mcr.setDiskWriteResult(false);
+				mcr.setDiskWriteResult(false, false);
 				return;
 			}
 			XmlUtils.writeMapXml(mcr.mapToWriteToDisk, str);
+			if (!isFromSyncCommit)
+				FileUtils.sync(str);
+			Os.rename(newFile.getPath(), mFile.getPath());
 
-			//FileUtils.sync(str);
-			str.close();
-			//ContextImpl.setFilePermissionsFromMode(mFile.getPath(), mMode, 0);
-			try {
-				final StructStat stat = Os.stat(mFile.getPath());
-				synchronized (this) {
-					mStatTimestamp = stat.st_mtime;
-					mStatSize = stat.st_size;
-				}
-			} catch (ErrnoException e) {
-				// Do nothing
+			final StructStat stat = Os.fstat(str.getFD());
+			synchronized (mLock) {
+				mStatTimestamp = stat.st_mtim;
+				mStatSize = stat.st_size;
 			}
-			// Writing was successful, delete the backup file if there is one.
-			mBackupFile.delete();
-			mcr.setDiskWriteResult(true);
-			return;
-		} catch (XmlPullParserException e) {
-			Slog.w(TAG, "writeToFile: Got exception:", e);
-		} catch (IOException e) {
-			Slog.w(TAG, "writeToFile: Got exception:", e);
+
+			mDiskStateGeneration = mcr.memoryStateGeneration;
+
+			mcr.setDiskWriteResult(true, true);
+		} catch (XmlPullParserException | IOException | ErrnoException e) {
+			Log.w(TAG, "writeToFile: Got exception:", e);
+			// Clean up an unsuccessfully written file
+			newFile.delete();
+			mcr.setDiskWriteResult(false, false);
 		}
-		// Clean up an unsuccessfully written file
-		if (mFile.exists()) {
-			if (!mFile.delete()) {
-				Slog.e(TAG, "Couldn't clean up partially-written file " + mFile);
-			}
+	}
+
+	private static final class SharedPreferencesThreadFactory implements ThreadFactory {
+		@Override
+		public Thread newThread(Runnable runnable) {
+			Thread thread = Executors.defaultThreadFactory().newThread(runnable);
+			thread.setName("SharedPreferences");
+			return thread;
 		}
-		mcr.setDiskWriteResult(false);
 	}
 }

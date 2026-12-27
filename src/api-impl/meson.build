@@ -408,6 +408,7 @@ srcs = [
 	'android/app/PictureInPictureUiState.java',
 	'android/app/Presentation.java',
 	'android/app/ProgressDialog.java',
+	'android/app/QueuedWork.java',
 	'android/app/RecoverableSecurityException.java',
 	'android/app/RemoteAction.java',
 	'android/app/RemoteInput.java',

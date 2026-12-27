@@ -16,6 +16,7 @@
 
 package android.widget;
 
+import android.atl.annotation.Export;
 import android.content.Context;
 import android.content.res.TypedArray;
 import android.graphics.Canvas;
@@ -320,18 +321,28 @@ public class LinearLayout extends ViewGroup {
 		return mDividerWidth;
 	}
 
-	/* disabled for now to not create lots of SkiaAreas */
-	// @Override
-	// protected void onDraw(Canvas canvas) {
-	// 	if (mDivider == null) {
-	// 		return;
-	// 	}
-	// 	if (mOrientation == VERTICAL) {
-	// 		drawDividersVertical(canvas);
-	// 	} else {
-	// 		drawDividersHorizontal(canvas);
-	// 	}
-	// }
+	/* the native side does not count this one as a reason to draw a layout through Java (find_view_traits()), since
+	 * it draws only with dividers; setWillNotDraw() asks for it then */
+	@Export
+	@Override
+	public void onDraw(Canvas canvas) {
+		if (mDivider == null) {
+			return;
+		}
+
+		if (mOrientation == VERTICAL) {
+			drawDividersVertical(canvas);
+		} else {
+			drawDividersHorizontal(canvas);
+		}
+	}
+
+	@Override
+	public void setWillNotDraw(boolean willNotDraw) {
+		super.setWillNotDraw(willNotDraw);
+		if (!willNotDraw)
+			drawThroughJava();
+	}
 
 	void drawDividersVertical(Canvas canvas) {
 		final int count = getVirtualChildCount();

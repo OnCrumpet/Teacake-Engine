@@ -245,8 +245,7 @@ public class ListActivity extends Activity {
 			    + "'android.R.id.list'");
 		}
 		if (emptyView != null) {
-			// FIXME
-			//mList.setEmptyView(emptyView);
+			mList.setEmptyView(emptyView);
 		}
 		mList.setOnItemClickListener(mOnClickListener);
 		if (mFinishedStart) {
@@ -281,16 +280,14 @@ public class ListActivity extends Activity {
 	 * Get the position of the currently selected list item.
 	 */
 	public int getSelectedItemPosition() {
-		//return mList.getSelectedItemPosition();
-		return 0; // FIXME
+		return mList.getSelectedItemPosition();
 	}
 
 	/**
 	 * Get the cursor row ID of the currently selected list item.
 	 */
 	public long getSelectedItemId() {
-		//return mList.getSelectedItemId();
-		return 0; // FIXME
+		return mList.getSelectedItemId();
 	}
 
 	/**

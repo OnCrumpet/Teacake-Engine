@@ -86,9 +86,15 @@ public class ATLRawDocumentsProvider extends FileSystemProvider {
 
 	@Override
 	protected File getFileForDocId(String docId, boolean visible) throws FileNotFoundException {
-		if (docId != null && docId.startsWith(RAW_PREFIX))
-			return new File(docId.substring(RAW_PREFIX.length()));
-		throw new FileNotFoundException("No such document " + docId);
+		if (docId == null || !docId.startsWith(RAW_PREFIX))
+			throw new FileNotFoundException("No such document " + docId);
+		/* AOSP's DownloadStorageProvider does not look whether the file is there, its ExternalStorageProvider does,
+		 * and the folders people choose on a phone are the latter's. Apps ask for "folder/name" and take an answer
+		 * for a file that exists (Mihon's UniFile.findFile()) */
+		File file = new File(docId.substring(RAW_PREFIX.length()));
+		if (!file.exists())
+			throw new FileNotFoundException("Missing file for " + docId);
+		return file;
 	}
 
 	@Override

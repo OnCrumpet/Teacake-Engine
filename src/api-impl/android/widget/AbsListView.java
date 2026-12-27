@@ -4413,10 +4413,7 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			invalidate();
 		}
 
-		// offsetChildrenTopAndBottom(incrementalDeltaY);
-		for (int i = getChildCount() - 1; i >= 0; i--) {
-			getChildAt(i).offsetTopAndBottom(incrementalDeltaY);
-		}
+		offsetChildrenTopAndBottom(incrementalDeltaY);
 
 		if (down) {
 			mFirstPosition += count;

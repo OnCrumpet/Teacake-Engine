@@ -747,7 +747,7 @@ public abstract class AdapterView<T extends Adapter> extends ViewGroup {
 			// been repopulated with new data.
 			if (AdapterView.this.getAdapter().hasStableIds() && mInstanceState != null
 			    && mOldItemCount == 0 && mItemCount > 0) {
-				// AdapterView.this.onRestoreInstanceState(mInstanceState);
+				AdapterView.this.onRestoreInstanceState(mInstanceState);
 				mInstanceState = null;
 			} else {
 				rememberSyncState();
@@ -763,7 +763,7 @@ public abstract class AdapterView<T extends Adapter> extends ViewGroup {
 			if (AdapterView.this.getAdapter().hasStableIds()) {
 				// Remember the current state for the case where our hosting activity is being
 				// stopped and later restarted
-				// mInstanceState = AdapterView.this.onSaveInstanceState();
+				mInstanceState = AdapterView.this.onSaveInstanceState();
 			}
 
 			// Data is invalid so we should reset our state

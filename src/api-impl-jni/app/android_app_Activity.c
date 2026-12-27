@@ -2266,6 +2266,9 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeResumeCurrentActivity(JNI
 		activity_focus(env, activity_current);
 }
 
+/* the instance that recreate() is replacing, while the new one is created; it is in the back stack until then */
+static jobject activity_relaunching = NULL;
+
 /* Activity.recreate(): the new instance takes the place of this one in the back stack and is
  * created from the state this one saved after being stopped, and gets what it retained with
  * retainNonConfigurationInstances() (AndroidX keeps its ViewModels there). The start follows when it
@@ -2299,6 +2302,8 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeRecreate(JNIEnv *env, job
 	 * onCreate() */
 	activity_close(env, old_activity);
 
+	jobject outer_relaunching = activity_relaunching;
+	activity_relaunching = old_activity;
 	jobject activity = J__Activity__createRelaunched(env, old_activity, retained);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
@@ -2306,6 +2311,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeRecreate(JNIEnv *env, job
 		activity = NULL;
 	}
 	if (!activity) {
+		activity_relaunching = outer_relaunching;
 		activity_backlog = g_list_delete_link(activity_backlog, l);
 		_UNREF(old_activity);
 		activity_update_current(env);
@@ -2317,6 +2323,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeRecreate(JNIEnv *env, job
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
 	}
+	activity_relaunching = outer_relaunching;
 	if (_GET_BOOL_FIELD(activity, "finishing")) { // finish() was called while it was created
 		activity_backlog = g_list_delete_link(activity_backlog, l);
 	} else {
@@ -2694,5 +2701,14 @@ JNIEXPORT jboolean JNICALL Java_android_app_Activity_isTaskRoot(JNIEnv *env, job
 		return JNI_FALSE;
 	jobject root_activity = activity_backlog ? g_list_last(activity_backlog)->data : NULL;
 	// NULL means that we are currently creating the root activity, so no other activity can exist yet
-	return root_activity == NULL || (*env)->IsSameObject(env, this, root_activity);
+	if (root_activity == NULL || (*env)->IsSameObject(env, this, root_activity))
+		return JNI_TRUE;
+	if (root_activity != activity_relaunching)
+		return JNI_FALSE;
+	/* the root is being recreated: the new instance has its place already (Mihon closes itself when it finds another
+	 * activity below it in onCreate()) */
+	for (GList *l = activity_backlog; l; l = l->next)
+		if ((*env)->IsSameObject(env, this, l->data))
+			return JNI_FALSE;
+	return JNI_TRUE;
 }
