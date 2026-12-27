@@ -63,6 +63,7 @@ import android.nfc.NfcManager;
 import android.os.BatteryManager;
 import android.os.DropBoxManager;
 import android.os.HardwarePropertiesManager;
+import android.os.SecurityStateManager;
 import android.os.PowerManager;
 import android.os.UserManager;
 import android.os.Vibrator;
@@ -754,6 +755,13 @@ public final class SystemServiceRegistry {
             @Override
             public HardwarePropertiesManager createService(ContextImpl ctx) {
                 return new HardwarePropertiesManager(ctx);
+            }});
+
+        registerService(Context.SECURITY_STATE_SERVICE, SecurityStateManager.class,
+                new CachedServiceFetcher<SecurityStateManager>() {
+            @Override
+            public SecurityStateManager createService(ContextImpl ctx) {
+                return new SecurityStateManager();
             }});
     }
 

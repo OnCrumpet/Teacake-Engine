@@ -1653,6 +1653,7 @@ srcs = [
 	'android/os/RemoteCallbackList.java',
 	'android/os/RemoteException.java',
 	'android/os/ResultReceiver.java',
+	'android/os/SecurityStateManager.java',
 	'android/os/ServiceManager.java',
 	'android/os/SharedMemory.java',
 	'android/os/SimpleClock.java',

@@ -527,7 +527,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	private Layout paragraphLayout() {
-		int width = getWidth() - getCompoundPaddingLeft() - getCompoundPaddingRight();
+		int width = (getWidth() == 0 || isLayoutRequested() ? getMeasuredWidth() : getWidth()) - getCompoundPaddingLeft() - getCompoundPaddingRight();
 		return mParagraphLayout != null && mParagraphLayout.getWidth() == Math.max(0, width) ? mParagraphLayout : makeParagraphLayout(width);
 	}
 
@@ -1599,7 +1599,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	public InputFilter[] getFilters() { return filters; }
 
 	public int getLineCount() {
-		return mParagraphText ? paragraphLayout().getLineCount() : 1;
+		Layout layout = getLayout();
+		return layout != null ? layout.getLineCount() : 0;
 	}
 
 	/* as AOSP: the movement method, null unless set (or the default of a subclass) */
@@ -1743,9 +1744,38 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	public Layout getLayout() {
 		if (!mFirstTextSet)
 			return null; // as AOSP: apps' setText(), called from the constructor, tell by it that their own fields are not set yet
-		if (mParagraphText)
-			return paragraphLayout();
-		return new BoringLayout(getText(), getPaint(), getWidth(), Layout.Alignment.ALIGN_NORMAL, 1, 0, new BoringLayout.Metrics(), false);
+		/* AOSP: null until the first measure; the parent may ask right after it, before this view has its place */
+		if (getMeasuredWidth() == 0 && getWidth() == 0)
+			return null;
+		return mParagraphText ? paragraphLayout() : labelLayout();
+	}
+
+	/* the text as the GtkLabel shows it, for apps that ask for its lines; kept while nothing it depends on changes */
+	private Layout mLabelLayout;
+	private Object[] mLabelLayoutState;
+
+	private Layout labelLayout() {
+		int width = Math.max(0, (getMeasuredWidth() != 0 ? getMeasuredWidth() : getWidth()) - getCompoundPaddingLeft() - getCompoundPaddingRight());
+		TextPaint paint = getPaint();
+		CharSequence text = mTransformed != null ? mTransformed : "";
+		boolean ellipsized = mEllipsize != null && mEllipsize != TextUtils.TruncateAt.MARQUEE;
+		boolean spanned = text instanceof Spanned; // its spans may change without a word
+		Object[] state = {spanned ? new Object() : text.toString(), width, paint.getTextSize(), paint.getTypeface(), paint.getLetterSpacing(),
+		                  getLayoutAlignment(), mSpacingAdd, mSpacingMult, include_padding, mSingleLine, mMaxMode, mMaximum, mEllipsize};
+		if (mLabelLayout != null && Arrays.equals(state, mLabelLayoutState))
+			return mLabelLayout;
+		/* AOSP: a single line without an ellipsis goes on past the view's edge */
+		if (mSingleLine && !ellipsized)
+			width = Math.max(width, (int)Math.ceil(Layout.getDesiredWidth(text, paint)));
+		mLabelLayout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
+		                   .setAlignment(getLayoutAlignment())
+		                   .setLineSpacing(mSpacingAdd, mSpacingMult)
+		                   .setIncludePad(include_padding)
+		                   .setMaxLines(!ellipsized ? Integer.MAX_VALUE : mSingleLine ? 1 : mMaxMode == LINES ? mMaximum : Integer.MAX_VALUE)
+		                   .setEllipsize(mEllipsize)
+		                   .build();
+		mLabelLayoutState = state;
+		return mLabelLayout;
 	}
 
 	public int getCurrentTextColor() {
