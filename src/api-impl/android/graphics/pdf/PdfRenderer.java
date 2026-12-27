@@ -10,11 +10,8 @@ import android.system.OsConstants;
 import java.io.IOException;
 
 /**
- * Renders PDF pages to bitmaps (AOSP android.graphics.pdf.PdfRenderer).
- *
- * AOSP opens the document with pdfium. ATL has no pdfium, so the constructor behaves like AOSP for
- * a document pdfium cannot load: the argument checks run as in AOSP, then it throws the IOException
- * that AOSP's native nativeCreate throws for an unreadable document. Callers handle this already.
+ * Renders PDF pages to bitmaps (AOSP android.graphics.pdf.PdfRenderer), with pdfium as in AOSP. pdfium is not
+ * thread-safe, so all documents share one lock.
  */
 public final class PdfRenderer implements AutoCloseable {
 	// constants of API 36 that native code and reflection look up by name
@@ -25,13 +22,27 @@ public final class PdfRenderer implements AutoCloseable {
 	public static final int PDF_FORM_TYPE_XFA_FOREGROUND = 3;
 	public static final int PDF_FORM_TYPE_XFA_FULL = 2;
 
+	private static final Object sPdfiumLock = new Object();
+
 	private final int mPageCount;
+	private long mNativeDocument;
 	private ParcelFileDescriptor mInput;
 	private Page mCurrentPage;
 
 	public PdfRenderer(ParcelFileDescriptor input) throws IOException {
+		this(input, null, false);
+	}
+
+	public PdfRenderer(ParcelFileDescriptor input, LoadParams params) throws IOException {
+		this(input, params, true);
+	}
+
+	private PdfRenderer(ParcelFileDescriptor input, LoadParams params, boolean paramsNeeded) throws IOException {
 		if (input == null) {
 			throw new NullPointerException("input cannot be null");
+		}
+		if (paramsNeeded && params == null) {
+			throw new NullPointerException("params cannot be null");
 		}
 		try {
 			Os.lseek(input.getFileDescriptor(), 0, OsConstants.SEEK_SET);
@@ -39,7 +50,11 @@ public final class PdfRenderer implements AutoCloseable {
 		} catch (ErrnoException ee) {
 			throw new IllegalArgumentException("file descriptor not seekable");
 		}
-		throw new IOException("file not in PDF format or corrupted");
+		synchronized (sPdfiumLock) {
+			mNativeDocument = nativeCreate(input.getFd(), params != null ? params.getPassword() : null);
+			mPageCount = nativeGetPageCount(mNativeDocument);
+		}
+		mInput = input;
 	}
 
 	public void close() {
@@ -55,7 +70,16 @@ public final class PdfRenderer implements AutoCloseable {
 
 	public boolean shouldScaleForPrinting() {
 		throwIfClosed();
-		return false;
+		synchronized (sPdfiumLock) {
+			return nativeScaleForPrinting(mNativeDocument);
+		}
+	}
+
+	public int getPdfFormType() {
+		throwIfClosed();
+		synchronized (sPdfiumLock) {
+			return nativeGetFormType(mNativeDocument);
+		}
 	}
 
 	public Page openPage(int index) {
@@ -66,13 +90,43 @@ public final class PdfRenderer implements AutoCloseable {
 		return mCurrentPage;
 	}
 
-	private void doClose() {
+	@Override
+	protected void finalize() throws Throwable {
 		try {
-			mInput.close();
-		} catch (IOException ignored) {
+			doClose();
+		} finally {
+			super.finalize();
 		}
-		mInput = null;
 	}
+
+	private void doClose() {
+		if (mCurrentPage != null) {
+			mCurrentPage.doClose();
+			mCurrentPage = null;
+		}
+		synchronized (sPdfiumLock) {
+			if (mNativeDocument != 0)
+				nativeClose(mNativeDocument);
+			mNativeDocument = 0;
+		}
+		if (mInput != null) {
+			try {
+				mInput.close();
+			} catch (IOException ignored) {
+			}
+			mInput = null;
+		}
+	}
+
+	private static native long nativeCreate(int fd, String password) throws IOException;
+	private static native void nativeClose(long document);
+	private static native int nativeGetPageCount(long document);
+	private static native int nativeGetFormType(long document);
+	private static native boolean nativeScaleForPrinting(long document);
+	private static native long nativeOpenPage(long document, int index, int[] size);
+	private static native void nativeClosePage(long document, long page);
+	private static native void nativeRenderPage(long document, long page, long surface, int left, int top, int right, int bottom,
+	                                            float[] matrix, boolean print);
 
 	private void throwIfClosed() {
 		if (mInput == null) {
@@ -93,7 +147,7 @@ public final class PdfRenderer implements AutoCloseable {
 	}
 
 	/**
-	 * A PDF page. Only reachable through openPage(), which needs a loaded document.
+	 * A page of the document.
 	 */
 	public final class Page implements AutoCloseable {
 		public static final int RENDER_MODE_FOR_DISPLAY = 1;
@@ -102,12 +156,19 @@ public final class PdfRenderer implements AutoCloseable {
 		private final int mIndex;
 		private final int mWidth;
 		private final int mHeight;
-		private boolean mClosed;
+		private long mNativePage;
 
 		private Page(int index) {
 			mIndex = index;
-			mWidth = 0;
-			mHeight = 0;
+			int[] size = new int[2];
+			synchronized (sPdfiumLock) {
+				mNativePage = nativeOpenPage(mNativeDocument, index, size);
+			}
+			if (mNativePage == 0) {
+				throw new IllegalStateException("cannot load page");
+			}
+			mWidth = size[0];
+			mHeight = size[1];
 		}
 
 		public int getIndex() {
@@ -123,7 +184,7 @@ public final class PdfRenderer implements AutoCloseable {
 		}
 
 		public void render(Bitmap destination, Rect destClip, Matrix transform, int renderMode) {
-			if (mClosed) {
+			if (mNativePage == 0) {
 				throw new NullPointerException();
 			}
 			if (destination == null) {
@@ -145,15 +206,47 @@ public final class PdfRenderer implements AutoCloseable {
 			if (renderMode != RENDER_MODE_FOR_PRINT && renderMode != RENDER_MODE_FOR_DISPLAY) {
 				throw new IllegalArgumentException("Unsupported render mode");
 			}
+			final int left = destClip != null ? destClip.left : 0;
+			final int top = destClip != null ? destClip.top : 0;
+			final int right = destClip != null ? destClip.right : destination.getWidth();
+			final int bottom = destClip != null ? destClip.bottom : destination.getHeight();
+			if (transform == null) { // the whole page into the clip
+				transform = new Matrix();
+				transform.postScale((float)(right - left) / mWidth, (float)(bottom - top) / mHeight);
+				transform.postTranslate(left, top);
+			}
+			float[] values = new float[9];
+			transform.getValues(values);
+			synchronized (destination) {
+				synchronized (sPdfiumLock) {
+					nativeRenderPage(mNativeDocument, mNativePage, destination.getSurfaceForWrite(), left, top, right, bottom, values,
+					                 renderMode == RENDER_MODE_FOR_PRINT);
+				}
+			}
+		}
+
+		public void render(Bitmap destination, Rect destClip, Matrix transform, RenderParams params) {
+			if (params == null) {
+				throw new NullPointerException("params cannot be null");
+			}
+			render(destination, destClip, transform, params.getRenderMode());
 		}
 
 		@Override
 		public void close() {
-			if (mClosed) {
+			if (mNativePage == 0) {
 				throw new IllegalStateException("Already closed");
 			}
-			mClosed = true;
+			doClose();
 			mCurrentPage = null;
+		}
+
+		private void doClose() {
+			synchronized (sPdfiumLock) {
+				if (mNativePage != 0)
+					nativeClosePage(mNativeDocument, mNativePage);
+				mNativePage = 0;
+			}
 		}
 	}
 }

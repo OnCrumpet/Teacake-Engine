@@ -294,6 +294,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/graphics/android_graphics_SurfaceTexture.c',
                                                                   	'src/api-impl-jni/graphics/surface_target.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_Paint.c',
+                                                                  	'src/api-impl-jni/graphics/android_graphics_pdf_PdfRenderer.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_text_TextRunShaper.c',
                                                                   	'src/api-impl-jni/graphics/android_graphics_Path.c',
                                                                   	'src/api-impl-jni/graphics/path_op.cpp',
