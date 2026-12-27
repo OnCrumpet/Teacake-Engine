@@ -311,6 +311,30 @@ modules:
       - type: file
         path: build-aux/digitalis/guest_libart.py
 
+  # The PDF reader behind ATL's PdfRenderer: pdfium, the library that Android uses for it, as the PyPI project
+  # pypdfium2 builds it (BSD-3-Clause and Apache-2.0, only depends on glibc). Of its wheel only the library and the
+  # licenses are taken.
+  - name: pdfium
+    buildsystem: simple
+    build-commands:
+      - python3 -I -m zipfile -e pypdfium2.whl wheel
+      - install -Dm755 wheel/pypdfium2_raw/libpdfium.so /app/lib/libpdfium.so
+      - mkdir -p /app/share/licenses/pdfium
+      - cp -r wheel/pypdfium2-*.dist-info/licenses/. wheel/pypdfium2_raw/version.json /app/share/licenses/pdfium/
+    sources:
+      - type: file
+        only-arches:
+          - x86_64
+        url: https://files.pythonhosted.org/packages/b9/53/cd274fdf1992f05bfd748f9b59748857367bb7782f4105ad18d867464b0d/pypdfium2-5.16.1-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+        sha256: d0267f03985910f8e43e7b59047a8e89a26c64d842c7f30e3328f560edcb2f98
+        dest-filename: pypdfium2.whl
+      - type: file
+        only-arches:
+          - aarch64
+        url: https://files.pythonhosted.org/packages/fa/93/101c80a8f2b543078d65321a0ccc3f4ce97f7d1f9d19cdf3f1de02085221/pypdfium2-5.16.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl
+        sha256: 79cdfe0c2eb9c51748742f644530493199f7e3714a4eff906e895ac2b7c447cc
+        dest-filename: pypdfium2.whl
+
   - name: android_translation_layer
     buildsystem: meson
     config-opts:
