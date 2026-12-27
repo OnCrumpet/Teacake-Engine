@@ -1,6 +1,6 @@
 /*
- * JNI part of android.atl.crypto: digests, HMAC, AES and ChaCha20-Poly1305 in OpenSSL's libcrypto, as Conscrypt's
- * NativeCrypto does them in BoringSSL on Android. The Java side checks offsets and lengths like Conscrypt's Java
+ * JNI part of android.atl.crypto: digests, MACs, AES, ChaCha20, X25519, Ed25519 and RSA signatures in OpenSSL's
+ * libcrypto, as Conscrypt's NativeCrypto does them in BoringSSL on Android. The Java side checks offsets and lengths like Conscrypt's Java
  * classes; the checks here only keep a wrong length from reaching memory outside the arrays.
  */
 
@@ -14,6 +14,8 @@
 #include <openssl/err.h>
 #include <openssl/evp.h>
 #include <openssl/proverr.h>
+#include <openssl/rsa.h>
+#include <openssl/x509.h>
 
 #include "../defines.h"
 
@@ -123,15 +125,16 @@ JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1MD_1CTX_1free(J
 	EVP_MD_CTX_free(_PTR(ctx));
 }
 
-/* ---- HMAC ---- */
+/* ---- HMAC and AES-CMAC ---- */
 
-JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1create(JNIEnv *env, jclass clazz, jint md, jbyteArray key)
+/* with a parameter that names the digest or the cipher */
+static jlong mac_create(JNIEnv *env, const char *name, const char *param, const char *value, jbyteArray key)
 {
-	EVP_MAC *mac = EVP_MAC_fetch(NULL, OSSL_MAC_NAME_HMAC, NULL); // cached by libcrypto
+	EVP_MAC *mac = EVP_MAC_fetch(NULL, name, NULL); // cached by libcrypto
 	EVP_MAC_CTX *ctx = mac ? EVP_MAC_CTX_new(mac) : NULL;
 	EVP_MAC_free(mac); // the context keeps its own reference
 	OSSL_PARAM params[] = {
-		OSSL_PARAM_construct_utf8_string(OSSL_MAC_PARAM_DIGEST, (char *)digest_names[md], 0),
+		OSSL_PARAM_construct_utf8_string(param, (char *)value, 0),
 		OSSL_PARAM_construct_end(),
 	};
 	jsize key_len = (*env)->GetArrayLength(env, key);
@@ -146,6 +149,18 @@ JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1create(JNIEnv
 		return 0;
 	}
 	return _INTPTR(ctx);
+}
+
+JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1create(JNIEnv *env, jclass clazz, jint md, jbyteArray key)
+{
+	return mac_create(env, OSSL_MAC_NAME_HMAC, OSSL_MAC_PARAM_DIGEST, digest_names[md], key);
+}
+
+JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_CMAC_1create(JNIEnv *env, jclass clazz, jbyteArray key)
+{
+	jsize key_len = (*env)->GetArrayLength(env, key);
+	const char *cipher = key_len == 16 ? "AES-128-CBC" : key_len == 24 ? "AES-192-CBC" : "AES-256-CBC";
+	return mac_create(env, OSSL_MAC_NAME_CMAC, OSSL_MAC_PARAM_CIPHER, cipher, key);
 }
 
 JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1Update(JNIEnv *env, jclass clazz, jlong ctx, jbyteArray input, jint offset, jint len)
@@ -180,15 +195,17 @@ JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1free(JNIEnv *e
 	EVP_MAC_CTX_free(_PTR(ctx));
 }
 
-/* ---- AES ECB/CBC/CTR ---- */
+/* ---- AES ECB/CBC/CTR and ChaCha20 ---- */
 
-static const EVP_CIPHER *get_aes(jint mode, jint key_len)
+static const EVP_CIPHER *get_cipher(jint mode, jint key_len)
 {
 	static const EVP_CIPHER *(*const ciphers[3][3])(void) = {
 		{EVP_aes_128_ecb, EVP_aes_192_ecb, EVP_aes_256_ecb},
 		{EVP_aes_128_cbc, EVP_aes_192_cbc, EVP_aes_256_cbc},
 		{EVP_aes_128_ctr, EVP_aes_192_ctr, EVP_aes_256_ctr},
 	};
+	if (mode == 3)
+		return key_len == 32 ? EVP_chacha20() : NULL;
 	if (mode < 0 || mode > 2 || (key_len != 16 && key_len != 24 && key_len != 32))
 		return NULL;
 	return ciphers[mode][(key_len - 16) / 8]();
@@ -209,7 +226,7 @@ JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1CIPHER_1CTX_1fr
 
 JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1CipherInit(JNIEnv *env, jclass clazz, jlong ctx, jint mode, jbyteArray key, jbyteArray iv, jboolean encrypting, jboolean padding)
 {
-	const EVP_CIPHER *cipher = get_aes(mode, (*env)->GetArrayLength(env, key));
+	const EVP_CIPHER *cipher = get_cipher(mode, (*env)->GetArrayLength(env, key));
 	unsigned char key_bytes[32], iv_bytes[16];
 	if (!cipher || (iv && (*env)->GetArrayLength(env, iv) != EVP_CIPHER_get_iv_length(cipher))) {
 		throw(env, "java/lang/IllegalArgumentException", "key or IV length");
@@ -285,14 +302,42 @@ JNIEXPORT jint JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1CipherFinal(JNI
 
 #define AEAD_AES_GCM 0
 #define AEAD_CHACHA20_POLY1305 1
+#define AEAD_AES_GCM_SIV 2
+
+/* there is no function for it as for the others; fetched once and kept */
+static const EVP_CIPHER *get_gcm_siv(jint key_len)
+{
+	static EVP_CIPHER *ciphers[2];
+	if (key_len != 16 && key_len != 32)
+		return NULL;
+	EVP_CIPHER **slot = &ciphers[key_len == 32];
+	EVP_CIPHER *cipher = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+	if (cipher)
+		return cipher;
+	cipher = EVP_CIPHER_fetch(NULL, key_len == 32 ? "AES-256-GCM-SIV" : "AES-128-GCM-SIV", NULL);
+	EVP_CIPHER *expected = NULL;
+	if (cipher && !__atomic_compare_exchange_n(slot, &expected, cipher, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+		EVP_CIPHER_free(cipher);
+		cipher = expected;
+	}
+	return cipher;
+}
+
+static const EVP_CIPHER *get_aead(jint aead, jint key_len)
+{
+	switch (aead) {
+		case AEAD_AES_GCM: return key_len == 16 ? EVP_aes_128_gcm() : key_len == 32 ? EVP_aes_256_gcm() : NULL;
+		case AEAD_CHACHA20_POLY1305: return EVP_chacha20_poly1305();
+		case AEAD_AES_GCM_SIV: return get_gcm_siv(key_len);
+		default: return NULL;
+	}
+}
 
 static jint aead(JNIEnv *env, jboolean seal, jint aead, jbyteArray key, jint tag_len, jbyteArray output, jint output_offset,
                  jbyteArray iv, jbyteArray input, jint input_offset, jint input_len, jbyteArray aad)
 {
 	jsize key_len = (*env)->GetArrayLength(env, key);
-	const EVP_CIPHER *cipher = aead == AEAD_CHACHA20_POLY1305 ? EVP_chacha20_poly1305() : key_len == 16 ? EVP_aes_128_gcm()
-	                                                                                    : key_len == 32 ? EVP_aes_256_gcm()
-	                                                                                                    : NULL;
+	const EVP_CIPHER *cipher = get_aead(aead, key_len);
 	jint text_len = seal ? input_len : input_len - tag_len;
 	jint output_len = seal ? input_len + tag_len : text_len;
 	if (!cipher || key_len != EVP_CIPHER_get_key_length(cipher) || (*env)->GetArrayLength(env, iv) != 12 || tag_len < 1 || tag_len > 16) {
@@ -361,6 +406,199 @@ JNIEXPORT jint JNICALL Java_android_atl_crypto_NativeCrypto_AEAD_1seal(JNIEnv *e
 JNIEXPORT jint JNICALL Java_android_atl_crypto_NativeCrypto_AEAD_1open(JNIEnv *env, jclass clazz, jint aead_type, jbyteArray key, jint tag_len, jbyteArray output, jint output_offset, jbyteArray iv, jbyteArray input, jint input_offset, jint input_len, jbyteArray aad)
 {
 	return aead(env, JNI_FALSE, aead_type, key, tag_len, output, output_offset, iv, input, input_offset, input_len, aad);
+}
+
+/* ---- X25519 and Ed25519 ---- */
+
+static jbyteArray new_bytes(JNIEnv *env, const unsigned char *bytes, size_t len)
+{
+	jbyteArray array = (*env)->NewByteArray(env, len);
+	if (array)
+		(*env)->SetByteArrayRegion(env, array, 0, len, (const jbyte *)bytes);
+	return array;
+}
+
+/* the key from its bare 32 bytes; NULL with an exception if it has another length */
+static EVP_PKEY *raw_key(JNIEnv *env, int type, jboolean private, jbyteArray key)
+{
+	unsigned char bytes[32];
+	if ((*env)->GetArrayLength(env, key) != sizeof(bytes)) {
+		throw(env, "java/lang/IllegalArgumentException", "Invalid key size");
+		return NULL;
+	}
+	(*env)->GetByteArrayRegion(env, key, 0, sizeof(bytes), (jbyte *)bytes);
+	EVP_PKEY *pkey = private ? EVP_PKEY_new_raw_private_key(type, NULL, bytes, sizeof(bytes))
+	                         : EVP_PKEY_new_raw_public_key(type, NULL, bytes, sizeof(bytes));
+	OPENSSL_cleanse(bytes, sizeof(bytes));
+	if (!pkey)
+		throw_openssl(env, "java/lang/RuntimeException", "EVP_PKEY_new_raw_key");
+	return pkey;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1public_1from_1private(JNIEnv *env, jclass clazz, jboolean x25519, jbyteArray private_key)
+{
+	EVP_PKEY *key = raw_key(env, x25519 ? EVP_PKEY_X25519 : EVP_PKEY_ED25519, JNI_TRUE, private_key);
+	if (!key)
+		return NULL;
+	unsigned char public_key[32];
+	size_t len = sizeof(public_key);
+	int ok = EVP_PKEY_get_raw_public_key(key, public_key, &len);
+	EVP_PKEY_free(key);
+	if (!ok) {
+		throw_openssl(env, "java/lang/RuntimeException", "EVP_PKEY_get_raw_public_key");
+		return NULL;
+	}
+	return new_bytes(env, public_key, len);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_X25519(JNIEnv *env, jclass clazz, jbyteArray private_key, jbyteArray public_key)
+{
+	EVP_PKEY *own = raw_key(env, EVP_PKEY_X25519, JNI_TRUE, private_key);
+	EVP_PKEY *peer = own ? raw_key(env, EVP_PKEY_X25519, JNI_FALSE, public_key) : NULL;
+	jbyteArray result = NULL;
+	if (peer) {
+		unsigned char secret[32];
+		size_t len = sizeof(secret);
+		EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new(own, NULL);
+		if (ctx && EVP_PKEY_derive_init(ctx) > 0 && EVP_PKEY_derive_set_peer(ctx, peer) > 0 && EVP_PKEY_derive(ctx, secret, &len) > 0)
+			result = new_bytes(env, secret, len);
+		else
+			ERR_clear_error();
+		OPENSSL_cleanse(secret, sizeof(secret));
+		EVP_PKEY_CTX_free(ctx);
+	}
+	EVP_PKEY_free(peer);
+	EVP_PKEY_free(own);
+	return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_ED25519_1sign(JNIEnv *env, jclass clazz, jbyteArray private_key, jbyteArray message)
+{
+	EVP_PKEY *key = raw_key(env, EVP_PKEY_ED25519, JNI_TRUE, private_key);
+	if (!key)
+		return NULL;
+	unsigned char signature[64];
+	size_t len = sizeof(signature);
+	EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+	jbyte *bytes = (*env)->GetByteArrayElements(env, message, NULL);
+	int ok = ctx && EVP_DigestSignInit(ctx, NULL, NULL, NULL, key) > 0 &&
+	         EVP_DigestSign(ctx, signature, &len, (unsigned char *)bytes, (*env)->GetArrayLength(env, message)) > 0;
+	(*env)->ReleaseByteArrayElements(env, message, bytes, JNI_ABORT);
+	EVP_MD_CTX_free(ctx);
+	EVP_PKEY_free(key);
+	if (!ok) {
+		throw_openssl(env, "java/lang/RuntimeException", "EVP_DigestSign");
+		return NULL;
+	}
+	return new_bytes(env, signature, len);
+}
+
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_ED25519_1verify(JNIEnv *env, jclass clazz, jbyteArray public_key, jbyteArray message, jbyteArray signature)
+{
+	EVP_PKEY *key = raw_key(env, EVP_PKEY_ED25519, JNI_FALSE, public_key);
+	if (!key)
+		return JNI_FALSE;
+	EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+	jbyte *bytes = (*env)->GetByteArrayElements(env, message, NULL);
+	jbyte *signature_bytes = (*env)->GetByteArrayElements(env, signature, NULL);
+	int ok = ctx && EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, key) > 0 &&
+	         EVP_DigestVerify(ctx, (unsigned char *)signature_bytes, (*env)->GetArrayLength(env, signature),
+	                          (unsigned char *)bytes, (*env)->GetArrayLength(env, message)) == 1;
+	(*env)->ReleaseByteArrayElements(env, signature, signature_bytes, JNI_ABORT);
+	(*env)->ReleaseByteArrayElements(env, message, bytes, JNI_ABORT);
+	EVP_MD_CTX_free(ctx);
+	EVP_PKEY_free(key);
+	ERR_clear_error();
+	return ok;
+}
+
+/* ---- RSA signatures ---- */
+
+/* a context for signing (private key as PKCS#8) or verifying (public key as X.509) a digest */
+static EVP_PKEY_CTX *rsa_context(JNIEnv *env, jboolean sign, jbyteArray encoded_key, jint md, jboolean pss, jint mgf_md, jint salt_length)
+{
+	jsize len = (*env)->GetArrayLength(env, encoded_key);
+	jbyte *bytes = (*env)->GetByteArrayElements(env, encoded_key, NULL);
+	const unsigned char *p = (const unsigned char *)bytes;
+	EVP_PKEY *key = NULL;
+	if (sign) {
+		PKCS8_PRIV_KEY_INFO *info = d2i_PKCS8_PRIV_KEY_INFO(NULL, &p, len);
+		if (info)
+			key = EVP_PKCS82PKEY(info);
+		PKCS8_PRIV_KEY_INFO_free(info);
+	} else {
+		key = d2i_PUBKEY(NULL, &p, len);
+	}
+	(*env)->ReleaseByteArrayElements(env, encoded_key, bytes, JNI_ABORT);
+	EVP_PKEY_CTX *ctx = key ? EVP_PKEY_CTX_new(key, NULL) : NULL;
+	EVP_PKEY_free(key); // the context keeps its own reference
+	if (ctx && (sign ? EVP_PKEY_sign_init(ctx) : EVP_PKEY_verify_init(ctx)) > 0 &&
+	    EVP_PKEY_CTX_set_rsa_padding(ctx, pss ? RSA_PKCS1_PSS_PADDING : RSA_PKCS1_PADDING) > 0 &&
+	    EVP_PKEY_CTX_set_signature_md(ctx, get_md(md)) > 0 &&
+	    (!pss || (EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, get_md(mgf_md)) > 0 && EVP_PKEY_CTX_set_rsa_pss_saltlen(ctx, salt_length) > 0)))
+		return ctx;
+	EVP_PKEY_CTX_free(ctx);
+	throw_openssl(env, "java/lang/RuntimeException", "RSA key");
+	return NULL;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1sign(JNIEnv *env, jclass clazz, jbyteArray pkcs8, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest)
+{
+	EVP_PKEY_CTX *ctx = rsa_context(env, JNI_TRUE, pkcs8, md, pss, mgf_md, salt_length);
+	if (!ctx)
+		return NULL;
+	unsigned char digest_bytes[EVP_MAX_MD_SIZE];
+	jsize digest_len = (*env)->GetArrayLength(env, digest);
+	if (digest_len > (jsize)sizeof(digest_bytes))
+		digest_len = sizeof(digest_bytes);
+	(*env)->GetByteArrayRegion(env, digest, 0, digest_len, (jbyte *)digest_bytes);
+	size_t len = EVP_PKEY_get_size(EVP_PKEY_CTX_get0_pkey(ctx));
+	unsigned char *signature = malloc(len);
+	jbyteArray result = NULL;
+	if (signature && EVP_PKEY_sign(ctx, signature, &len, digest_bytes, digest_len) > 0)
+		result = new_bytes(env, signature, len);
+	else
+		throw_openssl(env, "java/lang/RuntimeException", "EVP_PKEY_sign");
+	free(signature);
+	EVP_PKEY_CTX_free(ctx);
+	return result;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1verify(JNIEnv *env, jclass clazz, jbyteArray x509, jint md, jboolean pss, jint mgf_md, jint salt_length, jbyteArray digest, jbyteArray signature)
+{
+	EVP_PKEY_CTX *ctx = rsa_context(env, JNI_FALSE, x509, md, pss, mgf_md, salt_length);
+	if (!ctx)
+		return JNI_FALSE;
+	jbyte *digest_bytes = (*env)->GetByteArrayElements(env, digest, NULL);
+	jbyte *signature_bytes = (*env)->GetByteArrayElements(env, signature, NULL);
+	int ok = EVP_PKEY_verify(ctx, (unsigned char *)signature_bytes, (*env)->GetArrayLength(env, signature),
+	                         (unsigned char *)digest_bytes, (*env)->GetArrayLength(env, digest)) == 1;
+	(*env)->ReleaseByteArrayElements(env, signature, signature_bytes, JNI_ABORT);
+	(*env)->ReleaseByteArrayElements(env, digest, digest_bytes, JNI_ABORT);
+	EVP_PKEY_CTX_free(ctx);
+	ERR_clear_error();
+	return ok;
+}
+
+/* ---- scrypt ---- */
+
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_Scrypt_1generate_1key(JNIEnv *env, jclass clazz, jbyteArray password, jbyteArray salt, jint n, jint r, jint p, jint length)
+{
+	unsigned char *key = malloc(length);
+	jbyte *password_bytes = (*env)->GetByteArrayElements(env, password, NULL);
+	jbyte *salt_bytes = (*env)->GetByteArrayElements(env, salt, NULL);
+	/* the memory it may take, as BoringSSL's callers on Android have no other limit than their own memory */
+	uint64_t memory = 256 * (uint64_t)r * ((uint64_t)n + p + 32);
+	int ok = key && n > 0 && r > 0 && p > 0 &&
+	         EVP_PBE_scrypt((char *)password_bytes, (*env)->GetArrayLength(env, password), (unsigned char *)salt_bytes,
+	                        (*env)->GetArrayLength(env, salt), n, r, p, memory, key, length) > 0;
+	(*env)->ReleaseByteArrayElements(env, salt, salt_bytes, JNI_ABORT);
+	(*env)->ReleaseByteArrayElements(env, password, password_bytes, JNI_ABORT);
+	jbyteArray result = ok ? new_bytes(env, key, length) : NULL;
+	if (!ok)
+		throw_openssl(env, "java/lang/IllegalArgumentException", "EVP_PBE_scrypt");
+	free(key);
+	return result;
 }
 
 /* ---- SecureRandom ---- */

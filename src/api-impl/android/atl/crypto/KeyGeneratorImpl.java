@@ -6,6 +6,7 @@ import java.security.SecureRandom;
 import java.security.spec.AlgorithmParameterSpec;
 import javax.crypto.KeyGeneratorSpi;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.DESedeKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
@@ -45,14 +46,13 @@ public abstract class KeyGeneratorImpl extends KeyGeneratorSpi {
 		this.secureRandom = secureRandom;
 	}
 
+	byte[] keyData(int keySizeBits) {
+		return OpenSSLCipher.randomIv((keySizeBits + 7) / 8, secureRandom);
+	}
+
 	@Override
 	protected SecretKey engineGenerateKey() {
-		byte[] keyData = new byte[(keySizeBits + 7) / 8];
-		if (secureRandom != null)
-			secureRandom.nextBytes(keyData);
-		else
-			NativeCrypto.getrandom(keyData);
-		return new SecretKeySpec(keyData, algorithm);
+		return new SecretKeySpec(keyData(keySizeBits), algorithm);
 	}
 
 	public static final class HmacMD5 extends KeyGeneratorImpl {
@@ -86,6 +86,37 @@ public abstract class KeyGeneratorImpl extends KeyGeneratorSpi {
 		void checkKeySize(int keySize) {
 			if (keySize != 128 && keySize != 192 && keySize != 256)
 				throw new InvalidParameterException("Key size must be either 128, 192, or 256 bits");
+		}
+	}
+
+	public static final class DESEDE extends KeyGeneratorImpl {
+		public DESEDE() { super("DESEDE", 168); }
+
+		@Override
+		void checkKeySize(int keySize) {
+			if (keySize != 112 && keySize != 168)
+				throw new InvalidParameterException("Key size must be either 112 or 168 bits");
+		}
+
+		@Override
+		byte[] keyData(int keySize) {
+			byte[] key = super.keyData(8 * DESedeKeySpec.DES_EDE_KEY_LEN);
+			for (int i = 0; i < key.length; i++)
+				if (Integer.bitCount(key[i] & 0xff) % 2 == 0)
+					key[i] ^= 1; // odd parity
+			if (keySize == 112)
+				System.arraycopy(key, 0, key, 16, 8);
+			return key;
+		}
+	}
+
+	public static final class ARC4 extends KeyGeneratorImpl {
+		public ARC4() { super("ARC4", 128); }
+
+		@Override
+		void checkKeySize(int keySize) {
+			if (keySize < 40 || keySize > 2048)
+				throw new InvalidParameterException("Key size must be between 40 and 2048 bits");
 		}
 	}
 

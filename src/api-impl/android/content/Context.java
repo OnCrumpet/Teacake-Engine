@@ -267,6 +267,19 @@ public abstract class Context {
 			provider.put("SecretKeyFactory." + name, "android.security.keystore.AndroidKeyStoreKeyInfo$SecretKeyFactory");
 		provider.put("KeyFactory.RSA", "android.security.keystore.AndroidKeyStoreKeyInfo$KeyFactory");
 		provider.put("KeyFactory.EC", "android.security.keystore.AndroidKeyStoreKeyInfo$KeyFactory");
+		provider.put("KeyAgreement.ECDH", "android.security.keystore.AndroidKeyStoreKeyAgreementSpi$ECDH");
+		provider.put("KeyAgreement.ECDH SupportedKeyClasses", "android.security.keystore.AndroidKeyStorePrivateKey");
+		// AndroidKeyStoreBCWorkaroundProvider's RSA signatures, for AndroidKeyStore private keys. As there they come
+		// after the provider that makes the other ones: Signature.setParameter() without a key picks the first.
+		for (String digest : new String[] {"NONE", "MD5", "SHA1", "SHA224", "SHA256", "SHA384", "SHA512"}) {
+			for (String padding : new String[] {"PKCS1", "PSS"}) {
+				if (padding.equals("PSS") && !digest.startsWith("SHA"))
+					continue;
+				String signature = "Signature." + digest + "withRSA" + (padding.equals("PSS") ? "/PSS" : "");
+				provider.put(signature, "android.security.keystore.AndroidKeyStoreRSASignatureSpi$" + digest + padding);
+				provider.put(signature + " SupportedKeyClasses", "android.security.keystore.AndroidKeyStorePrivateKey");
+			}
+		}
 		Security.addProvider(provider);
 		// like AndroidKeyStoreProvider.install(): ciphers for AndroidKeyStore keys come from their own provider,
 		// which takes only those keys (SupportedKeyClasses). AOSP puts it after Bouncy Castle, which cannot use

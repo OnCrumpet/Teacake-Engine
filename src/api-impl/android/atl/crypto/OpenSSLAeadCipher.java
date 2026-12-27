@@ -285,6 +285,42 @@ public abstract class OpenSSLAeadCipher extends OpenSSLCipher {
 		}
 	}
 
+	/* RFC 8452; the parameters are GCM's */
+	public static class AES_GCM_SIV extends AES_GCM {
+		@Override
+		int getAead() {
+			return NativeCrypto.AES_GCM_SIV;
+		}
+
+		@Override
+		protected void engineSetMode(String modeStr) throws NoSuchAlgorithmException {
+			if (!modeStr.equalsIgnoreCase("GCM-SIV"))
+				throw new NoSuchAlgorithmException("Mode must be GCM-SIV");
+		}
+
+		@Override
+		void checkSupportedTagLength(int tagLenBits) throws InvalidAlgorithmParameterException {
+			if (tagLenBits != 128)
+				throw new InvalidAlgorithmParameterException("Tag length must be 128 bits");
+		}
+
+		public static class AES_128 extends AES_GCM_SIV {
+			@Override
+			void checkSupportedKeySize(int keyLength) throws InvalidKeyException {
+				if (keyLength != 16)
+					throw new InvalidKeyException("Unsupported key size: " + keyLength + " bytes (must be 16)");
+			}
+		}
+
+		public static class AES_256 extends AES_GCM_SIV {
+			@Override
+			void checkSupportedKeySize(int keyLength) throws InvalidKeyException {
+				if (keyLength != 32)
+					throw new InvalidKeyException("Unsupported key size: " + keyLength + " bytes (must be 32)");
+			}
+		}
+	}
+
 	public static class ChaCha20Poly1305 extends OpenSSLAeadCipher {
 		@Override
 		int getAead() {

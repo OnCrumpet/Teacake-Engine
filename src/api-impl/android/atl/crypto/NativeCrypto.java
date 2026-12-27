@@ -24,6 +24,8 @@ final class NativeCrypto {
 	static native void EVP_MD_CTX_free(long ctx);
 
 	static native long HMAC_create(int md, byte[] key);
+	/** AES-CMAC; the other HMAC functions take its context too */
+	static native long CMAC_create(byte[] key);
 	static native void HMAC_Update(long ctx, byte[] input, int offset, int len);
 	/** returns the MAC and starts over with the same key */
 	static native byte[] HMAC_Final(long ctx);
@@ -34,6 +36,8 @@ final class NativeCrypto {
 	static final int ECB = 0;
 	static final int CBC = 1;
 	static final int CTR = 2;
+	/** the IV is the block counter (32 bits, little endian) and the nonce */
+	static final int CHACHA20 = 3;
 
 	static native long EVP_CIPHER_CTX_new();
 	static native void EVP_CIPHER_CTX_free(long ctx);
@@ -46,6 +50,7 @@ final class NativeCrypto {
 	/* AEADs */
 	static final int AES_GCM = 0;
 	static final int CHACHA20_POLY1305 = 1;
+	static final int AES_GCM_SIV = 2;
 
 	static native int AEAD_seal(int aead, byte[] key, int tagLen, byte[] output, int outputOffset, byte[] iv,
 	                            byte[] input, int inputOffset, int inputLen, byte[] aad);
@@ -53,6 +58,19 @@ final class NativeCrypto {
 	static native int AEAD_open(int aead, byte[] key, int tagLen, byte[] output, int outputOffset, byte[] iv,
 	                            byte[] input, int inputOffset, int inputLen, byte[] aad)
 	    throws javax.crypto.AEADBadTagException;
+
+	/* X25519 and Ed25519, on the bare 32 bytes of the keys */
+	static native byte[] EVP_PKEY_public_from_private(boolean x25519, byte[] privateKey);
+	/** null if there is no shared secret (a public key of small order) */
+	static native byte[] X25519(byte[] privateKey, byte[] publicKey);
+	static native byte[] ED25519_sign(byte[] privateKey, byte[] message);
+	static native boolean ED25519_verify(byte[] publicKey, byte[] message, byte[] signature);
+
+	/** PKCS#1 v1.5, or PSS with MGF1 of the digest mgfMd and the salt length */
+	static native byte[] RSA_sign(byte[] pkcs8, int md, boolean pss, int mgfMd, int saltLength, byte[] digest);
+	static native boolean RSA_verify(byte[] x509, int md, boolean pss, int mgfMd, int saltLength, byte[] digest, byte[] signature);
+
+	static native byte[] Scrypt_generate_key(byte[] password, byte[] salt, int n, int r, int p, int length);
 
 	static native void getrandom(byte[] output);
 }

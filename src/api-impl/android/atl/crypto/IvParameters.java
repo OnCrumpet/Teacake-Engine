@@ -72,6 +72,8 @@ public class IvParameters extends AlgorithmParametersSpi {
 
 	public static class ChaCha20 extends IvParameters {}
 
+	public static class DESEDE extends IvParameters {}
+
 	public static final class GCM extends AlgorithmParametersSpi {
 		private static final int DEFAULT_TLEN = 96;
 		private int tLen;

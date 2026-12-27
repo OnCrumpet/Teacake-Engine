@@ -9,7 +9,7 @@ import javax.crypto.MacSpi;
 import javax.crypto.SecretKey;
 
 /**
- * HMAC in libcrypto, like Conscrypt's OpenSSLMac.Hmac (not cloneable, as there).
+ * HMAC and AES-CMAC in libcrypto, like Conscrypt's OpenSSLMac (not cloneable, as there).
  */
 public abstract class OpenSSLMac extends MacSpi {
 	private final int md;
@@ -20,6 +20,10 @@ public abstract class OpenSSLMac extends MacSpi {
 	private OpenSSLMac(int md, int size) {
 		this.md = md;
 		this.size = size;
+	}
+
+	long create(int md, byte[] key) throws InvalidKeyException {
+		return NativeCrypto.HMAC_create(md, key);
 	}
 
 	@Override
@@ -39,7 +43,7 @@ public abstract class OpenSSLMac extends MacSpi {
 			throw new InvalidKeyException("key cannot be encoded");
 		long newCtx;
 		try {
-			newCtx = NativeCrypto.HMAC_create(md, keyBytes);
+			newCtx = create(md, keyBytes);
 		} catch (RuntimeException e) {
 			throw new InvalidKeyException("invalid key", e);
 		}
@@ -112,5 +116,16 @@ public abstract class OpenSSLMac extends MacSpi {
 
 	public static final class HmacSHA512 extends OpenSSLMac {
 		public HmacSHA512() { super(NativeCrypto.SHA512, 64); }
+	}
+
+	public static final class AESCMAC extends OpenSSLMac {
+		public AESCMAC() { super(-1, 16); }
+
+		@Override
+		long create(int md, byte[] key) throws InvalidKeyException {
+			if (key.length != 16 && key.length != 24 && key.length != 32)
+				throw new InvalidKeyException("Unsupported key size: " + key.length + " bytes");
+			return NativeCrypto.CMAC_create(key);
+		}
 	}
 }

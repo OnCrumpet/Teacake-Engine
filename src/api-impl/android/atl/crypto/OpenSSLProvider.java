@@ -4,11 +4,11 @@ import java.security.Provider;
 
 /**
  * The first security provider, as Conscrypt's ("AndroidOpenSSL") is on Android: digests, HMAC, AES (ECB, CBC, CTR,
- * GCM), ChaCha20-Poly1305, SecureRandom and secret key generation in OpenSSL's libcrypto, with Conscrypt's algorithm
+ * GCM, GCM-SIV, CMAC), ChaCha20, SecureRandom, secret key generation, X25519, Ed25519 and RSA-PSS in OpenSSL's libcrypto, with Conscrypt's algorithm
  * names, aliases and key constraints. Without it these come from Bouncy Castle, which computes them in Java; that is
  * much slower whenever Java runs slowly (interpreter, method trace, debugger), and an app that hashes or decrypts on
- * one thread then takes much longer for it than on Android. Signatures, key agreement, key pairs and the rest of
- * what Conscrypt has stay with Bouncy Castle, also when an app removes that (see getService()).
+ * one thread then takes much longer for it than on Android. Other signatures, key agreement, key pairs and the rest
+ * of what Conscrypt has stay with Bouncy Castle, also when an app removes that (see getService()).
  */
 public final class OpenSSLProvider extends Provider {
 	private static final String PREFIX = OpenSSLProvider.class.getPackage().getName() + ".";
@@ -22,6 +22,11 @@ public final class OpenSSLProvider extends Provider {
 		put("AlgorithmParameters.ChaCha20", PREFIX + "IvParameters$ChaCha20");
 		put("AlgorithmParameters.GCM", PREFIX + "IvParameters$GCM");
 		putAliases("AlgorithmParameters", "GCM", "2.16.840.1.101.3.4.1.6", "2.16.840.1.101.3.4.1.26", "2.16.840.1.101.3.4.1.46");
+
+		put("AlgorithmParameters.DESEDE", PREFIX + "IvParameters$DESEDE");
+		putAliases("AlgorithmParameters", "DESEDE", "TDEA", "1.2.840.113549.3.7");
+		put("AlgorithmParameters.EC", PREFIX + "ECParameters");
+		putAliases("AlgorithmParameters", "EC", "1.2.840.10045.2.1");
 
 		/* === MessageDigest === */
 		put("MessageDigest.SHA-1", PREFIX + "OpenSSLMessageDigest$SHA1");
@@ -46,6 +51,10 @@ public final class OpenSSLProvider extends Provider {
 		/* === KeyGenerator === */
 		put("KeyGenerator.AES", PREFIX + "KeyGeneratorImpl$AES");
 		put("KeyGenerator.ChaCha20", PREFIX + "KeyGeneratorImpl$ChaCha20");
+		put("KeyGenerator.DESEDE", PREFIX + "KeyGeneratorImpl$DESEDE");
+		putAliases("KeyGenerator", "DESEDE", "TDEA");
+		put("KeyGenerator.ARC4", PREFIX + "KeyGeneratorImpl$ARC4");
+		putAliases("KeyGenerator", "ARC4", "RC4", "1.2.840.113549.3.4");
 		put("KeyGenerator.HmacMD5", PREFIX + "KeyGeneratorImpl$HmacMD5");
 		putAliases("KeyGenerator", "HmacMD5", "1.3.6.1.5.5.8.1.1", "HMAC-MD5", "HMAC/MD5");
 		put("KeyGenerator.HmacSHA1", PREFIX + "KeyGeneratorImpl$HmacSHA1");
@@ -58,6 +67,32 @@ public final class OpenSSLProvider extends Provider {
 		putAliases("KeyGenerator", "HmacSHA384", "1.2.840.113549.2.10", "HMAC-SHA384", "HMAC/SHA384");
 		put("KeyGenerator.HmacSHA512", PREFIX + "KeyGeneratorImpl$HmacSHA512");
 		putAliases("KeyGenerator", "HmacSHA512", "1.2.840.113549.2.11", "HMAC-SHA512", "HMAC/SHA512");
+
+		/* === SecretKeyFactory === */
+		put("SecretKeyFactory.DESEDE", PREFIX + "SecretKeyFactoryImpl$DESEDE");
+		putAliases("SecretKeyFactory", "DESEDE", "TDEA");
+		put("SecretKeyFactory.SCRYPT", PREFIX + "SecretKeyFactoryImpl$SCRYPT");
+		putAliases("SecretKeyFactory", "SCRYPT", "1.3.6.1.4.1.11591.4.11", "OID.1.3.6.1.4.1.11591.4.11");
+
+		/* === X25519 and Ed25519 === */
+		put("KeyPairGenerator.XDH", PREFIX + "Curve25519$XDHKeyPairGenerator");
+		put("KeyFactory.XDH", PREFIX + "Curve25519$XDHKeyFactory");
+		put("KeyAgreement.XDH", PREFIX + "Curve25519$XDHKeyAgreement");
+		put("KeyPairGenerator.EdDSA", PREFIX + "Curve25519$EdDSAKeyPairGenerator");
+		put("KeyFactory.EdDSA", PREFIX + "Curve25519$EdDSAKeyFactory");
+		put("Signature.EdDSA", PREFIX + "Curve25519$EdDSASignature");
+		for (String type : new String[] {"KeyPairGenerator", "KeyFactory", "KeyAgreement"})
+			putAliases(type, "XDH", "X25519", "1.3.101.110");
+		for (String type : new String[] {"KeyPairGenerator", "KeyFactory", "Signature"})
+			putAliases(type, "EdDSA", "Ed25519", "1.3.101.112");
+		for (String service : new String[] {"KeyAgreement.XDH", "Signature.EdDSA"})
+			put(service + " SupportedKeyFormats", "PKCS#8|X.509");
+
+		/* === RSA signatures that Bouncy Castle does not have === */
+		putRSASignature("SHA224withRSA", "SHA224", "SHA224withRSAEncryption", "SHA224/RSA", "1.2.840.113549.1.1.14", "OID.1.2.840.113549.1.1.14",
+		                "2.16.840.1.101.3.4.2.4with1.2.840.113549.1.1.1", "2.16.840.1.101.3.4.2.4with1.2.840.113549.1.1.14");
+		for (String digest : new String[] {"SHA1", "SHA224", "SHA256", "SHA384", "SHA512"})
+			putRSASignature(digest + "withRSA/PSS", digest + "PSS", digest + "withRSAandMGF1");
 
 		/* === SecureRandom === (the provider's only one, hence also what new SecureRandom() gets) */
 		put("SecureRandom.SHA1PRNG", PREFIX + "OpenSSLRandom");
@@ -88,6 +123,12 @@ public final class OpenSSLProvider extends Provider {
 		putAliases("Cipher", "AES/GCM/NoPadding", "GCM", "2.16.840.1.101.3.4.1.6", "2.16.840.1.101.3.4.1.26", "2.16.840.1.101.3.4.1.46");
 		putCipher("AES_128/GCM/NoPadding", "OpenSSLAeadCipher$AES_GCM$AES_128");
 		putCipher("AES_256/GCM/NoPadding", "OpenSSLAeadCipher$AES_GCM$AES_256");
+		putCipher("AES/GCM-SIV/NoPadding", "OpenSSLAeadCipher$AES_GCM_SIV");
+		putCipher("AES_128/GCM-SIV/NoPadding", "OpenSSLAeadCipher$AES_GCM_SIV$AES_128");
+		putCipher("AES_256/GCM-SIV/NoPadding", "OpenSSLAeadCipher$AES_GCM_SIV$AES_256");
+		putCipher("ARC4", "OpenSSLStreamCipher$ARC4");
+		putAliases("Cipher", "ARC4", "ARCFOUR", "RC4", "1.2.840.113549.3.4", "OID.1.2.840.113549.3.4");
+		putCipher("ChaCha20", "OpenSSLStreamCipher$ChaCha20");
 		putCipher("ChaCha20/Poly1305/NoPadding", "OpenSSLAeadCipher$ChaCha20Poly1305");
 		put("Alg.Alias.Cipher.ChaCha20-Poly1305", "ChaCha20/Poly1305/NoPadding");
 
@@ -98,6 +139,7 @@ public final class OpenSSLProvider extends Provider {
 		putMac("HmacSHA256", "1.2.840.113549.2.9", "2.16.840.1.101.3.4.2.1", "HMAC-SHA256", "HMAC/SHA256", "PBEWITHHMACSHA256");
 		putMac("HmacSHA384", "1.2.840.113549.2.10", "HMAC-SHA384", "HMAC/SHA384", "PBEWITHHMACSHA384");
 		putMac("HmacSHA512", "1.2.840.113549.2.11", "HMAC-SHA512", "HMAC/SHA512", "PBEWITHHMACSHA512");
+		putMac("AESCMAC");
 	}
 
 	/* what Conscrypt has and this provider leaves to the system's Bouncy Castle */
@@ -137,6 +179,13 @@ public final class OpenSSLProvider extends Provider {
 	private void putCipher(String transformation, String className) {
 		put("Cipher." + transformation, PREFIX + className);
 		put("Cipher." + transformation + " SupportedKeyFormats", "RAW");
+	}
+
+	/* like Conscrypt: only encodable keys, so AndroidKeyStore's private keys go to their own provider */
+	private void putRSASignature(String algorithm, String className, String... aliases) {
+		put("Signature." + algorithm, PREFIX + "OpenSSLRSASignature$" + className);
+		put("Signature." + algorithm + " SupportedKeyFormats", "PKCS#8|X.509");
+		putAliases("Signature", algorithm, aliases);
 	}
 
 	private void putMac(String algorithm, String... aliases) {
