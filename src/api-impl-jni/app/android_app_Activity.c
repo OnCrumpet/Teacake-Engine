@@ -605,6 +605,15 @@ gboolean activity_pages_set_layout(JNIEnv *env, jobject window_jobj)
 	return others; // its page is added after onCreate(), pages_add() looks at the size
 }
 
+/* the motion event GTK makes up after a layout goes out with the next frame; without a compositor none follows */
+static gboolean flush_events(gpointer root)
+{
+	GdkFrameClock *clock = gtk_widget_get_frame_clock(root);
+	if (clock)
+		gdk_frame_clock_request_phase(clock, GDK_FRAME_CLOCK_PHASE_FLUSH_EVENTS);
+	return G_SOURCE_REMOVE;
+}
+
 /* Like TaskFragment.updateActivityVisibilities() for the windows: from the top of the back stack down, the pages
  * of the activities up to and including the first one that occludes what is behind it (activity_occludes(), the
  * same rule as for stopping, stop_when_idle()) are visible; those below are hidden. A visible activity whose page
@@ -681,6 +690,13 @@ static void pages_update(JNIEnv *env, GtkWidget *shown)
 	}
 	pages_dim(self, dim_page, dim);
 	g_list_free(visible);
+	/* GTK looks again for what is under a pointer that does not move only when the window itself is laid out; without
+	 * that a click goes to where the last page was, and is lost */
+	GtkRoot *root = gtk_widget_get_root(pages);
+	if (root) {
+		gtk_widget_queue_allocate(GTK_WIDGET(root));
+		g_idle_add_full(GDK_PRIORITY_REDRAW + 20, flush_events, g_object_ref(root), g_object_unref);
+	}
 }
 
 GtkWidget *activity_pages_top(void)
