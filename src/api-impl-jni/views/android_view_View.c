@@ -93,23 +93,24 @@ static void java_widget_dispose(GObject *java_widget)
 }
 GtkWidget *drawing_child_of = NULL;
 
-/* AOSP ViewGroup.dispatchDraw(): each child is drawn by drawChild(), which layouts override to draw something below or
- * above a child: the shade beside an open drawer, the color of a collapsed toolbar */
-static void draw_children_in_java(GtkWidget *widget, WrapperWidget *wrapper, GdkSnapshot *snapshot)
+static void print_exception(JNIEnv *env)
 {
-	JNIEnv *env = get_jni_env();
-	jobject canvas = wrapper->children_canvas;
-	GtkWidget *outer = drawing_child_of;
-	_SET_LONG_FIELD(canvas, "snapshot", _INTPTR(snapshot));
-	_SET_INT_FIELD(canvas, "width", wrapper->real_width);
-	_SET_INT_FIELD(canvas, "height", wrapper->real_height);
-	jlong time = g_get_monotonic_time() / 1000;
-	drawing_child_of = widget;
-	gboolean drawn = J__ViewGroup__drawChildrenInOrder(env, wrapper->jobj, canvas, time);
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionDescribe(env);
 		(*env)->ExceptionClear(env);
 	}
+}
+
+/* AOSP ViewGroup.dispatchDraw(): each child is drawn by drawChild(), which layouts override to draw something below or
+ * above a child: the shade beside an open drawer, the color of a collapsed toolbar. The snapshot is that of the canvas */
+static void draw_children_in_java(GtkWidget *widget, WrapperWidget *wrapper, GdkSnapshot *snapshot, jobject canvas)
+{
+	JNIEnv *env = get_jni_env();
+	GtkWidget *outer = drawing_child_of;
+	jlong time = g_get_monotonic_time() / 1000;
+	drawing_child_of = widget;
+	gboolean drawn = J__ViewGroup__drawChildrenInOrder(env, wrapper->jobj, canvas, time);
+	print_exception(env);
 	for (GtkWidget *child = drawn ? NULL : gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		if (!gtk_widget_get_mapped(child))
 			continue;
@@ -120,23 +121,17 @@ static void draw_children_in_java(GtkWidget *widget, WrapperWidget *wrapper, Gdk
 		}
 		drawing_child_of = widget;
 		J__ViewGroup__drawChild(env, wrapper->jobj, canvas, view, time);
-		if ((*env)->ExceptionCheck(env)) {
-			(*env)->ExceptionDescribe(env);
-			(*env)->ExceptionClear(env);
-		}
+		print_exception(env);
 		(*env)->DeleteLocalRef(env, view);
 	}
 	drawing_child_of = outer;
-	J__GskCanvas__finishRecording(env, canvas, wrapper->jobj);
-	if ((*env)->ExceptionCheck(env)) {
-		(*env)->ExceptionDescribe(env);
-		(*env)->ExceptionClear(env);
-	}
-	_SET_LONG_FIELD(canvas, "snapshot", 0);
 }
 
+/* the group whose widget draws nothing now, as view_draw_children() draws its children */
+static GtkWidget *drawn_directly;
+
 /* like GtkWidget's default, with the elevation shadow of each child below it */
-static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
+static void snapshot_children(GtkWidget *widget, GdkSnapshot *snapshot, jobject canvas)
 {
 	/* AOSP ViewGroup.dispatchDraw(): the children end at the group's padding if clipToPadding is on */
 	GtkWidget *parent = gtk_widget_get_parent(widget);
@@ -151,7 +146,19 @@ static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		                                                    MAX((wrapper->laid_out ? wrapper->real_width : gtk_widget_get_width(parent)) - padding->left - padding->right, 0),
 		                                                    MAX((wrapper->laid_out ? wrapper->real_height : gtk_widget_get_height(parent)) - padding->top - padding->bottom, 0)));
 	if (wrapper && wrapper->children_canvas && wrapper->jobj) {
-		draw_children_in_java(widget, wrapper, snapshot);
+		JNIEnv *env = get_jni_env();
+		if (canvas) {
+			draw_children_in_java(widget, wrapper, snapshot, canvas);
+		} else {
+			canvas = wrapper->children_canvas;
+			_SET_LONG_FIELD(canvas, "snapshot", _INTPTR(snapshot));
+			_SET_INT_FIELD(canvas, "width", wrapper->real_width);
+			_SET_INT_FIELD(canvas, "height", wrapper->real_height);
+			draw_children_in_java(widget, wrapper, snapshot, canvas);
+			J__GskCanvas__finishRecording(env, canvas, wrapper->jobj);
+			print_exception(env);
+			_SET_LONG_FIELD(canvas, "snapshot", 0);
+		}
 	} else {
 		for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 			wrapper_widget_snapshot_shadow(widget, child, snapshot);
@@ -160,6 +167,43 @@ static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 	}
 	if (clip)
 		gtk_snapshot_pop(snapshot);
+}
+static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
+{
+	if (widget != drawn_directly)
+		snapshot_children(widget, snapshot, NULL);
+}
+
+/* View.dispatchDraw() of a group with a drawChild() of its own. As on AOSP drawChild() gets the canvas that the group
+ * draws into, which it may use until dispatchDraw() is over: React Native's page stack only notes its children there
+ * and draws them afterwards (Breathly, ArrowLoop) */
+void view_draw_children(WrapperWidget *wrapper, GdkSnapshot *snapshot)
+{
+	JNIEnv *env = get_jni_env();
+	GtkWidget *parent = &wrapper->parent_instance;
+	GtkWidget *widget = wrapper->child;
+	if (!wrapper->children_canvas || !wrapper->jobj || !JAVA_IS_WIDGET(widget)) {
+		gtk_widget_snapshot_child(parent, widget, snapshot);
+		return;
+	}
+	if (!gtk_widget_get_mapped(widget))
+		return;
+	/* GTK has to know that the widget was drawn, or else it passes on no wish of a child to be drawn again */
+	GtkWidget *outer = drawn_directly;
+	drawn_directly = widget;
+	gtk_widget_snapshot_child(parent, widget, snapshot);
+	drawn_directly = outer;
+
+	graphene_point_t offset;
+	gboolean moved = gtk_widget_compute_point(widget, parent, &GRAPHENE_POINT_INIT(0, 0), &offset) && (offset.x != 0 || offset.y != 0);
+	if (moved) {
+		gtk_snapshot_save(snapshot);
+		gtk_snapshot_translate(snapshot, &offset);
+	}
+	gboolean own = wrapper->canvas && _GET_LONG_FIELD(wrapper->canvas, "snapshot") == _INTPTR(snapshot);
+	snapshot_children(widget, snapshot, own ? wrapper->canvas : NULL);
+	if (moved)
+		gtk_snapshot_restore(snapshot);
 }
 /* the widget that draws the view is no target either when the view lets the pointer through (wrapper_widget_contains()) */
 static gboolean java_widget_contains(GtkWidget *widget, double x, double y)

@@ -634,7 +634,11 @@ static void wrapper_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		_SET_INT_FIELD(wrapper->canvas, "height", wrapper->real_height);
 		_SET_BOOL_FIELD(wrapper->canvas, "clipped", clips_bounds);
 		_SET_BOOL_FIELD(wrapper->canvas, "drew_render_node", FALSE);
+		GtkWidget *outer_group = drawing_child_of;
+		if (wrapper->children_canvas) // the group may call drawChild() until it is drawn
+			drawing_child_of = wrapper->child;
 		J__View__drawWithLayer(env, wrapper->jobj, wrapper->canvas);
+		drawing_child_of = outer_group;
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);

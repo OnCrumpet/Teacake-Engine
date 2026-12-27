@@ -77,7 +77,7 @@ JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChildren(JNIEnv *
 	WrapperWidget *wrapper = view_drawn_wrapper(widget_ptr);
 	GdkSnapshot *snapshot = GDK_SNAPSHOT(_PTR(snapshot_ptr));
 	if (wrapper)
-		gtk_widget_snapshot_child(&wrapper->parent_instance, wrapper->child, snapshot);
+		view_draw_children(wrapper, snapshot);
 }
 
 JNIEXPORT void JNICALL Java_android_view_ViewGroup_native_1drawChildrenInJava(JNIEnv *env, jobject this, jlong widget_ptr)

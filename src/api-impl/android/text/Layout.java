@@ -229,6 +229,17 @@ public class Layout {
 		}
 	}
 
+	/* the size of the text at an offset, from the paint and the spans there */
+	private float textSizeAt(Spanned text, int offset) {
+		TextPaint wp = new TextPaint();
+		wp.set(paint);
+		for (MetricAffectingSpan span : text.getSpans(offset, offset + 1, MetricAffectingSpan.class)) {
+			if (!(span instanceof ReplacementSpan))
+				span.updateMeasureState(wp);
+		}
+		return wp.getTextSize();
+	}
+
 	/* the character spans that change how the text looks become Pango attributes of the text [from, to) of
 	 * replacementText, which starts at base in the Pango layout; then the placeholders of the replaced runs */
 	private void applySpans(long pango, int base, int from, int to) {
@@ -287,6 +298,8 @@ public class Layout {
 					native_add_attribute(pango, ATTR_SCALE, start, end, 0, wp.getTextSize() / paint.getTextSize());
 				if (wp.baselineShift != paint.baselineShift)
 					native_add_attribute(pango, ATTR_RISE, start, end, 0, paint.baselineShift - wp.baselineShift);
+				if (wp.getLetterSpacing() != paint.getLetterSpacing())
+					native_add_attribute(pango, ATTR_LETTER_SPACING, start, end, 0, wp.getLetterSpacing() * textSizeAt(text, base + start));
 				final Typeface typeface = wp.getTypeface();
 				if (typeface != null && !typeface.equals(paint.getTypeface())) {
 					final Typeface before = paint.getTypeface() != null ? paint.getTypeface() : Typeface.DEFAULT;
@@ -317,6 +330,7 @@ public class Layout {
 	private static final int ATTR_HYPHENS = 8;
 	private static final int ATTR_WEIGHT = 9;
 	private static final int ATTR_RISE = 10;
+	private static final int ATTR_LETTER_SPACING = 11;
 
 	/* --- paragraph mode ---
 	 * AOSP StaticLayout lays out each paragraph on its own: its LeadingMarginSpans narrow it and Layout.drawText()
