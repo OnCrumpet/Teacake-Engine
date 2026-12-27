@@ -21,7 +21,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 	private native long native_constructor(int streamType, int sampleRateInHz, int num_channels, int audioFormat, int bufferSizeInBytes);
 	private native void native_record(long pcm_handle);
 	private native void native_stop(long pcm_handle);
-	private native int native_read(long pcm_handle, short[] audioData, int offsetInShorts, int framesToWrite);
+	private native int native_read(long pcm_handle, short[] audioData, int offsetInShorts, int framesToRead, boolean blocking);
 	private native void native_release(long pcm_handle);
 
 	/** in a Flatpak the microphone is PulseAudio's (--socket=pulseaudio); outside only with ATL_UGLY_ENABLE_MICROPHONE */
@@ -431,7 +431,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 
 	/* AOSP AudioRecord.read(byte[], int, int, int): the checks as in AOSP, then native_read_in_byte_array(). ATL
 	 * captures 16-bit samples (S16_LE): PCM_16BIT is handed over in native (little) endian, PCM_8BIT as unsigned
-	 * 8-bit like the AOSP native conversion. ATL's capture always blocks. */
+	 * 8-bit like the AOSP native conversion. */
 	public int read(byte[] audioData, int offsetInBytes, int sizeInBytes, int readMode) {
 		if (pcm_handle == 0 || mAudioFormat == AudioFormat.ENCODING_PCM_FLOAT) {
 			return ERROR_INVALID_OPERATION;
@@ -445,7 +445,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 		    || (offsetInBytes + sizeInBytes > audioData.length)) {
 			return ERROR_BAD_VALUE;
 		}
-		return readBytes(audioData, offsetInBytes, sizeInBytes);
+		return readBytes(audioData, offsetInBytes, sizeInBytes, readMode);
 	}
 
 	/* AOSP AudioRecord.read(ByteBuffer, int) -> read(..., READ_BLOCKING) */
@@ -469,19 +469,19 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 		if (!audioBuffer.isDirect())
 			return 0;
 		byte[] bytes = new byte[Math.min(sizeInBytes, audioBuffer.capacity())];
-		int read = readBytes(bytes, 0, bytes.length);
+		int read = readBytes(bytes, 0, bytes.length, readMode);
 		for (int i = 0; i < read; i++)
 			audioBuffer.put(i, bytes[i]);
 		return read;
 	}
 
 	/* reads whole frames of 16-bit samples and stores them in the record's encoding */
-	private int readBytes(byte[] audioData, int offsetInBytes, int sizeInBytes) {
+	private int readBytes(byte[] audioData, int offsetInBytes, int sizeInBytes, int readMode) {
 		final boolean eightBit = mAudioFormat == AudioFormat.ENCODING_PCM_8BIT;
 		final int bytesPerSample = eightBit ? 1 : 2;
 		final int samples = sizeInBytes / (bytesPerSample * channels) * channels;
 		short[] buffer = new short[samples];
-		int read = read(buffer, 0, samples);
+		int read = readShorts(buffer, 0, samples, readMode);
 		if (read <= 0)
 			return read;
 		for (int i = 0; i < read; i++) {
@@ -517,7 +517,7 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 		    || (offsetInShorts + sizeInShorts > audioData.length)) {
 			return ERROR_BAD_VALUE;
 		}
-		return readShorts(audioData, offsetInShorts, sizeInShorts);
+		return readShorts(audioData, offsetInShorts, sizeInShorts, readMode);
 	}
 
 	/* AOSP AudioRecord.read(float[], int, int, int): ENCODING_PCM_FLOAT only. ATL captures 16-bit samples, which are
@@ -541,17 +541,17 @@ public class AudioRecord implements AudioRouting, MicrophoneDirection, AudioReco
 			return ERROR_BAD_VALUE;
 		}
 		short[] buffer = new short[sizeInFloats];
-		int read = readShorts(buffer, 0, sizeInFloats);
+		int read = readShorts(buffer, 0, sizeInFloats, readMode);
 		for (int i = 0; i < read; i++)
 			audioData[offsetInFloats + i] = buffer[i] / 32768f;
 		return read;
 	}
 
 	/* reads whole frames of 16-bit samples from the capture device */
-	private int readShorts(short[] audioData, int offsetInShorts, int sizeInShorts) {
+	private int readShorts(short[] audioData, int offsetInShorts, int sizeInShorts, int readMode) {
 		if (pcm_handle == 0)
 			return ERROR_INVALID_OPERATION;
-		int read = native_read(pcm_handle, audioData, offsetInShorts, sizeInShorts / channels) * channels;
+		int read = native_read(pcm_handle, audioData, offsetInShorts, sizeInShorts / channels, readMode == READ_BLOCKING) * channels;
 		if (read > 0)
 			framesRead(read / channels);
 		return read;

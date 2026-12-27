@@ -65,9 +65,11 @@ static const AVCodec *find_encoder(int audio_encoder)
 	switch (audio_encoder) {
 		case 1: /* AMR_NB */
 			names[0] = "libopencore_amrnb";
+			names[1] = "aac"; // hardly any FFmpeg has an AMR encoder; 3GP holds AAC as well
 			break;
 		case 2: /* AMR_WB */
 			names[0] = "libvo_amrwbenc";
+			names[1] = "aac";
 			break;
 		case 3: /* AAC; HE_AAC and AAC_ELD need encoders FFmpeg builds rarely have: AAC-LC */
 		case 4:
@@ -261,7 +263,10 @@ JNIEXPORT jlong JNICALL Java_android_media_MediaRecorder_nativePrepare(JNIEnv *e
 	g_mutex_init(&r->write_lock);
 	r->fd = -1;
 	int ret;
-	if (avformat_alloc_output_context2(&r->oc, NULL, muxer_name(output_format), NULL) < 0)
+	const char *muxer = muxer_name(output_format);
+	if (codec && codec->id == AV_CODEC_ID_AAC && !strcmp(muxer, "amr"))
+		muxer = "3gp"; // players look at the content, not at the name
+	if (avformat_alloc_output_context2(&r->oc, NULL, muxer, NULL) < 0)
 		goto fail;
 	if (video_mime) {
 		const char *mime = (*env)->GetStringUTFChars(env, video_mime, NULL);
@@ -318,6 +323,8 @@ JNIEXPORT jlong JNICALL Java_android_media_MediaRecorder_nativePrepare(JNIEnv *e
 	r->enc->sample_rate = got_rate;
 	av_channel_layout_default(&r->enc->ch_layout, alsa_channels);
 	r->enc->bit_rate = bit_rate > 0 ? bit_rate : 0;
+	if (codec->id == AV_CODEC_ID_AAC && audio_encoder < 3 && bit_rate < 24000)
+		r->enc->bit_rate = 24000; // AMR's 4.75 to 23.85 kbit/s are too few for AAC
 	r->enc->time_base = (AVRational){1, got_rate};
 	r->enc->strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL; /* FFmpeg's own Opus encoder */
 
