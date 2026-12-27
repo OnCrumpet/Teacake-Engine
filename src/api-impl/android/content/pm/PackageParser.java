@@ -1935,8 +1935,11 @@ public class PackageParser {
 		    com.android.internal.R.styleable.AndroidManifestApplication_theme, 0);
 		ai.descriptionRes = sa.getResourceId(
 		    com.android.internal.R.styleable.AndroidManifestApplication_description, 0);
-		ai.localeConfigRes = sa.getResourceId(
-		    com.android.internal.R.styleable.AndroidManifestApplication_localeConfig, 0);
+		// ATL's framework resources know localeConfig only by the number from before it was public
+		for (int i = 0; i < attrs.getAttributeCount(); i++) {
+			if (attrs.getAttributeNameResource(i) == 0x0101065b)
+				ai.localeConfigRes = attrs.getAttributeResourceValue(i, 0);
+		}
 
 		if ((flags & PARSE_IS_SYSTEM) != 0) {
 			if (sa.getBoolean(
