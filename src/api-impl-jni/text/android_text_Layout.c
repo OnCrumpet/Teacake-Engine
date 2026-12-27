@@ -127,6 +127,22 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1family(JNIEnv *env,
 	pango_attr_list_unref(attrs);
 }
 
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1features(JNIEnv *env, jclass class, jlong layout, jint start, jint end, jstring features_jstr)
+{
+	PangoLayout *pango_layout = PANGO_LAYOUT(_PTR(layout));
+	const char *text = pango_layout_get_text(pango_layout);
+	PangoAttrList *attrs = pango_layout_get_attributes(pango_layout);
+	attrs = attrs ? pango_attr_list_ref(attrs) : pango_attr_list_new();
+	const char *features = (*env)->GetStringUTFChars(env, features_jstr, NULL);
+	PangoAttribute *attr = pango_attr_font_features_new(features);
+	(*env)->ReleaseStringUTFChars(env, features_jstr, features);
+	attr->start_index = utf16_to_byte_offset(text, start);
+	attr->end_index = attr->start_index + utf16_to_byte_offset(text + attr->start_index, end - start);
+	pango_attr_list_insert(attrs, attr);
+	pango_layout_set_attributes(pango_layout, attrs);
+	pango_attr_list_unref(attrs);
+}
+
 /* the placeholder of a ReplacementSpan at offset (its U+FFFC): Pango leaves a gap of width and of the span's
  * ascent and descent for it (PangoAttrShape), Layout.draw() has the span draw there */
 JNIEXPORT void JNICALL Java_android_text_Layout_native_1add_1placeholder(JNIEnv *env, jclass class, jlong layout, jint offset, jint width, jint ascent, jint descent)

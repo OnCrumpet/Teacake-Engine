@@ -55,7 +55,6 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 	wrapper_widget_set_jobject(WRAPPER_WIDGET(wrapper), env, this);
 
 	PangoAttrList *pango_attrs = pango_attr_list_new();
-	pango_attr_list_insert(pango_attrs, pango_attr_font_features_new("tnum"));
 	pango_attr_list_insert(pango_attrs, pango_attr_insert_hyphens_new(FALSE));
 	gtk_label_set_attributes(GTK_LABEL(label), pango_attrs);
 	pango_attr_list_unref(pango_attrs);
@@ -245,6 +244,23 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing(JNI
 	pango_attr_list_unref(attrs);
 }
 
+/* TextView.setFontFeatureSettings(); Pango reads the settings of CSS as Android does */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setFontFeatures(JNIEnv *env, jobject this, jlong widget_ptr, jstring features_jstr)
+{
+	GtkWidget *widget = _PTR(widget_ptr);
+	GtkLabel *label = GTK_IS_BOX(widget) ? box_get_label(env, widget) : NULL; // EditText has a widget of its own
+	if (!label)
+		return;
+	PangoAttrList *old_attrs = gtk_label_get_attributes(label);
+	PangoAttrList *attrs = old_attrs ? pango_attr_list_copy(old_attrs) : pango_attr_list_new();
+	const char *features = features_jstr ? (*env)->GetStringUTFChars(env, features_jstr, NULL) : NULL;
+	pango_attr_list_change(attrs, pango_attr_font_features_new(features ? features : ""));
+	if (features)
+		(*env)->ReleaseStringUTFChars(env, features_jstr, features);
+	gtk_label_set_attributes(label, attrs);
+	pango_attr_list_unref(attrs);
+}
+
 /* the baseline of the first line of the label at the given width, moved by the label's vertical
  * alignment within the given height */
 JNIEXPORT jint JNICALL Java_android_widget_TextView_native_1getBaseline(JNIEnv *env, jobject this, jlong widget_ptr, jint width, jint height)
@@ -283,7 +299,6 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setMarkup(JNIEnv *en
 
 	PangoAttrList *pango_attrs = pango_attr_list_new();
 	pango_attr_list_insert(pango_attrs, pango_attr_insert_hyphens_new(FALSE));
-	pango_attr_list_insert(pango_attrs, pango_attr_font_features_new("tnum"));
 	/* the list replaces the one of the label, which carries the size of the text (native_setTextSize);
 	 * the size spans of the markup are percentages of it. Without it every styled text had the default size. */
 	PangoAttrList *old_attrs = gtk_label_get_attributes(label);
@@ -291,7 +306,8 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setMarkup(JNIEnv *en
 		GSList *old = pango_attr_list_get_attributes(old_attrs);
 		for (GSList *l = old; l; l = l->next) {
 			PangoAttribute *attr = l->data;
-			if (attr->klass->type == PANGO_ATTR_ABSOLUTE_SIZE || attr->klass->type == PANGO_ATTR_SIZE || attr->klass->type == PANGO_ATTR_LETTER_SPACING)
+			if (attr->klass->type == PANGO_ATTR_ABSOLUTE_SIZE || attr->klass->type == PANGO_ATTR_SIZE || attr->klass->type == PANGO_ATTR_LETTER_SPACING
+			    || attr->klass->type == PANGO_ATTR_FONT_FEATURES)
 				pango_attr_list_insert(pango_attrs, attr);
 			else
 				pango_attribute_destroy(attr);

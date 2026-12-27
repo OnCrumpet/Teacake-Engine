@@ -110,7 +110,7 @@ public class Layout {
 			buildParagraphs(start, end);
 			return;
 		}
-		layout = native_constructor(pangoText(source, start, end), paint.paint, width);
+		layout = newPangoLayout(pangoText(source, start, end), width);
 		if (replacementText != null)
 			applySpans(layout, start, start, end);
 		setAlignment(align);
@@ -310,6 +310,9 @@ public class Layout {
 					if (typeface.isItalic() && !before.isItalic())
 						native_add_attribute(pango, ATTR_ITALIC, start, end, 0, 0);
 				}
+				final String features = wp.getFontFeatureSettings();
+				if (features != null && !features.equals(paint.getFontFeatureSettings()))
+					native_add_features(pango, start, end, features);
 				if (wp.isFakeBoldText() && !paint.isFakeBoldText())
 					native_add_attribute(pango, ATTR_BOLD, start, end, 0, 0);
 				if (wp.getTextSkewX() < 0 && paint.getTextSkewX() == 0)
@@ -388,7 +391,7 @@ public class Layout {
 				rest += margin.getLeadingMargin(false);
 			}
 			para.x = Math.min(first, rest);
-			para.layout = native_constructor(pangoText(sp, p, textEnd), paint.paint, width == -1 ? -1 : Math.max(0, width - para.x));
+			para.layout = newPangoLayout(pangoText(sp, p, textEnd), width == -1 ? -1 : Math.max(0, width - para.x));
 			applySpans(para.layout, p, p, textEnd);
 			para.firstIndent = first - para.x;
 			para.restIndent = rest - para.x;
@@ -1518,6 +1521,14 @@ public class Layout {
 	/* start and end in UTF-16 units of the text; color as ARGB, size in pixels, scale as factor */
 	private static native void native_add_attribute(long layout, int type, int start, int end, int color, float value);
 	private static native void native_add_family(long layout, int start, int end, String family);
+	private static native void native_add_features(long layout, int start, int end, String features);
+
+	private long newPangoLayout(String text, int width) {
+		final long pango = native_constructor(text, paint.paint, width);
+		if (paint.getFontFeatureSettings() != null)
+			native_add_features(pango, 0, text.length(), paint.getFontFeatureSettings());
+		return pango;
+	}
 	private static native void native_add_placeholder(long layout, int offset, int width, int ascent, int descent);
 	private static native boolean native_get_placeholder(long layout, int offset, float[] place);
 	private static native void native_get_line_metrics(long layout, int line, int[] metrics);

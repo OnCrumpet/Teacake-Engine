@@ -9,7 +9,17 @@ import android.text.style.ParagraphStyle;
  * ATL's Layout (Pango) does the drawing; AOSP's own lays out the single line with TextLine.
  */
 public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback {
-	private static final char FIRST_RIGHT_TO_LEFT = '֐';
+	/* AOSP TextUtils.couldAffectRtl() */
+	private static boolean couldAffectRtl(char c) {
+		return (0x0590 <= c && c <= 0x08FF) // RTL scripts
+		    || c == 0x200E // Bidi format character
+		    || c == 0x200F // Bidi format character
+		    || (0x202A <= c && c <= 0x202E) // Bidi format characters
+		    || (0x2066 <= c && c <= 0x2069) // Bidi format characters
+		    || (0xD800 <= c && c <= 0xDFFF) // Surrogate pairs
+		    || (0xFB1D <= c && c <= 0xFDFF) // Hebrew and Arabic presentation forms
+		    || (0xFE70 <= c && c <= 0xFEFE); // Arabic presentation forms
+	}
 
 	private boolean mUseFallbackLineSpacing;
 	private int mEllipsizedWidth;
@@ -123,7 +133,7 @@ public class BoringLayout extends Layout implements TextUtils.EllipsizeCallback 
 		final int textLength = text.length();
 		for (int i = 0; i < textLength; i++) {
 			char c = text.charAt(i);
-			if (c == '\n' || c == '\t' || c >= FIRST_RIGHT_TO_LEFT)
+			if (c == '\n' || c == '\t' || couldAffectRtl(c))
 				return null;
 		}
 		if (textDir != null && textDir.isRtl(text, 0, textLength))

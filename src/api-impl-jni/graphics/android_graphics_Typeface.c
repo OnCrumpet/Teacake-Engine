@@ -21,9 +21,30 @@ static GCond app_fonts_cond;
 static GHashTable *app_fonts; /* path of a font file -> whether it is added already */
 int atl_app_fonts_added;
 
+/* The desktop may have another version of the app's font with other widths (Inter, in Bold Wallet), and which of the
+ * two a text gets is chance: the app's fonts go by family names of their own. */
+#define APP_FAMILY "app "
+
+static void name_app_font(const char *path)
+{
+	FcFontSet *fonts = FcConfigGetFonts(FcConfigGetCurrent(), FcSetApplication);
+	for (int i = fonts ? fonts->nfont - 1 : -1; i >= 0; i--) {
+		FcChar8 *file, *family;
+		if (FcPatternGetString(fonts->fonts[i], FC_FILE, 0, &file) != FcResultMatch || strcmp((const char *)file, path)
+		    || FcPatternGetString(fonts->fonts[i], FC_FAMILY, 0, &family) != FcResultMatch)
+			continue;
+		char *name = g_strconcat(APP_FAMILY, (const char *)family, NULL);
+		FcPatternDel(fonts->fonts[i], FC_FAMILY);
+		FcPatternDel(fonts->fonts[i], FC_FAMILYLANG);
+		FcPatternAddString(fonts->fonts[i], FC_FAMILY, (const FcChar8 *)name);
+		g_free(name);
+	}
+}
+
 static gboolean add_app_font(gpointer path)
 {
 	FcConfigAppFontAddFile(FcConfigGetCurrent(), path);
+	name_app_font(path);
 	PangoFontMap *font_map = pango_cairo_font_map_get_default();
 	if (PANGO_IS_FC_FONT_MAP(font_map))
 		pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(font_map));
@@ -79,8 +100,11 @@ JNIEXPORT jstring JNICALL Java_android_graphics_Typeface_native_1register_1font(
 		FcPatternGetInteger(pattern, FC_SLANT, 0, &fc_slant);
 		jint values[2] = {FcWeightToOpenType(fc_weight), fc_slant != FC_SLANT_ROMAN};
 		(*env)->SetIntArrayRegion(env, style, 0, 2, values);
-		if (name)
-			family = (*env)->NewStringUTF(env, (const char *)name);
+		if (name) {
+			char *app_name = g_strconcat(APP_FAMILY, (const char *)name, NULL);
+			family = (*env)->NewStringUTF(env, app_name);
+			g_free(app_name);
+		}
 		g_mutex_lock(&app_fonts_lock);
 		if (!app_fonts)
 			app_fonts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);

@@ -820,8 +820,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			sb.append(" font_weight=\"bold\"");
 		if (wp.getTextSkewX() < 0 && base.getTextSkewX() == 0 && sb.indexOf("font_style") < 0)
 			sb.append(" font_style=\"italic\"");
+		final String features = wp.getFontFeatureSettings();
+		if (features != null && !features.equals(base.getFontFeatureSettings()))
+			sb.append(" font_features=\"").append(features.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")).append('"');
 		return sb.toString();
 	}
+
+	private native void native_setFontFeatures(long widget, String features);
 
 	/* with its own alpha, otherwise GTK draws the span with the alpha of the text color */
 	private static String pangoColor(int color) {
@@ -2559,6 +2564,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	public void setFontFeatureSettings(String fontFeatureSettings) {
 		if (fontFeatureSettings != getPaint().getFontFeatureSettings() && (fontFeatureSettings == null || !fontFeatureSettings.equals(getPaint().getFontFeatureSettings()))) {
 			getPaint().setFontFeatureSettings(fontFeatureSettings);
+			gtk(() -> native_setFontFeatures(widget, fontFeatureSettings));
 			requestLayout();
 			invalidate();
 		}
