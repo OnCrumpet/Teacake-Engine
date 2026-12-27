@@ -76,6 +76,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		mPopupContext = popupTheme != null ? new android.view.ContextThemeWrapper(context, popupTheme) : context;
 		popupBackground = a.getDrawable(R.styleable.Spinner_popupBackground);
 		updatePopupColor(); // before a row is made
+		prompt = a.getText(com.android.internal.R.styleable.Spinner_prompt);
 		mDropDownWidth = a.getLayoutDimension(R.styleable.Spinner_dropDownWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
 		a.recycle();
 	}

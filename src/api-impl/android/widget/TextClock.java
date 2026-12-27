@@ -1,6 +1,7 @@
 package android.widget;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -42,6 +43,14 @@ public class TextClock extends TextView {
 
 	public TextClock(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
 		super(context, attrs, defStyleAttr, defStyleRes);
+		TypedArray a = context.obtainStyledAttributes(attrs, com.android.internal.R.styleable.TextClock, defStyleAttr, defStyleRes);
+		if (a.hasValue(com.android.internal.R.styleable.TextClock_format12Hour))
+			mFormat12Hour = a.getText(com.android.internal.R.styleable.TextClock_format12Hour);
+		if (a.hasValue(com.android.internal.R.styleable.TextClock_format24Hour))
+			mFormat24Hour = a.getText(com.android.internal.R.styleable.TextClock_format24Hour);
+		if (a.hasValue(com.android.internal.R.styleable.TextClock_timeZone))
+			mTimeZone = a.getString(com.android.internal.R.styleable.TextClock_timeZone);
+		a.recycle(); // the text comes when the view is in a window: a subclass's setText() needs its fields
 	}
 
 	public CharSequence getFormat12Hour() {

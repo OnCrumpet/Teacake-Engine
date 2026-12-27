@@ -104,7 +104,12 @@ public class StateListDrawable extends DrawableContainer {
 
 	public void inflate(Resources r, XmlPullParser parser, AttributeSet attrs, Theme theme)
 	    throws XmlPullParserException, IOException {
-		final TypedArray a = r.obtainAttributes(attrs, R.styleable.StateListDrawable);
+		final TypedArray a = Resources.obtainAttributes(r, theme, attrs, com.android.internal.R.styleable.StateListDrawable);
+		mStateListState.setVariablePadding(a.getBoolean(com.android.internal.R.styleable.StateListDrawable_variablePadding, false));
+		mStateListState.setConstantSize(a.getBoolean(com.android.internal.R.styleable.StateListDrawable_constantSize, false));
+		mStateListState.setEnterFadeDuration(a.getInt(com.android.internal.R.styleable.StateListDrawable_enterFadeDuration, 0));
+		mStateListState.setExitFadeDuration(a.getInt(com.android.internal.R.styleable.StateListDrawable_exitFadeDuration, 0));
+		setAutoMirrored(a.getBoolean(com.android.internal.R.styleable.StateListDrawable_autoMirrored, false));
 		a.recycle();
 
 		inflateChildElements(r, parser, attrs, theme);

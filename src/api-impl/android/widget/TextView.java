@@ -316,6 +316,21 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			setMarqueeRepeatLimit(a.getInt(com.android.internal.R.styleable.TextView_marqueeRepeatLimit, mMarqueeRepeatLimit));
 			if (a.hasValue(com.android.internal.R.styleable.TextView_privateImeOptions))
 				setPrivateImeOptions(a.getString(com.android.internal.R.styleable.TextView_privateImeOptions));
+			mFreezesText = a.getBoolean(com.android.internal.R.styleable.TextView_freezesText, false);
+			break_strategy = a.getInt(com.android.internal.R.styleable.TextView_breakStrategy, break_strategy);
+			hyphenation_frequency = a.getInt(com.android.internal.R.styleable.TextView_hyphenationFrequency, hyphenation_frequency);
+			/* API 28: these depend on the font and its size, which are set by now */
+			if (a.hasValue(com.android.internal.R.styleable.TextView_firstBaselineToTopHeight))
+				setFirstBaselineToTopHeight(a.getDimensionPixelSize(com.android.internal.R.styleable.TextView_firstBaselineToTopHeight, -1));
+			if (a.hasValue(com.android.internal.R.styleable.TextView_lastBaselineToBottomHeight))
+				setLastBaselineToBottomHeight(a.getDimensionPixelSize(com.android.internal.R.styleable.TextView_lastBaselineToBottomHeight, -1));
+			if (a.hasValue(com.android.internal.R.styleable.TextView_lineHeight))
+				setLineHeight(a.getDimensionPixelSize(com.android.internal.R.styleable.TextView_lineHeight, -1));
+			int bufferType = a.getInt(com.android.internal.R.styleable.TextView_bufferType, 0); // normal, spannable, editable
+			if (bufferType == 1 && mBufferType == BufferType.NORMAL)
+				setText(getText(), BufferType.SPANNABLE);
+			else if (bufferType == 2 && mBufferType != BufferType.EDITABLE)
+				setText(getText(), BufferType.EDITABLE);
 			if (a.getBoolean(com.android.internal.R.styleable.TextView_scrollHorizontally, false))
 				setHorizontallyScrolling(true);
 		} catch (java.lang.Exception e) {

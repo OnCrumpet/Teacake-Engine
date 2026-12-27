@@ -103,6 +103,12 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 			setClipChildren(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipChildren, true));
 		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_clipToPadding)) // only then: Dashchan's own throws
 			setClipToPadding(a.getBoolean(com.android.internal.R.styleable.ViewGroup_clipToPadding, true));
+		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_addStatesFromChildren))
+			setAddStatesFromChildren(a.getBoolean(com.android.internal.R.styleable.ViewGroup_addStatesFromChildren, false));
+		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_splitMotionEvents))
+			mSplitMotionEvents = a.getBoolean(com.android.internal.R.styleable.ViewGroup_splitMotionEvents, false);
+		if (a.hasValue(com.android.internal.R.styleable.ViewGroup_transitionGroup))
+			mIsTransitionGroup = a.getBoolean(com.android.internal.R.styleable.ViewGroup_transitionGroup, false);
 		/* AOSP ViewGroup.initFromAttributes(): android:layoutAnimation */
 		int layoutAnimationId = a.getResourceId(com.android.internal.R.styleable.ViewGroup_layoutAnimation, -1);
 		if (layoutAnimationId > 0)

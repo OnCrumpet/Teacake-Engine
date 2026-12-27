@@ -63,6 +63,15 @@ public class Switch extends CompoundButton {
 		mSplitTrack = a.getBoolean(R.styleable.Switch_splitTrack, false);
 		mTextOn = a.getText(R.styleable.Switch_textOn);
 		mTextOff = a.getText(R.styleable.Switch_textOff);
+		mShowText = a.getBoolean(com.android.internal.R.styleable.Switch_showText, true);
+		if (a.hasValue(com.android.internal.R.styleable.Switch_thumbTint))
+			setThumbTintList(a.getColorStateList(com.android.internal.R.styleable.Switch_thumbTint));
+		if (a.hasValue(com.android.internal.R.styleable.Switch_thumbTintMode))
+			setThumbTintMode(android.graphics.drawable.Drawable.parseTintMode(a.getInt(com.android.internal.R.styleable.Switch_thumbTintMode, -1), null));
+		if (a.hasValue(com.android.internal.R.styleable.Switch_trackTint))
+			setTrackTintList(a.getColorStateList(com.android.internal.R.styleable.Switch_trackTint));
+		if (a.hasValue(com.android.internal.R.styleable.Switch_trackTintMode))
+			setTrackTintMode(android.graphics.drawable.Drawable.parseTintMode(a.getInt(com.android.internal.R.styleable.Switch_trackTintMode, -1), null));
 		a.recycle();
 		refreshDrawableState();
 		mThumbPosition = isChecked() ? 1 : 0;
