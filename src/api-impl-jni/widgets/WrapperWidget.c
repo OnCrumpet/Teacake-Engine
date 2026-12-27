@@ -129,6 +129,9 @@ static void wrapper_widget_dispose(GObject *wrapper_widget)
 		if (wrapper->canvas)
 			_UNREF(wrapper->canvas);
 		wrapper->canvas = NULL;
+		if (wrapper->children_canvas)
+			_UNREF(wrapper->children_canvas);
+		wrapper->children_canvas = NULL;
 	}
 	G_OBJECT_CLASS(wrapper_widget_parent_class)->dispose(wrapper_widget);
 }
@@ -1452,6 +1455,9 @@ static int find_view_traits(JNIEnv *env, jobject jobj)
 	    || ((*env)->IsAssignableFrom(env, class, viewgroup_class)
 	        && _METHOD(class, "onInterceptHoverEvent", "(Landroid/view/MotionEvent;)Z") != _CACHED_METHOD(ViewGroup__onInterceptHoverEvent)))
 		traits |= VIEW_TAKES_HOVER;
+	if ((*env)->IsAssignableFrom(env, class, viewgroup_class)
+	    && _METHOD(class, "drawChild", "(Landroid/graphics/Canvas;Landroid/view/View;J)Z") != _CACHED_METHOD(ViewGroup__drawChild))
+		traits |= VIEW_DRAWS_CHILDREN;
 	(*env)->DeleteLocalRef(env, viewgroup_class);
 	(*env)->DeleteLocalRef(env, class);
 	return traits;
@@ -1491,6 +1497,8 @@ void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject job
 
 	if (traits & VIEW_COMPUTES_SCROLL)
 		wrapper->have_custom_computeScroll = true;
+	if ((traits & VIEW_DRAWS_CHILDREN) && !wrapper->children_canvas)
+		wrapper->children_canvas = _REF(J_new__GskCanvas(env, 0));
 
 	if (traits & VIEW_TAKES_KEYS) {
 		wrapper_widget_add_key_controller(wrapper, FALSE);

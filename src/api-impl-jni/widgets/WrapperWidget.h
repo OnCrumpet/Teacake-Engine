@@ -76,6 +76,8 @@ struct _WrapperWidget {
 	graphene_point_t effect_offset;
 	/* the view's matrix has no inverse (scale 0): laid out without it and not drawn (see native_layout()) */
 	gboolean singular_matrix;
+	/* the class overrides drawChild(): the children are drawn through it, on a canvas of its own */
+	jobject children_canvas;
 };
 
 struct _WrapperWidgetClass {
@@ -98,9 +100,12 @@ enum view_traits {
 	VIEW_TAKES_KEYS = 1 << 5,
 	VIEW_TAKES_GENERIC_MOTION = 1 << 6,
 	VIEW_TAKES_HOVER = 1 << 7,
+	VIEW_DRAWS_CHILDREN = 1 << 8,
 };
 int view_traits(JNIEnv *env, jobject view);
 void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject jobj);
+/* the group whose drawChild() is drawing a child now */
+extern GtkWidget *drawing_child_of;
 void wrapper_widget_draw_through_java(WrapperWidget *wrapper, JNIEnv *env);
 void wrapper_widget_queue_draw(WrapperWidget *wrapper);
 void wrapper_widget_set_layout_params(WrapperWidget *wrapper, int width, int height);

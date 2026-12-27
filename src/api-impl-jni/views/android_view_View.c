@@ -91,6 +91,44 @@ static void java_widget_dispose(GObject *java_widget)
 	/* GtkWidget's dispose releases the layout manager (with the view's weak reference) and the controllers */
 	G_OBJECT_CLASS(java_widget_parent_class)->dispose(java_widget);
 }
+GtkWidget *drawing_child_of = NULL;
+
+/* AOSP ViewGroup.dispatchDraw(): each child is drawn by drawChild(), which layouts override to draw something below or
+ * above a child: the shade beside an open drawer, the color of a collapsed toolbar */
+static void draw_children_in_java(GtkWidget *widget, WrapperWidget *wrapper, GdkSnapshot *snapshot)
+{
+	JNIEnv *env = get_jni_env();
+	jobject canvas = wrapper->children_canvas;
+	GtkWidget *outer = drawing_child_of;
+	_SET_LONG_FIELD(canvas, "snapshot", _INTPTR(snapshot));
+	_SET_INT_FIELD(canvas, "width", wrapper->real_width);
+	_SET_INT_FIELD(canvas, "height", wrapper->real_height);
+	jlong time = g_get_monotonic_time() / 1000;
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+		if (!gtk_widget_get_mapped(child))
+			continue;
+		jobject view = WRAPPER_IS_WIDGET(child) && WRAPPER_WIDGET(child)->jobj ? (*env)->NewLocalRef(env, WRAPPER_WIDGET(child)->jobj) : NULL;
+		if (!view) {
+			gtk_widget_snapshot_child(widget, child, snapshot);
+			continue;
+		}
+		drawing_child_of = widget;
+		J__ViewGroup__drawChild(env, wrapper->jobj, canvas, view, time);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+		(*env)->DeleteLocalRef(env, view);
+	}
+	drawing_child_of = outer;
+	J__GskCanvas__finishRecording(env, canvas, wrapper->jobj);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	_SET_LONG_FIELD(canvas, "snapshot", 0);
+}
+
 /* like GtkWidget's default, with the elevation shadow of each child below it */
 static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 {
@@ -106,9 +144,13 @@ static void java_widget_snapshot(GtkWidget *widget, GdkSnapshot *snapshot)
 		gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(origin.x, origin.y,
 		                                                    MAX((wrapper->laid_out ? wrapper->real_width : gtk_widget_get_width(parent)) - padding->left - padding->right, 0),
 		                                                    MAX((wrapper->laid_out ? wrapper->real_height : gtk_widget_get_height(parent)) - padding->top - padding->bottom, 0)));
-	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
-		wrapper_widget_snapshot_shadow(widget, child, snapshot);
-		gtk_widget_snapshot_child(widget, child, snapshot);
+	if (wrapper && wrapper->children_canvas && wrapper->jobj) {
+		draw_children_in_java(widget, wrapper, snapshot);
+	} else {
+		for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
+			wrapper_widget_snapshot_shadow(widget, child, snapshot);
+			gtk_widget_snapshot_child(widget, child, snapshot);
+		}
 	}
 	if (clip)
 		gtk_snapshot_pop(snapshot);

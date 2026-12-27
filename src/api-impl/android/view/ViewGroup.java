@@ -1860,6 +1860,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		this.transition = transition;
 	}
 
+	@Export
 	public boolean drawChild(Canvas canvas, View child, long drawingTime) {
 		if (widget != 0 && child.widget != 0) // a child built on another thread gets its widget when added
 			GtkDrawing.draw(canvas, getWidth(), getHeight(), snapshot -> native_drawChild(widget, child.widget, snapshot));
