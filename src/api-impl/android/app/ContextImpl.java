@@ -324,6 +324,10 @@ public final class ContextImpl extends Context {
 		if (targetApp == null) {
 			return false;
 		}
+		/* Gecko's GPU process would draw into the window, which exists in this process only. Gecko goes on without it
+		 * when it cannot be started. */
+		if (intent.getComponent() != null && "org.mozilla.gecko.process.GeckoChildProcessServices$gpu".equals(intent.getComponent().getClassName()))
+			return false;
 		String processName = otherServiceProcess(targetApp, intent);
 		if (processName != null)
 			return ATLProcess.bindService(intent, serviceConnection, processName, null);
