@@ -152,6 +152,8 @@ void wrapper_widget_measure(GtkWidget *widget, GtkOrientation orientation, int f
 		gtk_widget_measure(wrapper->child, opposite, -1, &minimum_for_size, NULL, NULL, NULL);
 		for_size = MAX(for_size, minimum_for_size);
 	}
+	if (orientation == GTK_ORIENTATION_VERTICAL && for_size > 0)
+		for_size += wrapper->text_slack;
 	gtk_widget_measure(wrapper->child, orientation, for_size, minimum, natural, minimum_baseline, natural_baseline);
 	if (orientation == GTK_ORIENTATION_HORIZONTAL && (wrapper->layout_width > 0)) {
 		*natural = wrapper->layout_width;
@@ -222,7 +224,7 @@ void wrapper_widget_allocate(GtkWidget *widget, int width, int height, int basel
 		GtkAllocation child_allocation = allocation;
 		int minimum_width, minimum_height;
 		gtk_widget_measure(wrapper->child, GTK_ORIENTATION_HORIZONTAL, -1, &minimum_width, NULL, NULL, NULL);
-		child_allocation.width = MAX(width, minimum_width);
+		child_allocation.width = MAX(width + wrapper->text_slack, minimum_width);
 		gtk_widget_measure(wrapper->child, GTK_ORIENTATION_VERTICAL, child_allocation.width, &minimum_height, NULL, NULL, NULL);
 		child_allocation.height = MAX(height, minimum_height);
 		gtk_widget_size_allocate(wrapper->child, &child_allocation, baseline);

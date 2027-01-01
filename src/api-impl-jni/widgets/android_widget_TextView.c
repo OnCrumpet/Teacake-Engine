@@ -52,6 +52,7 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 	gtk_box_append(GTK_BOX(box), label);
 	g_signal_connect(label, "activate-link", G_CALLBACK(on_activate_link), NULL);
 	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), box);
+	WRAPPER_WIDGET(wrapper)->text_slack = atl_text_slack();
 	wrapper_widget_set_jobject(WRAPPER_WIDGET(wrapper), env, this);
 
 	PangoAttrList *pango_attrs = pango_attr_list_new();

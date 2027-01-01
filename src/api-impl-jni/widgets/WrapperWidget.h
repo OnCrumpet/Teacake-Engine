@@ -10,6 +10,7 @@ struct _WrapperWidget {
 	GtkWidget parent_instance;
 	GtkWidget *child;
 	GtkWidget *background;
+	int text_slack; /* a pixel that the text may stick out on the right, see atl_text_slack() */
 	JavaVM *jvm;
 	jobject jobj;
 	jobject canvas;

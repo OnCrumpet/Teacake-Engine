@@ -6,6 +6,27 @@
 #include "../generated_headers/android_text_Layout.h"
 #include "../graphics/AndroidPaint.h"
 
+/* Up to Android 10 text had whole widths, so apps that round the place of a text on both sides (React Native, which
+ * rounds widths up from Android 11 on) made it up to a pixel too narrow without a line break: an app that is told
+ * such a version gets that pixel (Easy Ear's "Repeat"). */
+int atl_text_slack(void)
+{
+	static int slack = -1;
+	if (slack == -1) {
+		JNIEnv *env = get_jni_env();
+		jclass version = (*env)->FindClass(env, "android/os/Build$VERSION");
+		slack = (*env)->GetStaticIntField(env, version, _STATIC_FIELD_ID(version, "SDK_INT", "I")) < 30;
+		(*env)->DeleteLocalRef(env, version);
+	}
+	return slack;
+}
+
+/* Pango's width for a width in pixels */
+static int line_width(float width)
+{
+	return width * PANGO_SCALE + (atl_text_slack() ? PANGO_SCALE - 1 : 0);
+}
+
 JNIEXPORT jlong JNICALL Java_android_text_Layout_native_1constructor(JNIEnv *env, jobject object, jstring text, jlong paint, jint width)
 {
 	struct AndroidPaint *android_paint = _PTR(paint);
@@ -20,7 +41,7 @@ JNIEXPORT jlong JNICALL Java_android_text_Layout_native_1constructor(JNIEnv *env
 	g_free(str);
 	android_paint_apply_text_decoration(layout, android_paint);
 	pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR); // Android breaks a word that is wider than the layout
-	pango_layout_set_width(layout, width == -1 ? -1 : width * PANGO_SCALE);
+	pango_layout_set_width(layout, width == -1 ? -1 : line_width(width));
 	return _INTPTR(layout);
 }
 
@@ -228,7 +249,7 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1set_1max_1lines(JNIEnv *
 JNIEXPORT void JNICALL Java_android_text_Layout_native_1set_1width(JNIEnv *env, jobject object, jlong layout, jint width)
 {
 	PangoLayout *pango_layout = _PTR(layout);
-	pango_layout_set_width(pango_layout, width * PANGO_SCALE);
+	pango_layout_set_width(pango_layout, width < 0 ? -1 : line_width(width));
 }
 
 JNIEXPORT jint JNICALL Java_android_text_Layout_native_1get_1width(JNIEnv *env, jobject object, jlong layout)
@@ -392,7 +413,7 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1set_1ellipsize(JNIEnv *e
 {
 	PangoLayout *pango_layout = _PTR(layout);
 	pango_layout_set_ellipsize(pango_layout, (PangoEllipsizeMode)ellipsize_mode);
-	pango_layout_set_width(pango_layout, ellipsize_width * PANGO_SCALE);
+	pango_layout_set_width(pango_layout, line_width(ellipsize_width));
 }
 
 JNIEXPORT jint JNICALL Java_android_text_Layout_native_1get_1ellipsis_1count(JNIEnv *env, jobject object, jlong layout, jint line)
