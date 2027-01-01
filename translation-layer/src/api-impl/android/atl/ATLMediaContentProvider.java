@@ -20,7 +20,9 @@ import android.os.Environment;
 import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.Log;
@@ -32,7 +34,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.text.Collator;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -41,6 +42,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -754,7 +757,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		String value = values.getAsString(focus);
 		if (TextUtils.isEmpty(value))
 			return;
-		String key = keyFor(value);
+		String key = MediaStore.Audio.keyFor(value);
 		values.put(focusKey, key);
 		if (focusId != null) {
 			long hash = 0xcbf29ce484222325L;
@@ -766,30 +769,6 @@ public class ATLMediaContentProvider extends ContentProvider {
 			// highest bit to ensure we're always unsigned
 			values.put(focusId, hash & ~(1L << 63));
 		}
-	}
-
-	private static final Pattern PATTERN_TRIM_BEFORE = Pattern.compile("(?i)(^(the|an|a) |,\\s*(the|an|a)$|[^\\w\\s]|^\\s+|\\s+$)");
-	private static final Pattern PATTERN_TRIM_AFTER = Pattern.compile("(^(00)+|(00)+$)");
-
-	/* MediaStore.Audio.keyFor() */
-	private static String keyFor(String name) {
-		if (TextUtils.isEmpty(name))
-			return "";
-		if (MediaStore.UNKNOWN_STRING.equals(name))
-			return "01";
-		final boolean sortFirst = name.startsWith("\001");
-		name = PATTERN_TRIM_BEFORE.matcher(name).replaceAll("");
-		if (TextUtils.isEmpty(name))
-			return "";
-		final Collator c = Collator.getInstance(Locale.ROOT);
-		c.setStrength(Collator.PRIMARY);
-		final StringBuilder sb = new StringBuilder();
-		for (byte b : c.getCollationKey(name).toByteArray())
-			sb.append(String.format("%02x", b));
-		name = PATTERN_TRIM_AFTER.matcher(sb.toString()).replaceAll("");
-		if (sortFirst)
-			name = "01" + name;
-		return name;
 	}
 
 	/* FileUtils.extractFileName(): the display name without extension */
@@ -845,8 +824,32 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	/* the query of MediaProvider.queryInternal() and getQueryBuilder(): the table or view of the URI with its
 	 * standard filters, then the app's selection, grouping, sorting and limit straight on SQLite */
+	private static final int STARTUP_TIMEOUT_MILLIS = 300;
+	private static boolean sStarted;
+
+	/* On Android the first answer of the media store comes from a process that may have to start first, and a thread of
+	 * background priority gets little done while the app starts. Here the answer takes 2 ms; Vanilla Music's scanner
+	 * then reports to a service that is not complete yet. So such a thread waits until the main thread is through. */
+	private static void letAppStart() {
+		if (sStarted || Process.getThreadPriority(Process.myTid()) < Process.THREAD_PRIORITY_BACKGROUND || Looper.myLooper() == Looper.getMainLooper())
+			return;
+		CountDownLatch idle = new CountDownLatch(1);
+		Looper.getMainLooper().getQueue().addIdleHandler(() -> {
+			idle.countDown();
+			return false;
+		});
+		new Handler(Looper.getMainLooper()).post(() -> {}); // wakes it if it is idle already
+		try {
+			idle.await(STARTUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		sStarted = true;
+	}
+
 	@Override
 	public Cursor query(Uri uri, String[] projection, Bundle queryArgs, CancellationSignal signal) {
+		letAppStart();
 		queryArgs = queryArgs != null ? queryArgs : Bundle.EMPTY;
 		final int match = MATCHER.match(uri);
 		switch (match) {

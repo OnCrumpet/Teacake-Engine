@@ -13,17 +13,21 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
+import android.text.TextUtils;
 import android.util.Size;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.text.Collator;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /* the URIs and helpers of AOSP 14's MediaStore; ATLMediaContentProvider answers them */
 public class MediaStore {
@@ -536,6 +540,29 @@ public class MediaStore {
 	}
 
 	public static class Audio {
+		private static final Pattern PATTERN_TRIM_BEFORE = Pattern.compile("(?i)(^(the|an|a) |,\\s*(the|an|a)$|[^\\w\\s]|^\\s+|\\s+$)");
+		private static final Pattern PATTERN_TRIM_AFTER = Pattern.compile("(^(00)+|(00)+$)");
+
+		public static String keyFor(String name) {
+			if (TextUtils.isEmpty(name))
+				return "";
+			if (UNKNOWN_STRING.equals(name))
+				return "01";
+			final boolean sortFirst = name.startsWith("\001");
+			name = PATTERN_TRIM_BEFORE.matcher(name).replaceAll("");
+			if (TextUtils.isEmpty(name))
+				return "";
+			final Collator c = Collator.getInstance(Locale.ROOT);
+			c.setStrength(Collator.PRIMARY);
+			final StringBuilder sb = new StringBuilder();
+			for (byte b : c.getCollationKey(name).toByteArray())
+				sb.append(String.format("%02x", b));
+			name = PATTERN_TRIM_AFTER.matcher(sb.toString()).replaceAll("");
+			if (sortFirst)
+				name = "01" + name;
+			return name;
+		}
+
 		public interface AudioColumns extends MediaColumns {
 			String ALBUM_ID = "album_id";
 			String ALBUM_KEY = "album_key";
