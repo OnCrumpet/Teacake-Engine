@@ -141,7 +141,12 @@ public class BiometricManager {
 			throw new SecurityException("Invalid authenticator configuration");
 		}
 		/* PreAuthInfo.getCanAuthenticateResult() */
-		return biometricConstantsToBiometricManager(preAuthenticateStatus(authenticators));
+		int status = preAuthenticateStatus(authenticators);
+		/* Ente Auth refuses its offline mode to phones without any fingerprint sensor, though the PIN is enough for
+		 * all it does then (and it asks for neither on a desktop); nearly all phones have a sensor */
+		if (status == BiometricConstants.BIOMETRIC_ERROR_HW_NOT_PRESENT && "io.ente.auth".equals(android.app.ActivityThread.currentPackageName()))
+			status = BiometricConstants.BIOMETRIC_ERROR_NO_BIOMETRICS;
+		return biometricConstantsToBiometricManager(status);
 	}
 
 	/* AOSP Utils.isValidAuthenticatorConfig() for the public authenticators */
