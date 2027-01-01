@@ -231,6 +231,13 @@ public class WindowManagerImpl implements WindowManager, ViewManager {
 		return Gravity.getAbsoluteGravity(params.gravity == -1 ? Gravity.TOP | Gravity.LEFT : params.gravity, view.getLayoutDirection());
 	}
 
+	private static native boolean native_isAppVisible();
+
+	/** @hide for Toast */
+	public static boolean isAppVisible() {
+		return native_isAppVisible();
+	}
+
 	/* called when GTK closed a touch-modal window on a press outside of it (or Escape): on
 	 * AOSP the window gets such presses, here it gets ACTION_OUTSIDE, on which Compose's popups
 	 * dismiss themselves alike */

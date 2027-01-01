@@ -174,6 +174,13 @@ static void add_layer(GtkWidget *widget, bool overlay)
 	gtk_overlay_add_overlay(GTK_OVERLAY(gtk_widget_get_parent(activity_pages_stack())), layer);
 }
 
+/* a window of the app is on the screen, for Toast */
+JNIEXPORT jboolean JNICALL Java_android_view_WindowManagerImpl_native_1isAppVisible(JNIEnv *env, jclass clazz)
+{
+	GtkWidget *pages = activity_pages_stack();
+	return window && pages && gtk_widget_get_mapped(pages) && !gtk_window_is_suspended(window);
+}
+
 /* the popover or the layer of the added window */
 static GtkWidget *container_of(jlong widget_ptr)
 {
