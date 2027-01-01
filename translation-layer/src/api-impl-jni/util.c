@@ -425,6 +425,11 @@ static GdkTexture *texture_in_cairo_format(GdkTexture *texture)
 	return converted;
 }
 
+gboolean atl_draws_with_cairo(void)
+{
+	return draws_with_cairo();
+}
+
 /* a decoded image in the format that is drawn without another copy of it; takes the texture */
 GdkTexture *atl_texture_for_renderer(GdkTexture *texture)
 {

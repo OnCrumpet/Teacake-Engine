@@ -35,6 +35,35 @@ static void pop_paint_alpha(GdkSnapshot *snapshot, struct AndroidPaint *paint)
 		gtk_snapshot_pop(snapshot);
 }
 
+/* A shape of one color: the color to draw it with, and how many layers to pop afterwards. As in Skia a color filter
+ * changes the paint's color, before the shape's edges are smoothed; only a shadow, which it changes too, needs the
+ * slower filter over the finished drawing. */
+static int push_shape(GtkSnapshot *snapshot, struct AndroidPaint *paint, GdkRGBA *color)
+{
+	int layers = 0;
+	*color = paint->color;
+	if (paint->use_color_filter && paint->shadow_radius > 0) {
+		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
+		layers++;
+	} else if (paint->use_color_filter) {
+		graphene_vec4_t vec;
+		graphene_vec4_init(&vec, color->red, color->green, color->blue, color->alpha);
+		graphene_matrix_transform_vec4(&paint->color_matrix, &vec, &vec);
+		graphene_vec4_add(&vec, &paint->color_offset, &vec);
+		*color = (GdkRGBA){CLAMP(graphene_vec4_get_x(&vec), 0, 1), CLAMP(graphene_vec4_get_y(&vec), 0, 1),
+		                   CLAMP(graphene_vec4_get_z(&vec), 0, 1), CLAMP(graphene_vec4_get_w(&vec), 0, 1)};
+	}
+	if (android_paint_push_shadow(snapshot, paint))
+		layers++;
+	return layers;
+}
+
+static void pop_shape(GtkSnapshot *snapshot, int layers)
+{
+	while (layers--)
+		gtk_snapshot_pop(snapshot);
+}
+
 JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1wants_1bitmap_1scale(JNIEnv *env, jclass this_class)
 {
 	return atl_snapshot_wants_texture_scale();
@@ -55,14 +84,12 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFJ(JN
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	GdkTexture *texture = GDK_TEXTURE(_PTR(texture_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	if (paint->use_color_filter) {
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	}
+	bool mask = paint->use_color_filter && color_filter_push(snapshot, &paint->color_matrix, &paint->color_offset);
 	push_paint_alpha(snapshot, paint);
 	atl_snapshot_append_texture(snapshot, texture, &GRAPHENE_RECT_INIT(x, y, width, height));
 	pop_paint_alpha(snapshot, paint);
 	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+		color_filter_pop(snapshot, &paint->color_matrix, &paint->color_offset, mask, &GRAPHENE_RECT_INIT(x, y, width, height));
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFIIIIJ(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong texture_ptr, jfloat x, jfloat y, jfloat width, jfloat height, jint src_x, jint src_y, jint src_width, jint src_height, jlong paint_ptr)
@@ -70,9 +97,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFIIII
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	GdkTexture *texture = GDK_TEXTURE(_PTR(texture_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	if (paint->use_color_filter) {
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	}
+	bool mask = paint->use_color_filter && color_filter_push(snapshot, &paint->color_matrix, &paint->color_offset);
 	GdkTexture *part = atl_texture_part(texture, src_x, src_y, src_width, src_height);
 	if (part) {
 		push_paint_alpha(snapshot, paint);
@@ -91,7 +116,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFIIII
 		gtk_snapshot_pop(snapshot);
 	}
 	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+		color_filter_pop(snapshot, &paint->color_matrix, &paint->color_offset, mask, &GRAPHENE_RECT_INIT(x, y, width, height));
 }
 
 /* AOSP Shader.TileMode.nativeInt */
@@ -232,8 +257,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1fillBitmapShader(JNIEn
 				ys[j].child_start = y0, ys[j].child_len = y1 - y0;
 		}
 	}
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
+	bool mask = paint->use_color_filter && color_filter_push(snapshot, &paint->color_matrix, &paint->color_offset);
 	push_paint_alpha(snapshot, paint);
 	for (int j = 0; j < ny; j++) {
 		for (int i = 0; i < nx; i++) {
@@ -259,7 +283,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1fillBitmapShader(JNIEn
 	}
 	pop_paint_alpha(snapshot, paint);
 	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+		color_filter_pop(snapshot, &paint->color_matrix, &paint->color_offset, mask, (graphene_rect_t[]){edges_rect(left, top, right, bottom)});
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom, jlong paint_ptr)
@@ -267,14 +291,10 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRect(JNIEnv *env, 
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	graphene_rect_t bounds = edges_rect(left, top, right, bottom);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
-	gtk_snapshot_append_color(snapshot, &paint->color, &bounds);
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
+	gtk_snapshot_append_color(snapshot, &color, &bounds);
+	pop_shape(snapshot, layers);
 }
 
 /* The outline of a rectangle with mitered corners. As a path GSK would draw it with cairo into a picture of the
@@ -285,21 +305,17 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1strokeRect(JNIEnv *env
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	float width = gsk_stroke_get_line_width(paint->gsk_stroke);
 	graphene_rect_t bounds = edges_rect(left - width / 2, top - width / 2, right + width / 2, bottom + width / 2);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
 	if (paint->is_fill || width >= right - left || width >= bottom - top) {
-		gtk_snapshot_append_color(snapshot, &paint->color, &bounds);
+		gtk_snapshot_append_color(snapshot, &color, &bounds);
 	} else {
 		GskRoundedRect outline;
 		gsk_rounded_rect_init_from_rect(&outline, &bounds, 0);
 		gtk_snapshot_append_border(snapshot, &outline, (float[4]){width, width, width, width},
-		                           (GdkRGBA[4]){paint->color, paint->color, paint->color, paint->color});
+		                           (GdkRGBA[4]){color, color, color, color});
 	}
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	pop_shape(snapshot, layers);
 }
 
 /* The color stops of a gradient. GSK repeats a gradient but has no other tile modes: MIRROR is the stops there and
@@ -461,9 +477,8 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawPath(JNIEnv *env, 
 	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	GskPath *path = atl_path_ref(_PTR(path_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
 	if (inverse) {
 		/* Skia: an inverse fill type covers everything outside the path; a stroke keeps the inverse bit
 		 * (SkStroke), so it covers everything outside the stroke */
@@ -474,20 +489,17 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawPath(JNIEnv *env, 
 		if (paint->is_fill)
 			gtk_snapshot_append_fill(snapshot, path, fill_rule, &opaque);
 		gtk_snapshot_pop(snapshot);
-		gtk_snapshot_append_color(snapshot, &paint->color, &GRAPHENE_RECT_INIT(-INVERSE_FILL_EXTENT, -INVERSE_FILL_EXTENT, 2 * INVERSE_FILL_EXTENT, 2 * INVERSE_FILL_EXTENT));
+		gtk_snapshot_append_color(snapshot, &color, &GRAPHENE_RECT_INIT(-INVERSE_FILL_EXTENT, -INVERSE_FILL_EXTENT, 2 * INVERSE_FILL_EXTENT, 2 * INVERSE_FILL_EXTENT));
 		gtk_snapshot_pop(snapshot);
 	} else {
 		if (paint->is_stroke) {
-			gtk_snapshot_append_stroke(snapshot, path, paint->gsk_stroke, &paint->color);
+			gtk_snapshot_append_stroke(snapshot, path, paint->gsk_stroke, &color);
 		}
 		if (paint->is_fill) {
-			gtk_snapshot_append_fill(snapshot, path, fill_rule, &paint->color);
+			gtk_snapshot_append_fill(snapshot, path, fill_rule, &color);
 		}
 	}
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	pop_shape(snapshot, layers);
 	gsk_path_unref(path);
 }
 
@@ -517,7 +529,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1restore(JNIEnv *env, j
 	gtk_snapshot_restore(snapshot);
 }
 
-static void draw_line(GdkSnapshot *snapshot, struct AndroidPaint *paint, jfloat x0, jfloat y0, jfloat x1, jfloat y1)
+static void draw_line(GdkSnapshot *snapshot, struct AndroidPaint *paint, const GdkRGBA *color, jfloat x0, jfloat y0, jfloat x1, jfloat y1)
 {
 	if (!isfinite(x0) || !isfinite(y0) || !isfinite(x1) || !isfinite(y1)) {
 		return;
@@ -539,7 +551,7 @@ static void draw_line(GdkSnapshot *snapshot, struct AndroidPaint *paint, jfloat 
 		gsk_rounded_rect_init_from_rect(&ends, &line, stroke_width / 2);
 		gtk_snapshot_push_rounded_clip(snapshot, &ends);
 	}
-	gtk_snapshot_append_color(snapshot, &paint->color, &line);
+	gtk_snapshot_append_color(snapshot, color, &line);
 	if (round)
 		gtk_snapshot_pop(snapshot);
 	gtk_snapshot_restore(snapshot);
@@ -549,14 +561,10 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLine(JNIEnv *env, 
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
-	draw_line(snapshot, paint, x0, y0, x1, y1);
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
+	draw_line(snapshot, paint, &color, x0, y0, x1, y1);
+	pop_shape(snapshot, layers);
 }
 
 /* like hwui's drawLines(), one draw (one shadow) for all lines */
@@ -565,16 +573,12 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLines(JNIEnv *env,
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	jfloat *points = (*env)->GetFloatArrayElements(env, points_arr, NULL);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
 	/* count is the number of values in points; four make one line */
 	for (int i = offset; i + 4 <= offset + count; i += 4)
-		draw_line(snapshot, paint, points[i + 0], points[i + 1], points[i + 2], points[i + 3]);
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+		draw_line(snapshot, paint, &color, points[i + 0], points[i + 1], points[i + 2], points[i + 3]);
+	pop_shape(snapshot, layers);
 	(*env)->ReleaseFloatArrayElements(env, points_arr, points, 0);
 }
 
@@ -656,13 +660,6 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 {
 	GdkSnapshot *snapshot = (GdkSnapshot *)_PTR(snapshot_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	GdkRGBA gdk_color[4];
-	for (int i = 0; i < 4; i++) {
-		gdk_color[i].red = paint->color.red;
-		gdk_color[i].green = paint->color.green;
-		gdk_color[i].blue = paint->color.blue;
-		gdk_color[i].alpha = paint->color.alpha;
-	}
 	/* makes radii that do not fit smaller by the same factor, like Skia (a pill often has a radius of 1000dp) */
 	GskRoundedRect round_rect;
 	const graphene_size_t radii = GRAPHENE_SIZE_INIT(rx, ry);
@@ -679,20 +676,17 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRoundRect(JNIEnv *
 		}
 	}
 	bool fill = paint->is_fill || 2 * width >= MIN(round_rect.bounds.size.width, round_rect.bounds.size.height);
-	if (paint->use_color_filter)
-		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
-	bool shadow = android_paint_push_shadow(snapshot, paint);
+	GdkRGBA color;
+	int layers = push_shape(snapshot, paint, &color);
 	if (fill) {
 		gtk_snapshot_push_rounded_clip(snapshot, &round_rect);
-		gtk_snapshot_append_color(snapshot, gdk_color, &round_rect.bounds);
+		gtk_snapshot_append_color(snapshot, &color, &round_rect.bounds);
 		gtk_snapshot_pop(snapshot);
 	} else {
-		gtk_snapshot_append_border(snapshot, &round_rect, (float[4]){width, width, width, width}, gdk_color);
+		gtk_snapshot_append_border(snapshot, &round_rect, (float[4]){width, width, width, width},
+		                           (GdkRGBA[4]){color, color, color, color});
 	}
-	if (shadow)
-		gtk_snapshot_pop(snapshot);
-	if (paint->use_color_filter)
-		gtk_snapshot_pop(snapshot);
+	pop_shape(snapshot, layers);
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1scale(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat x, jfloat y)
