@@ -32,6 +32,8 @@ void frame_stream_set_planes(struct frame_stream *stream, guint index, const str
 /* an image for the app to draw into, once there is one and the frames before are on their way: its index; -1 after
  * timeout_ns without one; -2 if GTK can't show the images */
 int frame_stream_acquire(struct frame_stream *stream, uint64_t timeout_ns);
+/* from atl_main_thread_in_app(): a thread in frame_stream_acquire() may not get to wait for the main thread */
+void frame_stream_main_thread_in_app(void);
 /* the app has drawn; the image is shown once the graphics card is done with it, which is when ready_fd (a sync file,
  * taken; -1 for at once) can be read */
 void frame_stream_present(struct frame_stream *stream, guint index, int ready_fd);

@@ -8,6 +8,7 @@
  * for the graphics card. What limits a game's speed is frame_stream_acquire(), as dequeueBuffer() does on Android.
  */
 
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -20,6 +21,7 @@
 #include <gdk/x11/gdkx.h>
 #include <glib-unix.h>
 
+#include "choreographer.h"
 #include "frame_stream.h"
 
 /* DRM_FORMAT_XBGR8888/ABGR8888, VK_FORMAT_R8G8B8A8_* in memory */
@@ -30,8 +32,13 @@
 #define PRIORITY (G_PRIORITY_HIGH_IDLE + 20)
 
 /* A window that isn't drawn (minimized) gives no image back. Then a waiting frame is dropped after this time, which
- * slows the app down without stopping it: its main thread may be waiting for the one that draws. */
+ * slows the app down without stopping it. */
 #define NOT_SHOWN_US 100000
+/* The same while the main thread is in the app's code for input or for its surface: it may be waiting there for the
+ * thread that draws (wait_for_frame() in egl.c). An app built on android_native_app_glue.h does in each
+ * onNativeWindowDestroyed(). */
+#define MAIN_THREAD_STUCK_US 500
+#define DROP_AGAIN_US 2000
 
 enum image_state {
 	IMAGE_FREE,
@@ -45,13 +52,16 @@ struct frame {
 	struct frame_stream *stream;
 	guint index;
 	GdkTexture *copy; /* of the image's pixels, instead of the image */
-	gboolean ready; /* the graphics card is done with it */
+	gboolean ready; /* the graphics card is done with it, and the main thread knows */
+	int ready_fd; /* -1 once the main thread has seen it */
 };
+
+/* of all streams */
+static GMutex lock;
+static GCond changed;
 
 struct frame_stream {
 	gint refcount;
-	GMutex lock;
-	GCond changed;
 	SurfaceViewWidget *widget;
 	gboolean every_frame;
 	gboolean closed;
@@ -143,8 +153,6 @@ static void stream_unref(struct frame_stream *stream)
 		if (stream->images[i].planes.fd >= 0)
 			close(stream->images[i].planes.fd);
 	g_idle_add(unref_widget, stream->widget); // GTK's objects end on the main thread
-	g_mutex_clear(&stream->lock);
-	g_cond_clear(&stream->changed);
 	g_free(stream);
 }
 
@@ -163,7 +171,7 @@ static void drop_frame(struct frame *frame)
 	struct frame_stream *stream = frame->stream;
 	if (!frame->copy) {
 		stream->images[frame->index].state = IMAGE_FREE;
-		g_cond_broadcast(&stream->changed);
+		g_cond_broadcast(&changed);
 	}
 	frame_unref(frame);
 }
@@ -172,8 +180,6 @@ struct frame_stream *frame_stream_new(SurfaceViewWidget *widget, guint num_image
 {
 	struct frame_stream *stream = g_new0(struct frame_stream, 1);
 	stream->refcount = 1;
-	g_mutex_init(&stream->lock);
-	g_cond_init(&stream->changed);
 	g_queue_init(&stream->queue);
 	stream->widget = g_object_ref(widget);
 	stream->num_images = num_images;
@@ -188,11 +194,25 @@ void frame_stream_set_planes(struct frame_stream *stream, guint index, const str
 	stream->images[index].planes = *planes;
 }
 
+static gboolean is_drawn(const struct frame *frame)
+{
+	return frame->ready || frame->ready_fd < 0 || poll(&(struct pollfd){.fd = frame->ready_fd, .events = POLLIN}, 1, 0) > 0;
+}
+
+void frame_stream_main_thread_in_app(void)
+{
+	g_mutex_lock(&lock);
+	g_cond_broadcast(&changed);
+	g_mutex_unlock(&lock);
+}
+
 int frame_stream_acquire(struct frame_stream *stream, uint64_t timeout_ns)
 {
-	gint64 end = g_get_monotonic_time() + (gint64)MIN(timeout_ns / 1000, NOT_SHOWN_US);
+	const gint64 start = g_get_monotonic_time();
+	const gint64 end = timeout_ns / 1000 < G_MAXINT64 / 2 ? start + (gint64)(timeout_ns / 1000) : G_MAXINT64;
+	gint64 drop = start + NOT_SHOWN_US, drop_stuck = 0;
 	int index = -1;
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	for (;;) {
 		if (stream->failed) {
 			index = -2;
@@ -204,23 +224,24 @@ int frame_stream_acquire(struct frame_stream *stream, uint64_t timeout_ns)
 		for (guint i = 0; i < stream->num_images && index < 0 && !full; i++)
 			if (stream->images[i].state == IMAGE_FREE)
 				index = i;
-		if (index >= 0 || !timeout_ns)
+		gint64 now = g_get_monotonic_time();
+		if (index >= 0 || now >= end)
 			break;
-		if (g_cond_wait_until(&stream->changed, &stream->lock, end))
+		gint64 in_app_since = atl_main_thread_in_app_since();
+		gint64 until = in_app_since ? MIN(drop, MAX(in_app_since + MAIN_THREAD_STUCK_US, drop_stuck)) : drop;
+		if (now < until) {
+			g_cond_wait_until(&changed, &lock, MIN(until, end));
 			continue;
-		if (timeout_ns / 1000 < NOT_SHOWN_US)
-			break;
+		}
 		struct frame *oldest = g_queue_peek_head(&stream->queue);
-		if (!oldest || !oldest->ready) // the graphics card is that slow
-			end = g_get_monotonic_time() + NOT_SHOWN_US;
-		else
+		if (oldest && is_drawn(oldest))
 			drop_frame(g_queue_pop_head(&stream->queue));
-		if (timeout_ns != UINT64_MAX)
-			timeout_ns = timeout_ns > NOT_SHOWN_US * 1000ull ? timeout_ns - NOT_SHOWN_US * 1000ull : 0;
+		drop_stuck = now + DROP_AGAIN_US;
+		drop = now + NOT_SHOWN_US;
 	}
 	if (index >= 0)
 		stream->images[index].state = IMAGE_ACQUIRED;
-	g_mutex_unlock(&stream->lock);
+	g_mutex_unlock(&lock);
 	return index;
 }
 
@@ -250,10 +271,10 @@ static void image_released(gpointer data)
 {
 	struct shown_image *shown = data;
 	struct frame_stream *stream = shown->stream;
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	stream->images[shown->index].state = IMAGE_FREE;
-	g_cond_broadcast(&stream->changed);
-	g_mutex_unlock(&stream->lock);
+	g_cond_broadcast(&changed);
+	g_mutex_unlock(&lock);
 	stream_unref(stream);
 	g_free(shown);
 }
@@ -294,25 +315,25 @@ static void show_next(struct frame_stream *stream)
 {
 	if (stream->waits_for_widget)
 		return;
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	struct frame *frame = g_queue_peek_head(&stream->queue);
 	if (stream->closed || !frame || !frame->ready) {
-		g_mutex_unlock(&stream->lock);
+		g_mutex_unlock(&lock);
 		return;
 	}
 	g_queue_pop_head(&stream->queue);
 	if (!frame->copy)
 		stream->images[frame->index].state = IMAGE_SHOWN;
-	g_cond_broadcast(&stream->changed); // the queue is shorter
-	g_mutex_unlock(&stream->lock);
+	g_cond_broadcast(&changed); // the queue is shorter
+	g_mutex_unlock(&lock);
 
 	GdkTexture *texture = frame->copy ? g_steal_pointer(&frame->copy) : image_texture(stream, frame->index);
 	frame_unref(frame);
 	if (!texture) {
-		g_mutex_lock(&stream->lock);
+		g_mutex_lock(&lock);
 		stream->failed = TRUE;
-		g_cond_broadcast(&stream->changed);
-		g_mutex_unlock(&stream->lock);
+		g_cond_broadcast(&changed);
+		g_mutex_unlock(&lock);
 		return;
 	}
 	SurfaceViewWidget *widget = stream->widget;
@@ -328,20 +349,24 @@ static gboolean frame_ready(gpointer data)
 {
 	struct frame *frame = data;
 	struct frame_stream *stream = frame->stream;
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	frame->ready = TRUE;
 	if (!stream->every_frame && g_queue_find(&stream->queue, frame))
 		while (g_queue_peek_head(&stream->queue) != frame)
 			drop_frame(g_queue_pop_head(&stream->queue));
-	g_mutex_unlock(&stream->lock);
+	g_mutex_unlock(&lock);
 	show_next(stream);
 	return G_SOURCE_REMOVE;
 }
 
 static gboolean frame_ready_fd(gint fd, GIOCondition condition, gpointer data)
 {
+	struct frame *frame = data;
+	g_mutex_lock(&lock);
+	frame->ready_fd = -1;
+	g_mutex_unlock(&lock);
 	close(fd);
-	return frame_ready(data);
+	return frame_ready(frame);
 }
 
 static void queue_frame(struct frame_stream *stream, guint index, GdkTexture *copy, int ready_fd)
@@ -351,12 +376,13 @@ static void queue_frame(struct frame_stream *stream, guint index, GdkTexture *co
 	frame->stream = stream_ref(stream);
 	frame->index = index;
 	frame->copy = copy;
-	g_mutex_lock(&stream->lock);
+	frame->ready_fd = ready_fd;
+	g_mutex_lock(&lock);
 	stream->images[index].state = copy ? IMAGE_FREE : IMAGE_QUEUED;
 	g_queue_push_tail(&stream->queue, frame);
 	if (copy)
-		g_cond_broadcast(&stream->changed);
-	g_mutex_unlock(&stream->lock);
+		g_cond_broadcast(&changed);
+	g_mutex_unlock(&lock);
 	if (ready_fd >= 0)
 		g_unix_fd_add_full(PRIORITY, ready_fd, G_IO_IN | G_IO_ERR | G_IO_HUP, frame_ready_fd, frame, (GDestroyNotify)frame_unref);
 	else
@@ -375,19 +401,19 @@ void frame_stream_present_copy(struct frame_stream *stream, guint index, GdkText
 
 void frame_stream_cancel(struct frame_stream *stream, guint index)
 {
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	stream->images[index].state = IMAGE_FREE;
-	g_cond_broadcast(&stream->changed);
-	g_mutex_unlock(&stream->lock);
+	g_cond_broadcast(&changed);
+	g_mutex_unlock(&lock);
 }
 
 void frame_stream_close(struct frame_stream *stream)
 {
 	struct frame *frame;
-	g_mutex_lock(&stream->lock);
+	g_mutex_lock(&lock);
 	stream->closed = TRUE;
 	while ((frame = g_queue_pop_head(&stream->queue)))
 		drop_frame(frame);
-	g_mutex_unlock(&stream->lock);
+	g_mutex_unlock(&lock);
 	stream_unref(stream);
 }

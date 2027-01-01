@@ -28,6 +28,7 @@
 
 #include "../api-impl-jni/util.h"
 #include "choreographer.h"
+#include "frame_stream.h"
 #include "hardware_buffer.h"
 #include "native_window.h"
 #include "ndk_jni.h"
@@ -1514,6 +1515,12 @@ void atl_main_thread_in_app(bool in_app)
 	for (GSList *waiter = frame_waiters; waiter; waiter = waiter->next)
 		g_async_queue_push(waiter->data, MAIN_THREAD_IN_APP);
 	g_mutex_unlock(&frame_waiters_lock);
+	frame_stream_main_thread_in_app();
+}
+
+int64_t atl_main_thread_in_app_since(void)
+{
+	return atomic_load(&main_in_app_since);
 }
 
 static void wait_for_frame(ATLSurface *atl_surface)

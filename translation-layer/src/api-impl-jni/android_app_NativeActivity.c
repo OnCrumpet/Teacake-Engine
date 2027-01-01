@@ -492,7 +492,10 @@ void Java_android_app_NativeActivity_onSurfaceChangedNative(JNIEnv *env, jobject
 	if (handle != 0) {
 		struct NativeCode *code = (struct NativeCode *)_PTR(handle);
 		ANativeWindow *oldNativeWindow = code->nativeWindow;
-		NativeCode_setSurface(code, surface);
+		/* The view has the same surface until onSurfaceDestroyedNative(). ANativeWindow_fromSurface() makes a new
+		 * window for each call, unlike Android's, and a game would lose all it made for the old one at each resize */
+		if (code->nativeWindow == NULL)
+			NativeCode_setSurface(code, surface);
 		if (oldNativeWindow != code->nativeWindow) {
 			if (oldNativeWindow != NULL && code->callbacks.onNativeWindowDestroyed != NULL) {
 				code->callbacks.onNativeWindowDestroyed((ANativeActivity *)code, oldNativeWindow);
