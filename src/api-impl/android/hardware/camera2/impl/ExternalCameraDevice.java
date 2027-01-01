@@ -191,6 +191,8 @@ public final class ExternalCameraDevice {
 
 	/** the camera with this id (null if there is none); asks the camera portal if needed */
 	public static ExternalCameraDevice get(String cameraId) {
+		if (android.atl.AskedPermission.missing("android.permission.CAMERA"))
+			return null;
 		for (ExternalCameraDevice device : getDevices(true))
 			if (device.mId.equals(cameraId))
 				return device;

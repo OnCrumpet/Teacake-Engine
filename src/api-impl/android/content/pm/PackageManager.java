@@ -2598,6 +2598,7 @@ public class PackageManager {
 	 * camera of older apps asks when it is opened */
 	public static boolean canAskForCamera(String pkgName) {
 		return !deniedByUser(android.Manifest.permission.CAMERA)
+		    && !android.atl.AskedPermission.missing(android.Manifest.permission.CAMERA)
 		    && ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.targetSdkVersion >= 23
 		    && requestedPermissions(pkgName).contains(android.Manifest.permission.CAMERA)
 		    && android.hardware.camera2.impl.ExternalCameraDevice.needsQuestion();

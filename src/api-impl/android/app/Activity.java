@@ -3264,7 +3264,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
 		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
-		// permission. ATL's launcher asks the user for the microphone and the files, the desktop for the camera
+		// permission. ATL's launcher asks the user for this app, the desktop then once for the camera
 		final String[] requested = permissions.clone();
 		final Runnable answer = new Runnable() {
 			public void run() {
@@ -3275,7 +3275,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			}
 		};
 		java.util.List<String> all = java.util.Arrays.asList(requested);
-		android.atl.AskedPermission.MICROPHONE.ask(all, () -> android.atl.AskedPermission.FILES.ask(all, () -> answerPermissions(requested, answer)));
+		android.atl.AskedPermission.askAll(all, () -> answerPermissions(requested, answer));
 	}
 
 	private void answerPermissions(String[] requested, final Runnable answer) {

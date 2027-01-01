@@ -8,6 +8,7 @@ import android.app.job.JobScheduler;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
 import android.atl.ATLProcess;
+import android.atl.ATLPush;
 import android.bluetooth.BluetoothManager;
 import android.content.*;
 import android.content.pm.ActivityInfo;
@@ -268,6 +269,8 @@ public final class ContextImpl extends Context {
 				nativeStartExternalService(intent);
 			return null;
 		}
+		if ("com.google.android.c2dm.intent.REGISTER".equals(intent.getAction()))
+			ATLPush.registering();
 		String processName = otherServiceProcess(targetApp, intent);
 		if (processName != null)
 			return ATLProcess.startService(intent, processName);
@@ -331,6 +334,8 @@ public final class ContextImpl extends Context {
 		String processName = otherServiceProcess(targetApp, intent);
 		if (processName != null)
 			return ATLProcess.bindService(intent, serviceConnection, processName, null);
+		if ("com.google.android.c2dm.intent.REGISTER".equals(intent.getAction()))
+			ATLPush.registering();
 		if (targetApp.startOrBindService(intent, serviceConnection, flags, atl_loaded_app) == null)
 			return false;
 		synchronized (bound_services) {

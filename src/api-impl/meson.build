@@ -468,6 +468,7 @@ srcs = [
 	'android/appwidget/AppWidgetProviderInfo.java',
 	'android/atl/ATLAppFolder.java',
 	'android/atl/ATLExtras.java',
+	'android/atl/ATLPush.java',
 	'android/atl/ATLBinderConnection.java',
 	'android/atl/ATLKeyboardDialog.java',
 	'android/atl/ATLKeyboardViewer.java',

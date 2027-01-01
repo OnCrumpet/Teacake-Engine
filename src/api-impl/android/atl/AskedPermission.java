@@ -10,8 +10,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
-/* What an app gets only after the user allowed it: the microphone and the user's files (storage, media, "all files
- * access"). The launcher keeps the app away from them until then, names the permissions concerned in
+/* What an app gets only after the user allowed it: the location, the camera, the microphone and the user's files
+ * (storage, media, "all files access"). The desktop's own questions about location and camera are for the whole
+ * engine: one yes there would count for every Android app. The launcher keeps the app away from them until then, names the permissions concerned in
  * ATL_ASK_PERMISSIONS and has the question itself (ATL_ALLOW_COMMAND), since an app must not be able to answer it. The
  * launcher also remembers the answer. */
 public final class AskedPermission {
@@ -21,20 +22,28 @@ public final class AskedPermission {
 	private static final int ALLOWED = 0;
 	private static final int REFUSED = 3;
 
-	public static final AskedPermission MICROPHONE = new AskedPermission("--allow-microphone", true);
-	public static final AskedPermission FILES = new AskedPermission("--allow-files", false);
+	private static final Set<String> KNOWN = new HashSet<>(); // what belongs to one of the first three
+	public static final AskedPermission LOCATION = new AskedPermission("--allow-location", Manifest.permission.ACCESS_FINE_LOCATION,
+	                                                                   Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION);
+	public static final AskedPermission CAMERA = new AskedPermission("--allow-camera", Manifest.permission.CAMERA);
+	public static final AskedPermission MICROPHONE = new AskedPermission("--allow-microphone", Manifest.permission.RECORD_AUDIO);
+	public static final AskedPermission FILES = new AskedPermission("--allow-files");
+	private static final AskedPermission[] ALL = {LOCATION, CAMERA, MICROPHONE, FILES};
 
 	private final String option;
 	private final Set<String> open = new HashSet<>();
 	private int refused;
 	private long refusedAt = -ONE_QUESTION_MS;
 
-	private AskedPermission(String option, boolean microphone) {
+	/* without permissions: all others */
+	private AskedPermission(String option, String... permissions) {
 		this.option = option;
+		List<String> mine = Arrays.asList(permissions);
+		KNOWN.addAll(mine);
 		if (System.getenv("ATL_ALLOW_COMMAND") == null)
 			return;
 		for (String permission : list("ATL_ASK_PERMISSIONS"))
-			if (Manifest.permission.RECORD_AUDIO.equals(permission) == microphone)
+			if (mine.isEmpty() ? !KNOWN.contains(permission) : mine.contains(permission))
 				open.add(permission);
 		for (String permission : list("ATL_REFUSED_ONCE"))
 			if (open.contains(permission))
@@ -48,12 +57,37 @@ public final class AskedPermission {
 
 	/** whether the app does not have the permission as the user has not allowed it (yet) */
 	public static boolean missing(String permission) {
-		return MICROPHONE.has(permission) || FILES.has(permission);
+		for (AskedPermission asked : ALL)
+			if (asked.has(permission))
+				return true;
+		return false;
 	}
 
 	/** as on Android: refused once, and the app may ask again */
 	public static boolean refusedOnce(String permission) {
-		return MICROPHONE.has(permission) && MICROPHONE.refused == 1 || FILES.has(permission) && FILES.refused == 1;
+		for (AskedPermission asked : ALL)
+			if (asked.has(permission) && asked.refused == 1)
+				return true;
+		return false;
+	}
+
+	/** asks for all that is among the permissions, one after the other. The files come last, as a yes starts the app
+	 * again. There is no question about a location or a camera that this computer does not have */
+	public static void askAll(List<String> permissions, final Runnable then) {
+		askFrom(0, permissions, then);
+	}
+
+	private static void askFrom(int i, List<String> permissions, final Runnable then) {
+		if (i == ALL.length) {
+			then.run();
+			return;
+		}
+		Runnable next = () -> askFrom(i + 1, permissions, then);
+		if (ALL[i] == LOCATION && LOCATION.needsQuestion(permissions) && !android.location.LocationManager.available()
+		    || ALL[i] == CAMERA && CAMERA.needsQuestion(permissions) && !android.hardware.camera2.impl.ExternalCameraDevice.available())
+			next.run();
+		else
+			ALL[i].ask(permissions, next);
 	}
 
 	private synchronized boolean has(String permission) {
@@ -102,7 +136,7 @@ public final class AskedPermission {
 				} catch (java.io.IOException | InterruptedException e) {
 					e.printStackTrace();
 				}
-				final boolean restart = status == ALLOWED && (AskedPermission.this == FILES || System.getenv("PULSE_SERVER") == null);
+				final boolean restart = status == ALLOWED && (AskedPermission.this == FILES || AskedPermission.this == MICROPHONE && System.getenv("PULSE_SERVER") == null);
 				synchronized (AskedPermission.this) {
 					if (status == ALLOWED) {
 						open.clear();

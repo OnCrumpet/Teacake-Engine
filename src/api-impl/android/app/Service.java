@@ -1,5 +1,6 @@
 package android.app;
 
+import android.atl.ATLLoadedApp;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.Intent;
@@ -65,6 +66,10 @@ public abstract class Service extends ContextWrapper implements android.content.
 		}
 		if (notification == null)
 			throw new IllegalArgumentException("null notification");
+		/* Play Services in the app's process (microG's connection for push messages): a part of the app, which doesn't keep
+		 * it running without its window and has nothing of its own to tell */
+		if (ATLLoadedApp.play_services.contains(getPackageName()) && get_atl_loaded_app() != ATLLoadedApp.getPrimaryApplication())
+			return;
 		NotificationManager notificationManager = new NotificationManager();
 		if (foreground && notification_id != id)
 			notificationManager.cancel(notification_id);

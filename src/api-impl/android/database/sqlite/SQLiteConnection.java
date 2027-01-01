@@ -340,9 +340,15 @@ public final class SQLiteConnection implements CancellationSignal.OnCancelListen
 		}
 	}
 
+	/* microG writes the thousand settings that Google answers a new device with one by one. Each waits for the disk three
+	 * times in the default journal mode, 13 seconds in all where microG gives an app's registration for push messages 10 */
+	private boolean isOfPlayServices() {
+		return mConfiguration.journalMode == null && mConfiguration.path.startsWith(android.atl.ATLLoadedAppManager.getDataDir("com.google.android.gms") + "/");
+	}
+
 	private void setWalModeFromConfiguration() {
 		if (!mConfiguration.isInMemoryDb() && !mIsReadOnlyConnection) {
-			if ((mConfiguration.openFlags & SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING) != 0) {
+			if ((mConfiguration.openFlags & SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING) != 0 || isOfPlayServices()) {
 				setJournalMode("WAL");
 				setSyncMode(SQLiteGlobal.getWALSyncMode());
 			} else {

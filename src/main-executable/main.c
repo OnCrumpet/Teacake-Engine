@@ -1179,6 +1179,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 
 	if (!d->apk_instrumentation_class && !d->install && !d->install_internal && !atl_process_name) {
 		J__AlarmManager__restore(env);
+		J__ATLPush__start(env);
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
