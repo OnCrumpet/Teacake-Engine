@@ -1525,7 +1525,10 @@ void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject job
 
 	if (traits & VIEW_TAKES_KEYS) {
 		wrapper_widget_add_key_controller(wrapper, FALSE);
-		gtk_widget_set_focusable(GTK_WIDGET(wrapper), TRUE);
+		/* the keys of an EditText pass its wrapper on their way; were that focusable as well, a dialog that gives
+		 * its first field the focus would stop at the wrapper, and nothing could be typed (Orgzly) */
+		if (!ATL_IS_EDIT(wrapper->child))
+			gtk_widget_set_focusable(GTK_WIDGET(wrapper), TRUE);
 	}
 	g_signal_connect(wrapper, "notify::root", G_CALLBACK(root_changed_cb), NULL);
 	g_signal_connect(wrapper, "notify::has-focus", G_CALLBACK(focus_changed_cb), wrapper);
