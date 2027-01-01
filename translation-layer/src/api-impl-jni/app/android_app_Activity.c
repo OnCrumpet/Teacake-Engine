@@ -1366,8 +1366,26 @@ static void on_window_key_released(GtkEventControllerKey *controller, guint keyv
 		                    FLAG_FROM_SYSTEM, atl_android_unicode_char(keyval), down_time);
 }
 
+/* F11 is the desktop's key for fullscreen. It is taken before the app, as the system keys are on a phone: games take
+ * every key they are given, also those they do nothing with. */
+static gboolean on_fullscreen_key(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer user_data)
+{
+	if (keyval != GDK_KEY_F11 || (state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK)))
+		return GDK_EVENT_PROPAGATE;
+	GtkWindow *window = GTK_WINDOW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
+	if (gtk_window_is_fullscreen(window))
+		gtk_window_unfullscreen(window);
+	else
+		gtk_window_fullscreen(window);
+	return GDK_EVENT_STOP;
+}
+
 void activity_window_add_key_controller(GtkWindow *window)
 {
+	GtkEventController *fullscreen = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(fullscreen, GTK_PHASE_CAPTURE);
+	g_signal_connect(fullscreen, "key-pressed", G_CALLBACK(on_fullscreen_key), NULL);
+	gtk_widget_add_controller(GTK_WIDGET(window), fullscreen);
 	GtkEventController *controller = gtk_event_controller_key_new();
 	g_signal_connect(controller, "key-pressed", G_CALLBACK(on_window_key_pressed), NULL);
 	g_signal_connect(controller, "key-released", G_CALLBACK(on_window_key_released), NULL);
