@@ -2511,6 +2511,7 @@ srcs = [
 	'android/view/OrientationEventListener.java',
 	'android/view/PixelCopy.java',
 	'android/view/PointerIcon.java',
+	'android/view/PostsBeforeLayout.java',
 	'android/view/PrivacyIndicatorBounds.java',
 	'android/view/RenderNode.java',
 	'android/view/RootSurfaceControl.java',

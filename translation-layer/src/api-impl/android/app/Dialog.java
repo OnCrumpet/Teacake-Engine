@@ -23,6 +23,7 @@ import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
+import android.view.PostsBeforeLayout;
 import android.view.SearchEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -340,6 +341,8 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 					getWindow().getDecorView().getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
 						@Override
 						public void onGlobalLayout() {
+							if (getWindow().getDecorView().getWidth() > 0)
+								PostsBeforeLayout.release(getWindow().getDecorView());
 							if (!showPending)
 								performTraversals();
 						}
@@ -348,6 +351,8 @@ public class Dialog implements Window.Callback, DialogInterface, KeyEvent.Callba
 
 				shown = true;
 				showPending = true;
+				if (!getWindow().getDecorView().isLaidOut())
+					PostsBeforeLayout.hold(getWindow().getDecorView());
 				scheduleTraversals();
 			}
 		};

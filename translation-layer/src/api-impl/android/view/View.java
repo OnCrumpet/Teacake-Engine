@@ -3738,6 +3738,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public boolean removeCallbacks(Runnable action) {
+		PostsBeforeLayout.remove(this, action);
 		getHandler().removeCallbacks(action);
 		Choreographer choreographer = Choreographer.getMainThreadInstance();
 		if (choreographer != null && action != null)
@@ -3847,6 +3848,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public boolean post(Runnable action) {
+		if (!isLaidOut() && PostsBeforeLayout.add(this, action))
+			return true;
 		getHandler().post(action);
 		return true;
 	}
