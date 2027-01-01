@@ -3279,16 +3279,27 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
 		// permission. ATL's launcher asks the user for this app, the desktop then once for the camera
 		final String[] requested = permissions.clone();
+		final boolean[] asked = new boolean[2]; // {requestPermissions() is over, and the question was still open}
 		final Runnable answer = new Runnable() {
 			public void run() {
 				int[] results = new int[requested.length];
 				for (int i = 0; i < requested.length; i++)
 					results[i] = checkSelfPermission(requested[i]);
 				to.onAnswer(requested, results);
+				/* on Android the question is an activity of its own, and the app's one is resumed after it, which is where
+				 * many apps look again at what they may do (OwnTracks). Here only if the answer has opened nothing else */
+				if (asked[1] && started && !paused && !finishing && !destroyed) {
+					performPause();
+					performResume();
+				}
 			}
 		};
 		java.util.List<String> all = java.util.Arrays.asList(requested);
-		android.atl.AskedPermission.askAll(all, () -> answerPermissions(requested, answer));
+		android.atl.AskedPermission.askAll(all, () -> {
+			asked[1] = asked[0];
+			answerPermissions(requested, answer);
+		});
+		asked[0] = true;
 	}
 
 	private void answerPermissions(String[] requested, final Runnable answer) {
