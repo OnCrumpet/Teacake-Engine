@@ -2,6 +2,7 @@
  * Functions whose constants or structures differ between bionic and glibc: an app passes bionic's (the values here
  * are those of the NDK's headers), glibc would misread them, or write past the end of a smaller structure.
  */
+#include <sys/syscall.h>
 #include <malloc.h>
 #include <threads.h>
 #include <errno.h>
@@ -773,6 +774,42 @@ int bionic_epoll_pwait64(int fd, struct epoll_event *events, int count, int time
 {
 	sigset_t real;
 	return epoll_pwait(fd, events, count, timeout, signals_in(signals, &real));
+}
+
+int bionic_epoll_pwait2_64(int fd, struct epoll_event *events, int count, const struct timespec *timeout, const uint64_t *signals)
+{
+	sigset_t real;
+	return epoll_pwait2(fd, events, count, timeout, signals_in(signals, &real));
+}
+
+int bionic___ppoll64_chk(struct pollfd *fds, nfds_t count, const struct timespec *timeout, const uint64_t *signals, size_t size)
+{
+	if (size / sizeof(*fds) < count)
+		abort();
+	return bionic_ppoll64(fds, count, timeout, signals);
+}
+
+/* the functions that bionic has and glibc has not, or only in newer versions; the structure is the kernel's */
+int bionic_sched_setattr(pid_t pid, const void *attributes, unsigned int flags)
+{
+	return syscall(SYS_sched_setattr, pid, attributes, flags);
+}
+
+int bionic_sched_getattr(pid_t pid, void *attributes, unsigned int size, unsigned int flags)
+{
+	return syscall(SYS_sched_getattr, pid, attributes, size, flags);
+}
+
+int bionic_mseal(void *address, size_t size, unsigned long flags)
+{
+	return syscall(462, address, size, flags);
+}
+
+void *bionic_memset_explicit(void *destination, int value, size_t size)
+{
+	memset(destination, value, size);
+	__asm__ volatile("" : : "r"(destination) : "memory");
+	return destination;
 }
 
 #ifdef __LP64__

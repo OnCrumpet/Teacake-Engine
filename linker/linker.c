@@ -2225,29 +2225,27 @@ void print_backtrace()
 	unw_set_iterate_phdr_function(unw_local_addr_space, &bionic_dl_iterate_phdr);
 
 	do {
-		unw_word_t offset, pc;
-		char sym[4096];
+		unw_word_t pc;
 		if (unw_get_reg(&cursor, UNW_REG_IP, &pc))
 			printf("ERROR: cannot read program counter\n");
 
-		printf("0x%lx: ", pc);
+		printf("0x%lx: ", (unsigned long)pc);
 
-		if (unw_get_proc_name(&cursor, sym, sizeof(sym), &offset) == 0) {
-			printf("(%s+0x%lx) via unw_get_proc_name\n", sym, offset);
+		/* not unw_get_proc_name(): libunwind 1.8 unmaps memory at random in it (extract_minidebuginfo() frees with an
+		 * uninitialized allocator_data), which ended Chromium on ARM before this was printed */
+		Dl_info info = {0};
+		bionic_dladdr((void *)pc, &info);
+		if (!info.dli_fname)
+			dladdr((void *)pc, &info);
+		if (info.dli_fname) {
+			printf("[0x%zx]", (size_t)pc - (size_t)info.dli_fbase);
+			if (info.dli_sname)
+				printf(" (%s+0x%zx)", info.dli_sname, (size_t)pc - (size_t)info.dli_saddr);
+			printf(" in %s\n", info.dli_fname);
 		} else {
-			Dl_info info = {0};
-			bionic_dladdr((void *)pc, &info);
-			size_t rel_pc = (void *)pc - info.dli_fbase;
-
-			if(info.dli_fname) {
-				printf("[0x%zx]", rel_pc);
-				if (info.dli_sname)
-					printf(" (%s+0x%zx)", info.dli_sname, (size_t)info.dli_fbase - (size_t)info.dli_saddr);
-				printf(" in %s\n", info.dli_fname);
-			} else {
-				printf("-- no symbol name found\n");
-			}
+			printf("-- no symbol name found\n");
 		}
+		fflush(stdout);
 	} while (unw_step(&cursor) > 0);
 
 	printf("--- end of backtrace; if you can reproduce this, you should use gdb to get a better one\n");
@@ -2257,6 +2255,7 @@ void print_missing_func_and_exit(const char *sym_name)
 {
 	printf("ABORTING: LINKER_DIE_AT_RUNTIME was set, and someone called a function which we weren't able to link (symbol name: >%s<)\n", sym_name);
 
+	fflush(stdout);
 	print_backtrace();
 	printf("NOTE: if unwinding through the stub failed, you can use `LINKER_DIE_AT_RUNTIME=backtrace` which doesn't use self-modifying code\n");
 	exit(1);
