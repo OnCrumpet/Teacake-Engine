@@ -1,5 +1,6 @@
 #include <gtk/gtk.h>
 #include <gdk/wayland/gdkwayland.h>
+#include <X11/Xatom.h>
 #include <gdk/x11/gdkx.h>
 #include <libportal/portal.h>
 
@@ -21,11 +22,20 @@ extern GtkWindow *window;
 static GList *activity_backlog = NULL;
 static jobject activity_current = NULL;
 
+/* another app uses this one (ATLPartner.java), which the user did not open: it has no window until an activity is asked for,
+ * and ends when it is not used any more */
+static gboolean partner_start = FALSE;
+
 /* in another process of the app (android:process, see ATLProcess.java) every activity was started by one of
  * another process: on Android that one is below it in the same task, so back goes to it */
 static gboolean starter_below(void)
 {
-	return getenv("ATL_PROCESS_NAME") != NULL;
+	return getenv("ATL_PROCESS_NAME") != NULL || partner_start;
+}
+
+gboolean activity_is_partner(void)
+{
+	return partner_start;
 }
 
 /* the activity change that plays window animations: from which activity, and whether the new one
@@ -1049,6 +1059,8 @@ static void on_frame_clock_after_paint(GdkFrameClock *clock, GdkSurface *surface
  * (its process keeps running, e.g. for the music it plays, see Service.startForeground()), the window hides and
  * the task's activities are destroyed; the window comes back with activity_window_present() (MPRIS Raise), and
  * the app ends once no foreground service is left. */
+static gboolean window_ready_when_sized(gpointer user_data);
+
 gboolean activity_window_close_request(void)
 {
 	if (app_quitting || foreground_services <= 0)
@@ -1079,6 +1091,20 @@ gboolean activity_window_close_request(void)
 
 void activity_window_present(void)
 {
+	if (partner_start && !activity_backlog) { // now the user opens the app itself
+		partner_start = FALSE;
+		window_closed = TRUE;
+		gtk_window_set_modal(window, FALSE);
+		GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+		if (surface && GDK_IS_X11_SURFACE(surface)) // no longer above the app that used it
+			XDeleteProperty(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)), gdk_x11_surface_get_xid(surface),
+			                XA_WM_TRANSIENT_FOR);
+		if (!gtk_widget_get_realized(GTK_WIDGET(window))) {
+			gtk_widget_realize(GTK_WIDGET(window));
+			update_config_for_window(window);
+			g_timeout_add(10, window_ready_when_sized, NULL);
+		}
+	}
 	gtk_window_present(window);
 	if (window_closed) {
 		window_closed = FALSE;
@@ -1118,6 +1144,29 @@ static gboolean alarm_start_check(gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
+static gboolean partner_check(gpointer user_data)
+{
+	if (!partner_start) // the user opened it, now it ends with its window
+		return G_SOURCE_REMOVE;
+	JNIEnv *env = get_jni_env();
+	gboolean busy = activity_backlog || foreground_services > 0 || J__AlarmManager__isBusy(env) || J__ATLPartner__isUsed(env);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	if (busy)
+		return G_SOURCE_CONTINUE;
+	partner_start = FALSE;
+	activity_app_quit();
+	return G_SOURCE_REMOVE;
+}
+
+void activity_partner_start(void)
+{
+	partner_start = TRUE;
+	g_timeout_add_seconds(ALARM_START_CHECK_SECONDS, partner_check, NULL);
+}
+
 /* the start for an alarm: the app runs as if its window had been closed while a foreground service goes on */
 void activity_window_start_closed(void)
 {
@@ -1135,6 +1184,8 @@ JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsWindowClosed(JNIEnv
 void activity_app_quit(void)
 {
 	app_quitting = TRUE;
+	if (!gtk_widget_get_realized(GTK_WIDGET(window))) // gtk_window_close() does nothing for one that never showed
+		gtk_widget_realize(GTK_WIDGET(window));
 	gtk_window_close(window);
 }
 
@@ -1574,7 +1625,9 @@ JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeWaitWindowHandle(JNIEn
 	g_mutex_lock(&export_lock);
 	while (export_pending && g_cond_wait_until(&export_cond, &export_lock, end))
 		;
-	jstring handle = exported_handle ? _JSTRING(exported_handle) : NULL;
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+	g_autofree char *x11_handle = surface && GDK_IS_X11_SURFACE(surface) ? g_strdup_printf("x11:%lx", gdk_x11_surface_get_xid(surface)) : NULL;
+	jstring handle = exported_handle ? _JSTRING(exported_handle) : x11_handle ? _JSTRING(x11_handle) : NULL;
 	g_mutex_unlock(&export_lock);
 	return handle;
 }
@@ -1674,7 +1727,10 @@ void atl_new_menu_entry(void)
 static void child_window_show(void)
 {
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
-	if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_WAYLAND_TOPLEVEL(surface))
+	if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_X11_SURFACE(surface) && g_str_has_prefix(starter_handle, "x11:"))
+		XSetTransientForHint(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)), gdk_x11_surface_get_xid(surface),
+		                     g_ascii_strtoull(starter_handle + 4, NULL, 16));
+	else if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_WAYLAND_TOPLEVEL(surface))
 		gdk_wayland_toplevel_set_transient_for_exported(GDK_TOPLEVEL(surface), starter_handle);
 	gtk_window_present(window);
 	/* like main.c, the package name as application ID for the window's icon (GTK sets its own when it maps) */
@@ -1689,7 +1745,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeShowWindowFor(JNIEnv *env
 		return;
 	}
 	if (!gtk_widget_get_realized(GTK_WIDGET(window))) {
-		gtk_window_set_modal(window, TRUE);
+		gtk_window_set_modal(window, parent_handle != NULL); // another app's page may open by itself
 		gtk_widget_realize(GTK_WIDGET(window));
 		update_config_for_window(window);
 		g_timeout_add(10, window_ready_when_sized, NULL);

@@ -422,7 +422,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * expects no result (it passed no request code, or a negative one) */
 	public String getCallingPackage() {
 		if (remoteCaller != null && remoteCaller.wantsResult)
-			return getPackageName();
+			return remoteCaller.packageName;
 		return resultActivity == null ? null : resultActivity.getPackageName();
 	}
 
@@ -829,7 +829,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			return;
 		}
 		String process;
-		if (intent.getComponent() != null && android.atl.ATLLoadedAppManager.startInstalledApp(getPackageName(), intent.getComponent().getPackageName())) {
+		if (intent.getComponent() != null && requestCode >= 0 && android.atl.ATLPartner.of(intent) != null) {
+			startElsewhere(this, intent, requestCode, finished -> android.atl.ATLPartner.startActivity(intent, true, finished));
+		} else if (android.atl.ATLPartner.startActivity(intent)) {
+			return;
+		} else if (intent.getComponent() != null && android.atl.ATLLoadedAppManager.startInstalledApp(getPackageName(), intent.getComponent().getPackageName())) {
 			return;
 		} else if (intent.getComponent() != null && (process = android.atl.ATLProcess.activityProcess(intent.getComponent().getClassName())) != null) {
 			startInOtherProcess(this, intent, requestCode, process);
@@ -924,6 +928,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		} else if (intent.getComponent() == null && getPackageManager().atlOwnActivity(intent) != null) {
 			startActivityForResult(new Intent(intent).setComponent(new ComponentName(
 			    android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName, getPackageManager().atlOwnActivity(intent))), requestCode, options);
+		} else if (intent.getComponent() == null && getPackageManager().atlOtherActivity(intent) != null) {
+			startActivityForResult(new Intent(intent).setComponent(getPackageManager().atlOtherActivity(intent)), requestCode, options);
 		} else {
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
@@ -937,10 +943,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * this one (ATLProcess.startActivity()). Like the activity below it in the task on Android, the shown one is
 	 * paused meanwhile and gets the result (`caller` with a request code >= 0) before it is resumed. */
 	public static void startInOtherProcess(final Activity caller, final Intent intent, final int requestCode, final String process) {
+		startElsewhere(caller, intent, requestCode, finished -> android.atl.ATLProcess.startActivity(intent, process, caller != null && requestCode >= 0, finished));
+	}
+
+	private static void startElsewhere(final Activity caller, final Intent intent, final int requestCode, final java.util.function.Consumer<android.atl.ATLProcess.ActivityFinished> start) {
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
-				android.atl.ATLProcess.startActivity(intent, process, caller != null && requestCode >= 0, new android.atl.ATLProcess.ActivityFinished() {
+				start.accept(new android.atl.ATLProcess.ActivityFinished() {
 					/* the activity of this process the started one is on top of, while it is */
 					private Activity covered = cover(intent);
 
@@ -984,6 +994,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		Activity activity = internalCreateActivity(intent.getComponent().getClassName(),
 		                                           android.atl.ATLLoadedApp.getPrimaryApplication().getNativeWindow(), intent);
 		activity.remoteCaller = caller;
+		activity.mLaunchedFromPackage = caller.packageName;
 		nativeStartActivity(activity);
 	}
 
@@ -3466,7 +3477,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/** @hide AOSP Activity.getLaunchedFromUid(): the uid of the one that started the activity, which here is the app itself (or the launcher it was started from, which has no uid of its own to give) */
 	public int getLaunchedFromUid() {
-		return android.system.Os.getuid();
+		return android.atl.ATLPartner.is(mLaunchedFromPackage) ? android.atl.ATLPartner.uidOf(mLaunchedFromPackage) : android.system.Os.getuid();
 	}
 
 	public String getLaunchedFromPackage() {
@@ -3780,6 +3791,18 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			target.prompt.show(this, (resultCode, data) -> dispatchActivityResult(null, requestCode, resultCode, data, "promptResult"));
 			return;
 		}
+		if (target.isRemote()) {
+			if (target.type != 0) {
+				try {
+					target.send(this, 0, fillInIntent);
+				} catch (PendingIntent.CanceledException e) {
+					throw new IntentSender.SendIntentException(e);
+				}
+				return;
+			}
+			startElsewhere(this, fillInIntent, requestCode, finished -> target.startActivity(fillInIntent, flagsMask, flagsValues, requestCode >= 0, finished));
+			return;
+		}
 		Intent filled = new Intent(target.getIntent());
 		if (fillInIntent != null)
 			filled.putExtras(fillInIntent);
@@ -3840,7 +3863,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	public ComponentName getCallingActivity() {
 		if (remoteCaller != null && remoteCaller.wantsResult)
-			return new ComponentName(getPackageName(), getClass().getName()); // the other process doesn't tell the class
+			return new ComponentName(remoteCaller.packageName, getClass().getName()); // the other process doesn't tell the class
 		return resultActivity == null ? null : resultActivity.getComponentName();
 	}
 

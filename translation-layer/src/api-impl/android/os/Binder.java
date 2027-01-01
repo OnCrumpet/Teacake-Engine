@@ -39,9 +39,9 @@ public class Binder implements IBinder {
 
 	public static void flushPendingCommands() {}
 
-	public static long clearCallingIdentity() { return 0; }
+	public static long clearCallingIdentity() { return android.atl.ATLBinderConnection.clearCallingIdentity(); }
 
-	public static void restoreCallingIdentity(long identityToken) {}
+	public static void restoreCallingIdentity(long identityToken) { android.atl.ATLBinderConnection.restoreCallingIdentity(identityToken); }
 
 	/* AOSP Binder.queryLocalInterface(): in the process that implements the interface, Stub.asInterface()
 	 * gets the implementation itself instead of a proxy */
@@ -115,7 +115,12 @@ public class Binder implements IBinder {
 		return false;
 	}
 
-	public static int getCallingUid() { return ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.uid; }
+	public static int getCallingUid() {
+		String app = android.atl.ATLBinderConnection.getCallingApp();
+		if (app != null)
+			return android.atl.ATLPartner.uidOf(app);
+		return ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.uid;
+	}
 
 	/* the process of the transaction this thread executes (ATLBinderConnection), else this one like AOSP */
 	/* AOSP Binder.getCallingUidOrThrow(): ATL does not track transactions, every caller counts as handling one */

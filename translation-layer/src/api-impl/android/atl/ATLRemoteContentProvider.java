@@ -35,14 +35,28 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 	private static final int UPDATE = IBinder.FIRST_CALL_TRANSACTION + 4;
 	private static final int CALL = IBinder.FIRST_CALL_TRANSACTION + 5;
 	private static final int OPEN_ASSET_FILE = IBinder.FIRST_CALL_TRANSACTION + 6;
+	private static final int OBSERVE = IBinder.FIRST_CALL_TRANSACTION + 7;
+	private static final int UNOBSERVE = IBinder.FIRST_CALL_TRANSACTION + 8;
 
 	private final String processName;
 	private final String authority;
+	/* the provider of another app (ATLPartner), not of another process of this one */
+	private final boolean partner;
 	private IBinder transport;
 
 	public ATLRemoteContentProvider(String processName, String authority) {
+		this(processName, authority, false);
+	}
+
+	private ATLRemoteContentProvider(String processName, String authority, boolean partner) {
 		this.processName = processName;
 		this.authority = authority;
+		this.partner = partner;
+	}
+
+	/** a provider of another installed app */
+	public static ContentProvider ofApp(String packageName, String authority) {
+		return new ATLRemoteContentProvider(packageName, authority, true);
 	}
 
 	/* ContentProvider.onCreate(): nothing to set up, the provider is ready */
@@ -57,14 +71,18 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 
 	private synchronized IBinder transport(boolean fresh) throws RemoteException {
 		if (fresh || transport == null)
-			transport = ATLProcess.acquireProvider(processName, authority);
+			transport = partner ? ATLPartner.acquireProvider(processName, authority) : ATLProcess.acquireProvider(processName, authority);
 		if (transport == null)
-			throw new RemoteException("no provider " + authority + " in process " + processName);
+			throw new RemoteException("no provider " + authority + (partner ? " of app " : " in process ") + processName);
 		return transport;
 	}
 
 	/* the reply of the call; like an unstable provider, a provider whose process died is acquired again once */
 	private Parcel transact(int code, Call call) throws RemoteException {
+		boolean known;
+		synchronized (this) {
+			known = transport != null;
+		}
 		for (int attempt = 0;; attempt++) {
 			Parcel data = Parcel.obtain();
 			Parcel reply = Parcel.obtain();
@@ -77,6 +95,10 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 				if (attempt > 0)
 					throw e;
 				Slog.w(TAG, "process " + processName + " of provider " + authority + " died, acquiring it again");
+			} catch (SecurityException e) {
+				/* another app may have granted it since, in another of its processes */
+				if (!partner || !known || attempt > 0)
+					throw e;
 			}
 		}
 	}
@@ -92,7 +114,11 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 					data.writeBundle(queryArgs);
 				}
 			});
-			return readCursor(reply);
+			Cursor cursor = readCursor(reply);
+			Uri watched = reply.readInt() != 0 ? Uri.CREATOR.createFromParcel(reply) : null;
+			if (partner && cursor != null && watched != null)
+				cursor.setNotificationUri(ATLLoadedApp.getPrimaryApplication().getApplication().getContentResolver(), watched);
+			return cursor;
 		} catch (RemoteException e) {
 			Slog.w(TAG, "query " + uri + ": " + e);
 			return null;
@@ -231,6 +257,31 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 		return new AssetFileDescriptor(fd, start, length);
 	}
 
+	/* ContentService.registerContentObserver() for a provider of another app */
+	void observe(final Uri uri, final boolean descendants, final IBinder observer) throws RemoteException {
+		transact(OBSERVE, new Call() {
+			@Override
+			void write(Parcel data) {
+				Uri.writeToParcel(data, uri);
+				data.writeInt(descendants ? 1 : 0);
+				data.writeStrongBinder(observer);
+			}
+		});
+	}
+
+	void unobserve(final IBinder observer) throws RemoteException {
+		synchronized (this) {
+			if (transport == null)
+				return;
+		}
+		transact(UNOBSERVE, new Call() {
+			@Override
+			void write(Parcel data) {
+				data.writeStrongBinder(observer);
+			}
+		});
+	}
+
 	private static void writeValues(Parcel data, ContentValues values) {
 		if (values == null) {
 			data.writeInt(-1);
@@ -336,6 +387,103 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 		}
 	}
 
+	/** the Transport of a provider of this app for another app, with the checks of AOSP's */
+	static IBinder transportFor(final String app, final String authority) {
+		final android.content.pm.ProviderInfo info = ATLUriGrants.own(authority);
+		if (info == null || !android.content.pm.PackageManager.atlIsComponentEnabled(info, 0))
+			return null;
+		final HashMap<IBinder, android.database.ContentObserver> observers = new HashMap<>();
+		return new Binder() {
+			@Override
+			protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+				int start = data.dataPosition();
+				ContentResolver resolver = ATLLoadedApp.getPrimaryApplication().getApplication().getContentResolver();
+				switch (code) {
+					case QUERY:
+						ATLUriGrants.enforce(app, info, Uri.CREATOR.createFromParcel(data), ATLUriGrants.READ);
+						break;
+					case GET_TYPE: {
+						Uri uri = Uri.CREATOR.createFromParcel(data);
+						if (!info.exported)
+							ATLUriGrants.enforce(app, info, uri, ATLUriGrants.READ);
+						break;
+					}
+					case INSERT:
+					case DELETE:
+					case UPDATE:
+						ATLUriGrants.enforce(app, info, Uri.CREATOR.createFromParcel(data), ATLUriGrants.WRITE);
+						break;
+					case CALL: {
+						String asked = data.readString();
+						if (asked == null || !ContentProvider.atlHasAuthority(info, asked) || !ATLUriGrants.mayOpen(app, info, asked))
+							throw new SecurityException("Permission Denial: opening provider " + info.name + " from " + app);
+						break;
+					}
+					case OPEN_ASSET_FILE: {
+						Uri uri = Uri.CREATOR.createFromParcel(data);
+						String mode = data.readString();
+						/* ContentProvider.Transport.enforceFilePermission() */
+						ATLUriGrants.enforce(app, info, uri, mode != null && mode.indexOf('w') != -1 ? ATLUriGrants.WRITE : ATLUriGrants.READ);
+						break;
+					}
+					case OBSERVE: {
+						Uri uri = Uri.CREATOR.createFromParcel(data);
+						ATLUriGrants.enforce(app, info, uri, ATLUriGrants.READ);
+						boolean descendants = data.readInt() != 0;
+						final IBinder to = data.readStrongBinder();
+						android.database.ContentObserver observer = new android.database.ContentObserver(null) {
+							@Override
+							public void onChange(boolean selfChange, Uri changed, int changeFlags) {
+								final Parcel p = Parcel.obtain();
+								Uri.writeToParcel(p, changed);
+								p.writeInt(changeFlags);
+								ATLPartner.notify(() -> {
+									try {
+										to.transact(IBinder.FIRST_CALL_TRANSACTION, p, null, IBinder.FLAG_ONEWAY);
+									} catch (RemoteException e) {
+										resolver.unregisterContentObserver(this);
+									}
+								});
+							}
+						};
+						synchronized (observers) {
+							android.database.ContentObserver old = observers.put(to, observer);
+							if (old != null)
+								resolver.unregisterContentObserver(old);
+						}
+						resolver.registerContentObserver(uri, descendants, observer);
+						reply.writeNoException();
+						return true;
+					}
+					case UNOBSERVE: {
+						android.database.ContentObserver observer;
+						synchronized (observers) {
+							observer = observers.remove(data.readStrongBinder());
+						}
+						if (observer != null)
+							resolver.unregisterContentObserver(observer);
+						reply.writeNoException();
+						return true;
+					}
+					default:
+						return super.onTransact(code, data, reply, flags);
+				}
+				data.setDataPosition(start);
+				ContentProvider provider = ContentProvider.atl_find_content_provider(authority);
+				if (provider == null)
+					throw new IllegalStateException("provider " + info.name + " failed to start");
+				Object before = provider.atl_setCaller(app);
+				try {
+					return execute(provider, code, data, reply);
+				} catch (ReflectiveOperationException e) {
+					throw new RemoteException(e.toString());
+				} finally {
+					provider.atl_restoreCaller(before);
+				}
+			}
+		};
+	}
+
 	static boolean hasTransports() {
 		synchronized (transports) {
 			return !transports.isEmpty();
@@ -350,7 +498,11 @@ public final class ATLRemoteContentProvider extends ContentProvider {
 				Bundle queryArgs = data.readBundle();
 				Cursor cursor = provider.query(uri, projection, queryArgs, null);
 				reply.writeNoException();
+				Uri watched = cursor != null ? cursor.getNotificationUri() : null;
 				writeCursor(reply, cursor);
+				reply.writeInt(watched != null ? 1 : 0);
+				if (watched != null)
+					watched.writeToParcel(reply, 0);
 				return true;
 			}
 			case GET_TYPE: {

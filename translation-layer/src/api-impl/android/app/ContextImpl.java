@@ -7,6 +7,7 @@ import android.app.SearchManager;
 import android.app.job.JobScheduler;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
+import android.atl.ATLPartner;
 import android.atl.ATLProcess;
 import android.atl.ATLPush;
 import android.bluetooth.BluetoothManager;
@@ -156,6 +157,8 @@ public final class ContextImpl extends Context {
 
 	@Override
 	public boolean stopService(Intent intent) {
+		if (ATLPartner.of(intent) != null)
+			return ATLPartner.startService(intent, false) != null;
 		ATLLoadedApp targetApp = this.atl_get_intent_target(intent);
 		if (targetApp == null) {
 			return false;
@@ -261,6 +264,8 @@ public final class ContextImpl extends Context {
 				}
 			}, new IntentFilter("com.google.android.c2dm.intent.REGISTRATION"));
 		}
+		if (ATLPartner.of(intent) != null)
+			return ATLPartner.startService(intent, true);
 		ATLLoadedApp targetApp = this.atl_get_intent_target(intent);
 		// Without Play Services, Cloud Messaging (c2dm) intents are started using DBus
 		if (targetApp == null || atl_use_gcm_service(intent)) {
@@ -290,6 +295,8 @@ public final class ContextImpl extends Context {
 
 	@Override
 	public boolean bindService(Intent intent, ServiceConnection serviceConnection, int flags) {
+		if (ATLPartner.of(intent) != null)
+			return getPackageManager().atlSees(ATLPartner.of(intent)) && ATLPartner.bindService(intent, serviceConnection);
 		// Two way Messenger interface for GCM. Request and response are send over Messenger.
 		// Wrap it on top of the old intent interface for compatibility with our gcm_service
 		if (atl_use_gcm_service(intent) && "com.google.android.c2dm.intent.REGISTER".equals(intent.getAction())) {
@@ -351,7 +358,7 @@ public final class ContextImpl extends Context {
 		ServiceConnection dispatcher = Context.atl_takeExecutorDispatcher(serviceConnection);
 		if (dispatcher != null)
 			serviceConnection = dispatcher;
-		if (ATLProcess.unbindService(serviceConnection))
+		if (ATLPartner.unbindService(serviceConnection) || ATLProcess.unbindService(serviceConnection))
 			return;
 		ATLLoadedApp targetApp;
 		synchronized (bound_services) {
@@ -545,7 +552,7 @@ public final class ContextImpl extends Context {
 		}
 		String className = null;
 		if (intent.getComponent() != null) {
-			if (ATLLoadedAppManager.startInstalledApp(this.atl_loaded_app.pkg.packageName, intent.getComponent().getPackageName()))
+			if (ATLPartner.startActivity(intent) || ATLLoadedAppManager.startInstalledApp(this.atl_loaded_app.pkg.packageName, intent.getComponent().getPackageName()))
 				return;
 			className = intent.getComponent().getClassName();
 		} else {

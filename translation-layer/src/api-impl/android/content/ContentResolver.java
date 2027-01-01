@@ -228,6 +228,8 @@ public class ContentResolver {
 		}
 		if (android.provider.MediaStore.AUTHORITY.equals(uri.getAuthority()))
 			android.atl.ATLMediaContentProvider.watch();
+		else
+			android.atl.ATLPartner.observe(uri, notifyForDescendants, observer);
 	}
 	public final void unregisterContentObserver(ContentObserver observer) {
 		if (observer == null)
@@ -235,6 +237,7 @@ public class ContentResolver {
 		synchronized (sObservations) {
 			sObservations.removeIf(o -> o.observer == observer);
 		}
+		android.atl.ATLPartner.unobserve(observer);
 	}
 
 	/* the path of a URI with its authority first, as ObserverNode walks it */

@@ -194,7 +194,7 @@ gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 	/* the window of another process of the app (android:process): its activities end with it, the process
 	 * ends unless it has services (ATLProcess.onActivitiesGone()); the window hides, it is shown again for the
 	 * next activity that comes */
-	if (getenv("ATL_PROCESS_NAME")) {
+	if (getenv("ATL_PROCESS_NAME") || activity_is_partner()) {
 		activity_close_all();
 		gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
 		J__ATLProcess__onActivitiesGone(env);
@@ -1203,6 +1203,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	/* started for an alarm that is due while the app is not open (apk_starter/alarms.py): as after its window was closed
 	 * (activity_window_close_request()), no activity and no window until one is started */
 	gboolean alarm_start = !atl_process_name && getenv("ATL_ALARM_START") != NULL;
+	/* started as another app uses it (ATLPartner.java) */
+	gboolean partner_start = !atl_process_name && !alarm_start && getenv("ATL_PARTNER_START") != NULL;
 
 	if (!d->apk_instrumentation_class && !d->install && !d->install_internal && !atl_process_name) {
 		J__AlarmManager__restore(env);
@@ -1214,7 +1216,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 
 	// construct main Activity
-	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name && !alarm_start) {
+	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name && !alarm_start && !partner_start) {
 		activity_object = J__Activity__createMainActivity(env, _JSTRING(d->apk_main_activity_class),
 		                                                  _INTPTR(window), (uri_option && *uri_option) ? _JSTRING(uri_option) : NULL);
 		if ((*env)->ExceptionCheck(env)) {
@@ -1389,6 +1391,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	gtk_widget_add_controller(window, GTK_EVENT_CONTROLLER(drop_target));
 	if (alarm_start)
 		activity_window_start_closed();
+	else if (partner_start)
+		activity_partner_start();
 	else if (!atl_process_name)
 		gtk_window_present(GTK_WINDOW(window));
 
@@ -1403,7 +1407,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	if (!atl_process_name && getenv("ATL_NEW_MENU_ENTRY"))
 		atl_new_menu_entry();
 
-	if (!atl_process_name && !alarm_start) // in another process, once its window shows (Activity.nativeShowWindowFor())
+	if (!atl_process_name && !alarm_start && !partner_start) // in another process, once its window shows (Activity.nativeShowWindowFor())
 		update_config_for_window(GTK_WINDOW(window));
 
 	if (!d->apk_instrumentation_class && app_icon_path) {
@@ -1446,8 +1450,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		g_timeout_add(10, G_SOURCE_FUNC(hacky_on_window_focus_changed_callback), env);
 	}
 
+	J__ATLProcess__onApplicationCreated(env);
 	if (atl_process_name) {
-		J__ATLProcess__onApplicationCreated(env);
 		return; // the window stays hidden and keeps the application running
 	}
 

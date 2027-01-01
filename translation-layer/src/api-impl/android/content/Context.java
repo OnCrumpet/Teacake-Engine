@@ -381,6 +381,9 @@ public abstract class Context {
 	}
 
 	public int checkPermission(String permission, int pid, int uid) {
+		Boolean other = android.atl.ATLPartner.holds(uid, permission);
+		if (other != null)
+			return other ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
 		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
@@ -788,16 +791,20 @@ public abstract class Context {
 	}
 
 	public int checkCallingOrSelfPermission(String permission) {
+		if (android.atl.ATLBinderConnection.getCallingApp() != null)
+			return checkCallingPermission(permission);
 		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
 	public int checkSelfPermission(String permission) {
-		return checkCallingOrSelfPermission(permission);
+		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
-	/* ATL runs one app and no IPC: like AOSP outside of a binder call, there is no calling process that could
-	 * hold a permission, and the app itself may access its own URIs */
+	/* like AOSP, outside of a call of another app there is no calling process that could hold a permission, and the app
+	 * itself may access its own URIs */
 	public int checkCallingPermission(String permission) {
+		if (android.atl.ATLBinderConnection.getCallingApp() != null)
+			return checkPermission(permission, android.os.Binder.getCallingPid(), android.os.Binder.getCallingUid());
 		return PackageManager.PERMISSION_DENIED;
 	}
 
@@ -1077,6 +1084,11 @@ public abstract class Context {
 				else
 					deliver.run();
 			}
+		}
+		String partner = android.atl.ATLPartner.of(intent);
+		if (partner != null) {
+			android.atl.ATLPartner.sendBroadcast(partner, intent, resultCode);
+			return;
 		}
 		// a broadcast for another package goes to that package's receivers (loaded into this process)
 		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
@@ -1486,8 +1498,8 @@ public abstract class Context {
 
 	public abstract Context createPackageContext(String packageName, int flags);
 
-	public void grantUriPermission(String dummy, Uri dummy2, int dummy3) {
-		System.out.println("grantUriPermission(" + dummy + ", " + dummy2 + ", " + dummy3 + ") called");
+	public void grantUriPermission(String toPackage, Uri uri, int modeFlags) {
+		android.atl.ATLPartner.grantUriPermission(toPackage, uri, modeFlags);
 	}
 
 	public static final int MODE_ENABLE_WRITE_AHEAD_LOGGING = 0x0008;
@@ -1627,13 +1639,11 @@ public abstract class Context {
 	}
 
 	public void revokeUriPermission(Uri uri, int mode) {
-		System.out.println("revokeUriPermission(" + uri + ", " + mode + ") called");
+		android.atl.ATLPartner.revokeUriPermission(null, uri, mode);
 	}
 
-	/* AOSP ContextImpl.revokeUriPermission(String, Uri, int): asks ActivityManager to revoke what the package was
-	 * granted; ATL grants no URI permissions, so like the other overload there is nothing to revoke */
 	public void revokeUriPermission(String toPackage, Uri uri, int modeFlags) {
-		System.out.println("revokeUriPermission(" + toPackage + ", " + uri + ", " + modeFlags + ") called");
+		android.atl.ATLPartner.revokeUriPermission(toPackage, uri, modeFlags);
 	}
 
 	/* AOSP: abstract, ContextImpl implements it */

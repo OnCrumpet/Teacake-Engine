@@ -489,6 +489,8 @@ srcs = [
 	'android/atl/ATLOtherAppBinder.java',
 	'android/atl/ATLPackageMonitor.java',
 	'android/atl/ATLPaths.java',
+	'android/atl/ATLPartner.java',
+	'android/atl/ATLUriGrants.java',
 	'android/atl/ATLProcess.java',
 	'android/atl/ScreenLock.java',
 	'android/atl/SystemDialogContext.java',

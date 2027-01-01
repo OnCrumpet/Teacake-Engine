@@ -116,6 +116,23 @@ public final class AskedPermission {
 		return null;
 	}
 
+	/** the app's window as portals name it, for a question of the starter */
+	static String windowName() {
+		if (Looper.getMainLooper().isCurrentThread()) {
+			long id = android.app.Activity.nativeWindowXid();
+			String handle = id != 0 ? "x11:" + Long.toHexString(id) : android.app.Activity.nativeWaitWindowHandle(0);
+			return handle == null || id != 0 ? handle : "wayland:" + handle;
+		}
+		java.util.concurrent.FutureTask<Long> xid = new java.util.concurrent.FutureTask<>(android.app.Activity::nativeWindowXid);
+		new Handler(Looper.getMainLooper()).post(xid);
+		try {
+			long id = xid.get(WINDOW_MS, java.util.concurrent.TimeUnit.MILLISECONDS); // the main thread may wait for this one
+			return id != 0 ? "x11:" + Long.toHexString(id) : waylandHandle();
+		} catch (InterruptedException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+			return null;
+		}
+	}
+
 	/** asks if one of the permissions needs it; `then` runs on the main thread. After a yes to something that a running
 	 * process cannot get any more (the files; sound devices where there is no sound server) the app starts again */
 	public void ask(List<String> permissions, final Runnable then) {
@@ -123,12 +140,11 @@ public final class AskedPermission {
 			then.run();
 			return;
 		}
-		final long xid = android.app.Activity.nativeWindowXid(); // the question stays above the app's window
 		new Thread("permission") {
 			@Override
 			public void run() {
 				int status = REFUSED;
-				String handle = xid != 0 ? "x11:" + Long.toHexString(xid) : waylandHandle();
+				String handle = windowName(); // the question stays above the app's window
 				String app = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
 				try {
 					status = new ProcessBuilder(System.getenv("ATL_ALLOW_COMMAND"), option, handle != null ? app + "@" + handle : app)

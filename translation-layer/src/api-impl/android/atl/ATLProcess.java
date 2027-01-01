@@ -413,7 +413,7 @@ public final class ATLProcess {
 		r.appThread = r.connection.getContextObject();
 	}
 
-	private static void closeFd(int fd) {
+	static void closeFd(int fd) {
 		java.io.FileDescriptor f = new java.io.FileDescriptor();
 		f.setInt$(fd);
 		try {
@@ -641,7 +641,7 @@ public final class ATLProcess {
 	}
 
 	/* the starter's end of an activity in another process (AOSP: the ActivityRecord's resultTo) */
-	private static final class ResultTarget extends Binder {
+	static final class ResultTarget extends Binder {
 		private ActivityFinished callback;
 		private final ProcessRecord record;
 
@@ -720,7 +720,7 @@ public final class ATLProcess {
 				@Override
 				public void run() {
 					try {
-						sendStart(main_connection.getContextObject(), intent, wantsResult, target);
+						sendStart(main_connection.getContextObject(), START_ACTIVITY, intent, wantsResult, target);
 					} catch (RemoteException e) {
 						target.finished(Activity.RESULT_CANCELED, null);
 					}
@@ -740,7 +740,7 @@ public final class ATLProcess {
 			public void run() {
 				try {
 					ensureStarted(r);
-					sendStart(r.appThread, intent, wantsResult, target);
+					sendStart(r.appThread, START_ACTIVITY, intent, wantsResult, target);
 				} catch (RemoteException e) {
 					Slog.w(TAG, "startActivity: " + intent.getComponent() + " in process " + r.name + " failed: " + e);
 					target.finished(Activity.RESULT_CANCELED, null);
@@ -749,22 +749,51 @@ public final class ATLProcess {
 		});
 	}
 
-	private static void sendStart(IBinder to, Intent intent, boolean wantsResult, ResultTarget target) throws RemoteException {
+	static void sendStart(IBinder to, int code, Intent intent, boolean wantsResult, ResultTarget target) throws RemoteException {
 		Parcel data = Parcel.obtain();
 		intent.writeToParcel(data, 0);
+		sendStart(to, code, data, wantsResult, target);
+	}
+
+	/** a PendingIntent of another process, `data` says what it starts there */
+	public static void sendStart(final IBinder to, final int code, final Parcel data, final boolean wantsResult, ActivityFinished finished) {
+		Activity.nativeExportWindow();
+		final ResultTarget target = new ResultTarget(finished, null);
+		worker_here.execute(() -> {
+			try {
+				sendStart(to, code, data, wantsResult, target);
+			} catch (RemoteException | RuntimeException e) {
+				Slog.w(TAG, "startIntentSender: " + e);
+				target.finished(Activity.RESULT_CANCELED, null);
+			}
+		});
+	}
+
+	/** the other end of it */
+	public static void startPending(Intent intent, Parcel data, String sender) {
+		startHere(intent, data, sender != null ? sender : ATLLoadedApp.getPrimaryApplication().pkg.packageName);
+	}
+
+	private static void sendStart(IBinder to, int code, Parcel data, boolean wantsResult, ResultTarget target) throws RemoteException {
 		data.writeInt(wantsResult ? 1 : 0);
 		data.writeStrongBinder(target);
 		data.writeString(Activity.nativeWaitWindowHandle(2000));
-		to.transact(START_ACTIVITY, data, Parcel.obtain(), 0);
+		Parcel reply = Parcel.obtain();
+		to.transact(code, data, reply, 0);
+		if (reply.dataSize() > 0) // another app may refuse it (ATLPartner)
+			reply.readException();
 	}
 
 	/** the end of an activity that another process started here: its result goes back there */
 	public static final class RemoteCaller {
 		private IBinder resultTo;
 		public final boolean wantsResult;
+		/** the app of the starter */
+		public final String packageName;
 
-		RemoteCaller(IBinder resultTo, boolean wantsResult) {
+		RemoteCaller(IBinder resultTo, boolean wantsResult, String packageName) {
 			this.resultTo = resultTo;
+			this.packageName = packageName;
 			this.wantsResult = wantsResult;
 		}
 
@@ -798,6 +827,8 @@ public final class ATLProcess {
 			Parcel p = Parcel.obtain();
 			p.writeInt(wantsResult ? resultCode : Activity.RESULT_CANCELED);
 			if (wantsResult && data != null) {
+				if (ATLPartner.is(packageName))
+					ATLUriGrants.grant(packageName, data);
 				p.writeInt(1);
 				data.writeToParcel(p, 0);
 			} else {
@@ -815,13 +846,27 @@ public final class ATLProcess {
 	/* ActivityThread.handleLaunchActivity() for an activity another process started: it comes up in the window
 	 * of this process, which opens over the starter's */
 	private static void startHere(Parcel data) {
-		final Intent intent = Intent.CREATOR.createFromParcel(data);
+		startHere(Intent.CREATOR.createFromParcel(data), data, ATLLoadedApp.getPrimaryApplication().pkg.packageName);
+	}
+
+	/* `data`: what sendStart() wrote after the intent */
+	static void startHere(final Intent intent, Parcel data, String callerPackage) {
+		intent.setExtrasClassLoader(ATLLoadedApp.getPrimaryApplication().class_loader);
 		boolean wantsResult = data.readInt() != 0;
-		final RemoteCaller caller = new RemoteCaller(data.readStrongBinder(), wantsResult);
+		final RemoteCaller caller = new RemoteCaller(data.readStrongBinder(), wantsResult, callerPackage);
 		final String parent = data.readString();
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
+				if (intent.getComponent() == null) { // of a PendingIntent
+					String className = ATLLoadedApp.getPrimaryApplication().getPackageManager().atlOwnActivity(intent);
+					if (className == null) {
+						Slog.w(TAG, "no activity for " + intent);
+						caller.finished(Activity.RESULT_CANCELED, null);
+						return;
+					}
+					intent.setComponent(new ComponentName(ATLLoadedApp.getPrimaryApplication().pkg.packageName, className));
+				}
 				Activity.nativeShowWindowFor(parent, ATLLoadedApp.getPrimaryApplication().pkg.packageName);
 				try {
 					Activity.startFromOtherProcess(intent, caller);
@@ -965,6 +1010,10 @@ public final class ATLProcess {
 	 * `bound` keeps the connection that binds it here. With processName (main process only), the service runs in
 	 * that process and is bound there. */
 	private static IBinder bindHere(Intent intent, String processName, HashMap<String, ServiceConnection> bound) {
+		return bindHere(intent, processName, bound, intent.getComponent().getClassName());
+	}
+
+	static IBinder bindHere(Intent intent, String processName, HashMap<String, ServiceConnection> bound, String key) {
 		final IBinder[] result = new IBinder[1];
 		final CountDownLatch done = new CountDownLatch(1);
 		ServiceConnection conn = new ServiceConnection() {
@@ -983,7 +1032,7 @@ public final class ATLProcess {
 		                        : ATLLoadedApp.getPrimaryApplication().startOrBindService(intent, conn, Context.BIND_AUTO_CREATE) == null)
 			return null;
 		synchronized (bound) {
-			bound.put(intent.getComponent().getClassName(), conn);
+			bound.put(key, conn);
 		}
 		try {
 			if (!done.await(20, TimeUnit.SECONDS))
@@ -994,9 +1043,13 @@ public final class ATLProcess {
 	}
 
 	private static void unbindHere(Intent intent, HashMap<String, ServiceConnection> bound) {
+		unbindHere(intent.getComponent().getClassName(), bound);
+	}
+
+	static void unbindHere(String key, HashMap<String, ServiceConnection> bound) {
 		ServiceConnection conn;
 		synchronized (bound) {
-			conn = bound.remove(intent.getComponent().getClassName());
+			conn = bound.remove(key);
 		}
 		if (conn != null)
 			unbindConnection(conn);
@@ -1058,10 +1111,11 @@ public final class ATLProcess {
 		});
 	}
 
-	/* main.c, after Application.onCreate() of this process: serve the main process */
+	/* main.c, after Application.onCreate() of this process: serve the main process, or the other apps */
 	@Export
 	private static void onApplicationCreated() {
 		application_created.countDown();
+		ATLPartner.listen();
 	}
 
 	private static final CountDownLatch application_created = new CountDownLatch(1);

@@ -98,6 +98,11 @@ public final class ATLLoadedAppManager {
 			// No right to view this package.
 			return null;
 		}
+		return getInstalledPackage(packageName);
+	}
+
+	/* also one that the app does not see */
+	static PackageParser.Package getInstalledPackage(String packageName) {
 		PackageParser.Package pkg;
 		synchronized (load_lock) {
 			ATLLoadedApp app = loaded_apps.get(packageName);
@@ -230,6 +235,7 @@ public final class ATLLoadedAppManager {
 
 	private static void setInstalledPaths(PackageParser.Package pkg) {
 		File apk = new File(ATLPaths.installed_apks_dir, pkg.packageName + ".apk");
+		pkg.applicationInfo.uid = ATLPartner.uidOf(pkg.packageName);
 		pkg.applicationInfo.sourceDir = apk.getPath();
 		pkg.applicationInfo.publicSourceDir = apk.getPath();
 		pkg.applicationInfo.dataDir = getDataDir(pkg.packageName).getPath();
@@ -356,15 +362,115 @@ public final class ATLLoadedAppManager {
 		return null;
 	}
 
-	/* AOSP AppsFilterImpl.shouldFilterApplication(): an app holding QUERY_ALL_PACKAGES, or one that targets
-	 * SDK 29 or lower, sees every package (the <queries> element is not looked at yet) */
-	private static boolean isPackageVisible(String sourcePackageName, String targetPackageName) {
+	/**
+	 * Whether an app may have a component for the intent: the starter keeps the actions of an app's filters next to its APK,
+	 * which is much faster to read than the APK.
+	 */
+	public static boolean mayTake(String packageName, android.content.Intent intent) {
+		if (intent.getAction() == null || packageName.equals(ATLLoadedApp.getPrimaryApplication().pkg.packageName))
+			return true;
+		File meta = new File(ATLPaths.installed_apks_dir, packageName + ".json");
+		synchronized (offered_actions) {
+			HashSet<String> actions = offered_actions.get(packageName + meta.lastModified());
+			if (actions == null) {
+				try {
+					org.json.JSONArray array = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(meta.toPath()),
+					                                                              java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("actions");
+					if (array == null)
+						return true; // installed by an older starter
+					actions = new HashSet<>();
+					for (int i = 0; i < array.length(); i++)
+						actions.add(array.getString(i));
+				} catch (IOException | org.json.JSONException e) {
+					return true;
+				}
+				offered_actions.put(packageName + meta.lastModified(), actions);
+			}
+			return actions.contains(intent.getAction());
+		}
+	}
+
+	private static final HashMap<String, HashSet<String>> offered_actions = new HashMap<>();
+	private static final HashMap<String, List<String>> offered_authorities = new HashMap<>();
+
+	/** whether an app may have a provider for the authority, from the same file */
+	static boolean mayProvide(String packageName, String authority) {
+		File meta = new File(ATLPaths.installed_apks_dir, packageName + ".json");
+		synchronized (offered_authorities) {
+			String key = packageName + meta.lastModified();
+			if (!offered_authorities.containsKey(key)) {
+				List<String> authorities = null; // installed by an older starter
+				try {
+					org.json.JSONArray array = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(meta.toPath()),
+					                                                              java.nio.charset.StandardCharsets.UTF_8)).optJSONArray("authorities");
+					if (array != null) {
+						authorities = new ArrayList<>();
+						for (int i = 0; i < array.length(); i++)
+							authorities.add(array.getString(i));
+					}
+				} catch (IOException | org.json.JSONException e) {
+					Slog.w(TAG, "cannot read " + meta + ": " + e);
+				}
+				offered_authorities.put(key, authorities);
+			}
+			List<String> authorities = offered_authorities.get(key);
+			return authorities == null || authorities.contains(authority) || authorities.contains("?");
+		}
+	}
+	/* what the app sees by its <queries>, by package and the time of its APK */
+	private static final HashMap<String, Boolean> queried = new HashMap<>();
+
+	/* AOSP AppsFilterUtils.canQueryViaComponents(), canQueryViaPackage() */
+	private static boolean isQueried(PackageParser.Package by, String packageName) {
+		if (by.queriesPackages.contains(packageName))
+			return true;
+		if (by.queriesIntents.isEmpty() && by.queriesProviders.isEmpty())
+			return false;
+		String key = packageName + apkTime(packageName);
+		synchronized (queried) {
+			Boolean known = queried.get(key);
+			if (known != null)
+				return known;
+		}
+		boolean sees = false;
+		PackageParser.Package pkg = null;
+		for (android.content.Intent intent : by.queriesIntents) {
+			if (sees || !mayTake(packageName, intent))
+				continue;
+			if (pkg == null && (pkg = getInstalledPackage(packageName)) == null)
+				return false;
+			for (List<? extends PackageParser.Component<? extends PackageParser.IntentInfo>> components : Arrays.asList(pkg.activities, pkg.services, pkg.receivers)) {
+				for (PackageParser.Component<? extends PackageParser.IntentInfo> component : components) {
+					boolean exported = component instanceof PackageParser.Service ? ((PackageParser.Service)component).info.exported
+					                                                              : ((PackageParser.Activity)component).info.exported;
+					for (PackageParser.IntentInfo filter : component.intents)
+						sees |= exported && filter.matchAction(intent.getAction()) && filter.matchCategories(intent.getCategories()) == null
+						    && (intent.getScheme() == null || filter.hasDataScheme(intent.getScheme()));
+				}
+			}
+		}
+		if (!sees && !by.queriesProviders.isEmpty() && (pkg != null || (pkg = getInstalledPackage(packageName)) != null)) {
+			for (PackageParser.Provider provider : pkg.providers) {
+				for (String authority : by.queriesProviders)
+					sees |= provider.info.exported && android.content.ContentProvider.atlHasAuthority(provider.info, authority);
+			}
+		}
+		synchronized (queried) {
+			queried.put(key, sees);
+		}
+		return sees;
+	}
+
+	/* AOSP AppsFilterImpl.shouldFilterApplication(): an app holding QUERY_ALL_PACKAGES, or one that targets SDK 29 or
+	 * lower, sees every package, others what their <queries> name and the apps that use them */
+	static boolean isPackageVisible(String sourcePackageName, String targetPackageName) {
 		if (always_visible_packages.contains(targetPackageName) || always_allow_query_all_packages.contains(sourcePackageName))
 			return true;
 		ATLLoadedApp primary = ATLLoadedApp.getPrimaryApplication();
 		if (!primary.pkg.packageName.equals(sourcePackageName))
 			return false;
 		return primary.pkg.applicationInfo.targetSdkVersion <= 29
-		    || primary.pkg.requestedPermissions.contains("android.permission.QUERY_ALL_PACKAGES");
+		    || primary.pkg.requestedPermissions.contains("android.permission.QUERY_ALL_PACKAGES")
+		    || ATLPartner.uses(targetPackageName) || isQueried(primary.pkg, targetPackageName);
 	}
 }
