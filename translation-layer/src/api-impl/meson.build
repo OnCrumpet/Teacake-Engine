@@ -2504,6 +2504,7 @@ srcs = [
 	'android/view/MenuInflater.java',
 	'android/view/MenuItem.java',
 	'android/view/MotionEvent.java',
+	'android/view/MouseSwipe.java',
 	'android/view/OnReceiveContentListener.java',
 	'android/view/OrientationEventListener.java',
 	'android/view/PixelCopy.java',

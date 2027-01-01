@@ -6754,7 +6754,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler */
-	private View embeddedViewAt(float x, float y) {
+	View embeddedViewAt(float x, float y) {
 		ViewGroup group = (ViewGroup) this;
 		for (int i = group.getChildCount() - 1; i >= 0; i--) {
 			if (!(group.getChildAt(i) instanceof ViewGroup))
@@ -6802,9 +6802,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/* an embedded view was laid out */
 	private static void embeddedViewMoved(View view) {
+		if (isUnderHover(view))
+			view.post(() -> { // the ComposeView lays out its views while it handles an event, and cannot take another one in between
+				if (isUnderHover(view))
+					sHoveredHost.endHover();
+			});
+	}
+
+	private static boolean isUnderHover(View view) {
 		View host = sHoveredHost;
-		if (view.getParent() instanceof View && ((View) view.getParent()).getParent() == host && host.embeddedViewAt(host.mLastHoverX, host.mLastHoverY) == view)
-			host.endHover();
+		return host != null && view.getParent() instanceof View && ((View) view.getParent()).getParent() == host && host.embeddedViewAt(host.mLastHoverX, host.mLastHoverY) == view;
 	}
 
 	@Export
