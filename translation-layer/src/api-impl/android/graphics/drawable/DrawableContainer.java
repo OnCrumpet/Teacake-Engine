@@ -57,6 +57,11 @@ public class DrawableContainer extends Drawable implements Drawable.Callback {
 		return curIndex;
 	}
 
+	/* AOSP: set by name by the ObjectAnimator of AnimatedStateListDrawable's transitions */
+	public void setCurrentIndex(int index) {
+		selectDrawable(index);
+	}
+
 	/* the parts of AOSP's DrawableContainer that are not about drawing (ATL draws the selected
 	 * child with a native paintable and has no fade animations, the durations are only kept) */
 	@Override
