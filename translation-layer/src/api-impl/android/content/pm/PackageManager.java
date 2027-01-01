@@ -2670,7 +2670,9 @@ public class PackageManager {
 			case "android.permission.READ_PHONE_NUMBERS":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) && hasSystemFeature(FEATURE_TELEPHONY)
 				    ? PERMISSION_GRANTED : PERMISSION_DENIED;
-			/* the app's own calendar and contacts (ATLPersonalProvider), nothing of the user's */
+			/* the app's own calendar, contacts and call log (ATLPersonalProvider), nothing of the user's */
+			case "android.permission.READ_CALL_LOG":
+			case "android.permission.WRITE_CALL_LOG":
 			case "android.permission.READ_CALENDAR":
 			case "android.permission.WRITE_CALENDAR":
 			case "android.permission.READ_CONTACTS":

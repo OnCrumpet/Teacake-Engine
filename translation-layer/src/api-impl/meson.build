@@ -478,6 +478,7 @@ srcs = [
 	'android/atl/ImageHeader.java',
 	'android/atl/ATLLoadedAppManager.java',
 	'android/atl/ATLCalendarProvider.java',
+	'android/atl/ATLCallLogProvider.java',
 	'android/atl/ATLContactsProvider.java',
 	'android/atl/ATLMediaContentProvider.java',
 	'android/atl/ATLMediaPlaylists.java',
