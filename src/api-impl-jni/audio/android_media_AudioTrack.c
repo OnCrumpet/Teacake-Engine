@@ -559,7 +559,13 @@ static int write_frames(JNIEnv *env, jobject this, snd_pcm_t *pcm_handle, const 
 	snd_pcm_sframes_t frames_written = 0;
 	snd_pcm_nonblock(pcm_handle, 1);
 	while (frames_written < frames_to_write) {
-		snd_pcm_sframes_t ret = snd_pcm_writei(pcm_handle, (const char *)buffer + frames_written * frame_size, frames_to_write - frames_written);
+		/* ALSA refuses more than fits while less than a period (avail_min) is free. PulseAudio, out of data once,
+		 * waits for a full buffer before it plays on, so the last free frames have to be filled too */
+		snd_pcm_sframes_t chunk = frames_to_write - frames_written;
+		snd_pcm_sframes_t room = snd_pcm_avail(pcm_handle);
+		if (room >= 0 && chunk > room)
+			chunk = room;
+		snd_pcm_sframes_t ret = chunk > 0 ? snd_pcm_writei(pcm_handle, (const char *)buffer + frames_written * frame_size, chunk) : -EAGAIN;
 		if (ret == -EPIPE) {
 			printf("XRUN.\n");
 			_SET_INT_FIELD(this, "underrunCount", _GET_INT_FIELD(this, "underrunCount") + 1); // AudioTrack.getUnderrunCount()

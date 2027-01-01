@@ -655,6 +655,21 @@ public class EditText extends TextView {
 		return keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER;
 	}
 
+	/* The action of the screen keyboard's Enter in a single line, as TextView.onCreateInputConnection() gives it */
+	private int getScreenKeyboardAction() {
+		int action = getImeOptions() & EditorInfo.IME_MASK_ACTION;
+		if (action == EditorInfo.IME_ACTION_UNSPECIFIED)
+			action = focusSearch(FOCUS_DOWN) != null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
+		return action;
+	}
+
+	/* A single line tells its listener of Enter once, as the screen keyboard of every phone does. Android calls it for
+	 * a real keyboard's key going down and again for it going up; most apps never saw that and do things twice
+	 * (AntennaPod opens a podcast in two pages, which then get in each other's way). */
+	private boolean enterInSingleLine(KeyEvent event) {
+		return event.getRepeatCount() > 0 || mOnEditorActionListener.onEditorAction(this, getScreenKeyboardAction(), null);
+	}
+
 	/* AOSP TextView.onKeyDown() -> doKeyDown() for Enter: the editor action listener may take it; a single line
 	 * editor does not take it as text. Otherwise AOSP's key listener types a new line. */
 	@Override
@@ -662,7 +677,8 @@ public class EditText extends TextView {
 		if (!isEnter(keyCode) || !isEnabled())
 			return super.onKeyDown(keyCode, event);
 		if (event.hasNoModifiers()) {
-			if (mOnEditorActionListener != null && mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event)) {
+			if (mOnEditorActionListener != null && (isSingleLine() ? enterInSingleLine(event)
+			                                                       : mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))) {
 				mEnterDown = true;
 				return true;
 			}
@@ -687,7 +703,7 @@ public class EditText extends TextView {
 			return super.onKeyUp(keyCode, event);
 		if (mOnEditorActionListener != null && mEnterDown) {
 			mEnterDown = false;
-			if (mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))
+			if (isSingleLine() || mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))
 				return true;
 		}
 		if ((event.getFlags() & KeyEvent.FLAG_EDITOR_ACTION) != 0 || shouldAdvanceFocusOnEnter()) {

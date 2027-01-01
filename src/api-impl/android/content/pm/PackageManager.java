@@ -3507,6 +3507,9 @@ public class PackageManager {
 			if (pkg == null)
 				continue;
 			for (PackageParser.Activity r : pkg.receivers) {
+				/* AntennaPod has an old and a new receiver for media buttons, one of them switched off; Media3 wants one */
+				if (!atlIsComponentEnabled(r.info, flags))
+					continue;
 				boolean match = r.getComponentName().equals(intent.getComponent());
 				for (PackageParser.ActivityIntentInfo intentinfo : r.intents) {
 					if (match)
@@ -3591,6 +3594,8 @@ public class PackageManager {
 			if (pkg == null)
 				continue;
 			for (Service s : pkg.services) {
+				if (!atlIsComponentEnabled(s.info, flags))
+					continue;
 				boolean match = s.getComponentName().equals(intent.getComponent());
 				for (ServiceIntentInfo intentinfo : s.intents) {
 					if (match)
