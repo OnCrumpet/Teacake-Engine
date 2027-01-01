@@ -406,9 +406,26 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		}
 	}
 
+	/* AOSP draws the hint while the text is empty, in the hint's color: fields that open a picker when touched are
+	 * often plain TextViews (Orgzly's "Tags" and "State"). EditText has its widget's placeholder for it. */
+	private boolean mShowsHint;
+
 	private void updateNativeText() {
 		if (mParagraphSelection != null)
 			mParagraphSelection.onTextChanged();
+		boolean showsHint = mTransformed.length() == 0 && !TextUtils.isEmpty(mHint) && !(this instanceof EditText);
+		if (showsHint != mShowsHint) {
+			mShowsHint = showsHint;
+			updateTextColors();
+		}
+		if (showsHint) {
+			showParagraphLayout(false);
+			if (mHint instanceof Spanned)
+				setPangoMarkup((Spanned)mHint);
+			else
+				gtk(() -> native_setText(mShowsHint ? mHint.toString() : mTransformed.toString()));
+			return;
+		}
 		/* (Button and EditText have widgets of their own, not the label) */
 		if (mTransformed instanceof Spanned && !(this instanceof EditText) && hasParagraphSpans((Spanned)mTransformed)) {
 			showParagraphLayout(true);
@@ -945,7 +962,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		final int color = colors.getColorForState(getDrawableState(), 0);
 		final boolean changed = color != mCurTextColor;
 		mCurTextColor = color;
-		gtk(() -> native_setTextColor(color));
+		final int shown = mShowsHint ? getCurrentHintTextColor() : color;
+		gtk(() -> native_setTextColor(shown));
 		if (changed)
 			invalidate();
 	}
@@ -953,7 +971,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	@Override
 	protected void drawableStateChanged() {
 		super.drawableStateChanged();
-		if (colors.isStateful())
+		if (colors.isStateful() || (mShowsHint && hint_colors != null && hint_colors.isStateful()))
 			updateTextColors();
 
 		/* AOSP TextView.drawableStateChanged() */
@@ -1093,10 +1111,11 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 
-	// the hint is not shown, but the colors are kept for getHintTextColors()
 	private ColorStateList hint_colors = null;
 	public void setHintTextColor(ColorStateList colorStateList) {
 		hint_colors = colorStateList;
+		if (mShowsHint)
+			updateTextColors();
 	}
 	public void setHintTextColor(int i) {
 		setHintTextColor(ColorStateList.valueOf(i));
@@ -3811,12 +3830,16 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return mAutoLinkMask;
 	}
 
-	/* as AOSP: the hint is kept for getHint(); a GtkLabel has no place to show it while the text is empty
-	 * (EditText overrides this with the placeholder of its GtkText) */
+	/* (EditText overrides this with the placeholder of its GtkText) */
 	private CharSequence mHint;
 
 	public void setHint(CharSequence hint) {
 		mHint = TextUtils.stringOrSpannedString(hint);
+		if (mTransformed != null && mTransformed.length() == 0 && !(this instanceof EditText)) {
+			updateNativeText();
+			if (!isLayoutRequested())
+				requestLayout();
+		}
 	}
 
 	public CharSequence getHint() {
