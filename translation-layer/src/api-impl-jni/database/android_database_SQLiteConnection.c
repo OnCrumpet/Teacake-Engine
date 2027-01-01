@@ -236,6 +236,9 @@ JNIEXPORT jlong JNICALL Java_android_database_sqlite_SQLiteConnection_nativeOpen
 		throw_sqlite3_exception_errcode(env, err, "Could not open database");
 		return 0;
 	}
+	// Android builds SQLite with SQLITE_TEMP_STORE=3: what a big sort needs never goes to a file, which would be in a
+	// folder that apps may not write to
+	sqlite3_exec(db, "PRAGMA temp_store=MEMORY", NULL, NULL, NULL);
 	// Set the lookaside configuration (android_database_SQLiteConnection.cpp: nativeOpen, SQLiteDatabase.OpenParams)
 	if (lookasideSlotSize >= 0 && lookasideSlotCount >= 0) {
 		err = sqlite3_db_config(db, SQLITE_DBCONFIG_LOOKASIDE, NULL, lookasideSlotSize, lookasideSlotCount);
