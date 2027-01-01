@@ -21,6 +21,7 @@ from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
 from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
+from .microg import GMS, SERVICES
 from .permissions import MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
@@ -420,6 +421,10 @@ def data_size(paths: Paths, pkg: str) -> int:
 def _delete_data(paths: Paths, pkg: str) -> None:
     try:
         shutil.rmtree(paths.data_home / "sandbox" / pkg, ignore_errors=True)     # isolation.py, confine.py
+        if pkg in SERVICES:                                     # what every app has of microG (microg.link_into)
+            for own in (paths.data_home / "data").glob(f"*/{pkg}.apk_"):
+                if not own.is_symlink():
+                    shutil.rmtree(own, ignore_errors=True)
         shutil.rmtree(paths.data(pkg), ignore_errors=False)
     except FileNotFoundError:
         pass
@@ -462,6 +467,10 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
         settings = load_settings(paths.settings())
         if settings.app(pkg).allowed or settings.app(pkg).refused:      # installed again, it asks again, as on Android
             save_settings(paths.settings(), settings.with_app(pkg, allowed=(), refused=()))
+    if pkg == GMS:                                  # the two parts of microG that no list shows
+        for part in SERVICES:
+            if part != GMS and paths.apk(part).exists():
+                warnings += remove_app(paths, part, purge)
     return warnings
 
 

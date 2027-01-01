@@ -127,8 +127,9 @@ def test_every_app_has_its_own_microg(box, tmp_path, monkeypatch):  # noqa: F811
     settings.write_text('<map><boolean name="checkin_enable_service" value="false" /><long name="x" value="1" /></map>')
     assert main([PKG], env=box.env) == 0                       # what the user chose wins, the rest stays
     assert 'name="checkin_enable_service" value="true"' in settings.read_text() and 'name="x"' in settings.read_text()
-    assert main(["--remove", PKG, "--purge"], env=box.env) == 0
-    assert (shared / "lib").is_dir() and not own.exists()      # the app's microG data go, microG stays
+    assert main(["--remove", GMS, "--purge"], env=box.env) == 0
+    assert not own.exists() and (data / PKG).is_dir()          # a Google login in an app goes with microG
+    assert not list((box.data / "apps").glob("com.*google*")) and not (box.data / "apps" / f"{VENDING}.apk").exists()
 
 
 def test_no_microg_installed_no_links(box):  # noqa: F811
