@@ -4836,6 +4836,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return parent instanceof View ? ((View)parent).findOnBackInvokedDispatcher() : null;
 	}
 
+	/** @hide null, as for a view without a window on Android, see ViewRootImpl */
+	public ViewRootImpl getViewRootImpl() {
+		return null;
+	}
+
 	public View getRootView() {
 		View view = this;
 		while (view.parent instanceof View) {
