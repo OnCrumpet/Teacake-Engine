@@ -48,7 +48,9 @@ def packed(folder, work):
         for old in archive.parent.glob(f"{folder.name}-*"):
             old.unlink()
         # the files have the time of their commit, so it is one with a fixed time
-        read("archive", "--format=tar", "--prefix=source/", "-o", str(archive), read("commit-tree", tree, "-m", "-"))
+        # from the top: in a folder, git archive takes only what is below that path, which this tree does not have
+        top = ("-C", read("rev-parse", "--show-toplevel"))
+        read(*top, "archive", "--format=tar", "--prefix=source/", "-o", str(archive), read("commit-tree", tree, "-m", "-"))
     return {"type": "archive", "path": str(archive), "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
 
 
