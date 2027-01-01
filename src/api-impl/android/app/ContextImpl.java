@@ -596,7 +596,7 @@ public final class ContextImpl extends Context {
 		}
 		final String className_ = className;
 		final Intent intent_ = intent;
-		/* like AOSP (ActivityStarter), the launch modes singleTask and singleInstance reuse the activity's instance
+		/* like AOSP (ActivityStarter), the launch modes singleTask, singleInstance and singleInstancePerTask reuse the activity's instance
 		 * in the back stack as FLAG_ACTIVITY_CLEAR_TOP does: the ones above it finish and it gets onNewIntent() */
 		int launchMode = ActivityInfo.LAUNCH_MULTIPLE;
 		String activityClass = className; // an <activity-alias> runs its target activity (ActivityInfo.targetActivity)
@@ -617,7 +617,7 @@ public final class ContextImpl extends Context {
 		final boolean clear_task = (intent.getFlags() & (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK))
 		    == (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		final boolean reuse = !clear_task && ((intent.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0
-		    || launchMode == ActivityInfo.LAUNCH_SINGLE_TASK || launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE);
+		    || launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK);
 		/* singleTop: only the activity on top of the stack is reused */
 		final boolean reuse_top = !clear_task && ((intent.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0
 		    || launchMode == ActivityInfo.LAUNCH_SINGLE_TOP);

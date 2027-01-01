@@ -3649,8 +3649,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	private void deliverSearch(Intent search) {
 		ActivityInfo info = getActivityInfo();
-		boolean singleTop = info != null && (info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP || info.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK
-		                                     || info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE);
+		boolean singleTop = info != null && (info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TOP);
 		if (singleTop && getComponentName().equals(search.getComponent()))
 			performNewIntent(search);
 		else
@@ -3715,8 +3714,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			boolean singleTop = (intent.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0;
 			ActivityInfo info = getActivityInfo();
 			if (info != null) {
-				singleTop |= info.launchMode == ActivityInfo.LAUNCH_SINGLE_TOP || info.launchMode == ActivityInfo.LAUNCH_SINGLE_TASK
-				    || info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE;
+				singleTop |= info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TOP;
 			}
 			if (singleTop)
 				return false;
