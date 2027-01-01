@@ -34,11 +34,17 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ matrix.ref }}
+      - name: Build main with this branch's sources of other projects, whose addresses can change
+        if: matrix.ref == 'main'
+        run: |
+          git config --global --add safe.directory '*'
+          git fetch -q --depth=1 origin android-text
+          git checkout -q FETCH_HEAD -- build.py starter/io.github.Jimbambuli.ApkStarter.yml
       - name: Which source is this
         id: source
         run: |
           git config --global --add safe.directory '*'
-          echo "tree=$(git ls-tree HEAD build.py starter translation-layer runtime native-loader opensles doctor | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "tree=$(git ls-tree $(git write-tree) build.py starter translation-layer runtime native-loader opensles doctor | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Look for a finished build
         id: finished
         uses: actions/cache@v6
