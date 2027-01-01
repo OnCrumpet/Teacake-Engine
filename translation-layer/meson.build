@@ -466,6 +466,7 @@ endif
 executable('android-translation-layer', [
                                         	'src/main-executable/main.c',
                                         	'src/main-executable/actions.c',
+                                        	'src/main-executable/poll.c',
                                         	'src/main-executable/back_button.c',
                                         	'src/main-executable/bionic_compat.c',
                                         	'src/main-executable/bridge_environ.c',
