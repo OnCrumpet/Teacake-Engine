@@ -670,8 +670,9 @@ public final class ATLLoadedApp {
 
 	/* client: the app that binds. A service of another app runs in that app's process on Android; its binder reaches
 	 * the client as ATLOtherAppBinder, so that oneway calls do not run on the client's thread */
-	public ComponentName startOrBindService(final Intent intent, final ServiceConnection serviceConnection, final int flags,
+	public ComponentName startOrBindService(final Intent asked, final ServiceConnection serviceConnection, final int flags,
 	                                        final ATLLoadedApp client) {
+		final Intent intent = ATLExtras.carry(asked, this);
 		ComponentName component = intent.getComponent();
 		if (component == null) {
 			int priority = Integer.MIN_VALUE;
@@ -959,7 +960,7 @@ public final class ATLLoadedApp {
 			BroadcastReceiver receiverInstance = app_component_factory.instantiateReceiver(cl, receiver.className, intent);
 			receiverInstance.setResultCode(resultCode);
 			// a receiver of another package runs with that package's context, as in its own process
-			receiverInstance.onReceive(pkg.packageName.equals(context.getPackageName()) ? context : getApplication(), intent);
+			receiverInstance.onReceive(pkg.packageName.equals(context.getPackageName()) ? context : getApplication(), ATLExtras.carry(intent, this));
 		} catch (ReflectiveOperationException | PackageManager.NameNotFoundException e) {
 			Slog.e(TAG, "startService: failed to receive broadcast " + receiver.className, e);
 		}

@@ -71,6 +71,28 @@ public final class ATLLoadedAppManager {
 		return loadApplication(packageName);
 	}
 
+	/* whether another package than the app runs in this process */
+	static boolean hasLoadedApps() {
+		synchronized (load_lock) {
+			return !loaded_apps.isEmpty();
+		}
+	}
+
+	/* whether a class loader is the one of another package in this process than `app` */
+	static boolean isOfOtherApp(ClassLoader loader, ATLLoadedApp app) {
+		if (loader == null || loader == app.class_loader)
+			return false;
+		if (loader == ATLLoadedApp.getPrimaryApplication().class_loader)
+			return true;
+		synchronized (load_lock) {
+			for (ATLLoadedApp other : loaded_apps.values()) {
+				if (loader == other.class_loader)
+					return true;
+			}
+		}
+		return false;
+	}
+
 	private static PackageParser.Package loadPackage(String packageName) {
 		if (!isPackageVisible(ATLLoadedApp.getPrimaryApplication().pkg.packageName, packageName)) {
 			// No right to view this package.

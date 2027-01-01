@@ -157,7 +157,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				app = target;
 		}
 		followOrientation(isPortraitOnly(app, className));
-		Activity activity = app.createActivity(className, intent);
+		Activity activity = app.createActivity(className, android.atl.ATLExtras.carry(intent, app));
 		activity.window.set_native_window(native_window);
 		return activity;
 	}
@@ -691,6 +691,12 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		}
 	}
 
+	/* the package this activity belongs to: the app, or one that runs in its process (Play Services) */
+	private ATLLoadedApp atlPackage() {
+		ATLLoadedApp app = android.atl.ATLLoadedAppManager.peekAppFromPackageName(getComponentName() != null ? getComponentName().getPackageName() : getPackageName());
+		return app != null ? app : ATLLoadedApp.getPrimaryApplication();
+	}
+
 	/* what finish() of the started activity does in ActivityRecord.finishIfPossible(): queue the result for
 	 * the activity that started it */
 	private void addPendingResult(int requestCode, int resultCode, Intent data) {
@@ -698,7 +704,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		synchronized (receiver) {
 			if (receiver.mPendingResults == null)
 				receiver.mPendingResults = new ArrayList<ResultInfo>();
-			receiver.mPendingResults.add(new ResultInfo(this, requestCode, resultCode, data));
+			receiver.mPendingResults.add(new ResultInfo(this, requestCode, resultCode, android.atl.ATLExtras.carry(data, atlPackage())));
 		}
 	}
 
@@ -771,7 +777,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			new Handler(Looper.getMainLooper()).post(() -> startActivityForResult(asked, requestCode, options));
 			return;
 		}
-		final Intent intent = PhotoPicker.withoutSystemComponent(asked);
+		final Intent intent = getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(asked));
 		Slog.i(TAG, "startActivityForResult(" + intent + ", " + requestCode + "," + options + ") called");
 		/* AOSP: ACTION_CHOOSER starts the ChooserActivity, which starts the chosen target with
 		 * FLAG_ACTIVITY_FORWARD_RESULT, so its result reaches this activity. ATL has no chooser list: the target is
@@ -915,6 +921,9 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			/* like Android's calendar, which gives no result */
 			getApplicationContext().startActivity(intent);
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
+		} else if (intent.getComponent() == null && getPackageManager().atlOwnActivity(intent) != null) {
+			startActivityForResult(new Intent(intent).setComponent(new ComponentName(
+			    android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName, getPackageManager().atlOwnActivity(intent))), requestCode, options);
 		} else {
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
@@ -3806,6 +3815,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	}
 
 	public ComponentName getCallingActivity() {
+		if (remoteCaller != null && remoteCaller.wantsResult)
+			return new ComponentName(getPackageName(), getClass().getName()); // the other process doesn't tell the class
 		return resultActivity == null ? null : resultActivity.getComponentName();
 	}
 

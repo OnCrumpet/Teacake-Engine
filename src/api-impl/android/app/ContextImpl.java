@@ -505,7 +505,7 @@ public final class ContextImpl extends Context {
 	@Override
 	public void startActivity(Intent intent) {
 		Slog.i(TAG, "startActivity(" + intent + ") called");
-		intent = PhotoPicker.withoutSystemComponent(intent);
+		intent = getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(intent));
 		/* AOSP: the system's PackageInstallerActivity confirms a PackageInstaller session */
 		if (android.content.pm.PackageInstaller.handleConfirmIntent(intent))
 			return;
@@ -605,6 +605,9 @@ public final class ContextImpl extends Context {
 			Activity.startInOtherProcess(null, new Intent(intent).setComponent(new ComponentName(this.atl_loaded_app.pkg.packageName, className)), -1, process);
 			return;
 		}
+		/* a page of a package that runs in the app's process (Play Services) is created from that package */
+		if (intent.getComponent() == null && this.atl_loaded_app != ATLLoadedApp.getPrimaryApplication())
+			intent = new Intent(intent).setComponent(new ComponentName(this.atl_loaded_app.pkg.packageName, className));
 		final String className_ = className;
 		final Intent intent_ = intent;
 		/* like AOSP (ActivityStarter), the launch modes singleTask, singleInstance and singleInstancePerTask reuse the activity's instance

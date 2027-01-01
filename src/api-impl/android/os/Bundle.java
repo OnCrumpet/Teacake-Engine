@@ -226,6 +226,11 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 *
 	 * @param map a Bundle
 	 */
+	/** @hide ATL: any value, as it is (ATLExtras) */
+	public void atlPut(String key, Object value) {
+		mMap.put(key, value);
+	}
+
 	public void putAll(Bundle map) {
 		mMap.putAll(map.mMap);
 
