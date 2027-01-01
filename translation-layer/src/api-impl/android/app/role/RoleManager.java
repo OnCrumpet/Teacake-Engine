@@ -53,10 +53,17 @@ public final class RoleManager {
 		return intent;
 	}
 
+	/** @hide an app asked to be the one for text messages, which this computer cannot send (Toast tells the reason) */
+	public static boolean sSmsMissing;
+
 	public boolean isRoleAvailable(String roleName) {
 		if (TextUtils.isEmpty(roleName))
 			throw new IllegalArgumentException("roleName cannot be null or empty");
-		return ROLE_SMS.equals(roleName) && mContext.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_MESSAGING);
+		if (!ROLE_SMS.equals(roleName))
+			return false;
+		boolean available = mContext.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_MESSAGING);
+		sSmsMissing = !available;
+		return available;
 	}
 
 	public boolean isRoleHeld(String roleName) {

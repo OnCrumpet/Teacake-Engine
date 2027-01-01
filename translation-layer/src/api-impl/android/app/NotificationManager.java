@@ -361,6 +361,14 @@ public class NotificationManager {
 		}
 	}
 
+	/** @hide the text stays on the desktop if the app closes itself at once after it (see send_last_words()) */
+	public static void setLastWords(Context context, String text) {
+		if (text != null && android.app.role.RoleManager.sSmsMissing)
+			text += "\nThis app needs a SIM card for text messages, and this computer has none.";
+		nativeSetLastWords(String.valueOf(context.getApplicationInfo().loadLabel(context.getPackageManager())), text);
+	}
+
+	private static native void nativeSetLastWords(String title, String text);
 	protected native long nativeInitBuilder();
 	protected native void nativeAddAction(long builder, String title, String key, int actionIndex);
 	protected native void nativeShowNotification(long builder, String key, String title, String text, String iconPath, boolean ongoing, int priority, boolean hasContentIntent);

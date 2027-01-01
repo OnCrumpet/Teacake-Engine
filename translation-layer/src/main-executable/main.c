@@ -187,6 +187,8 @@ static void start_exit_watchdog(void)
 		pthread_detach(thread);
 }
 
+void send_last_words(void);
+
 gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 {
 	/* the window of another process of the app (android:process): its activities end with it, the process
@@ -205,6 +207,7 @@ gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 	if (activity_window_close_request())
 		return TRUE;
 	start_exit_watchdog();
+	send_last_words();
 	activity_close_all();
 	/* popups (PopupWindow, WindowManager windows) are popovers in AtlPages next to the
 	 * activities' pages; they go first, as AOSP removes the remaining windows of a closed app */
