@@ -752,6 +752,30 @@ JNIEXPORT void JNICALL Java_android_content_Context_nativeExportUnifiedPush(JNIE
 	(*env)->ReleaseStringUTFChars(env, application_jstr, application);
 }
 
+JNIEXPORT jboolean JNICALL Java_android_content_Context_nativeHasUnifiedPush(JNIEnv *env, jclass this)
+{
+	GDBusConnection *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	if (!connection)
+		return false;
+	bool found = false;
+	const char *lists[] = {"ListNames", "ListActivatableNames"};
+	for (int i = 0; i < 2 && !found; i++) {
+		GVariant *names = g_dbus_connection_call_sync(connection, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+		                                              lists[i], NULL, G_VARIANT_TYPE("(as)"), G_DBUS_CALL_FLAGS_NONE, 1000, NULL, NULL);
+		if (!names)
+			continue;
+		GVariantIter *iter;
+		const char *name;
+		g_variant_get(names, "(as)", &iter);
+		while (g_variant_iter_next(iter, "&s", &name))
+			found |= !strcmp(name, "org.unifiedpush.Distributor.kde");
+		g_variant_iter_free(iter);
+		g_variant_unref(names);
+	}
+	g_object_unref(connection);
+	return found;
+}
+
 JNIEXPORT void JNICALL Java_android_content_Context_nativeRegisterUnifiedPush(JNIEnv *env, jclass this, jstring token_jstr, jstring application_jstr)
 {
 	const char *token = (*env)->GetStringUTFChars(env, token_jstr, NULL);

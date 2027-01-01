@@ -359,6 +359,15 @@ public abstract class Context {
 	protected static native boolean nativeOpenWith(int fd, String uri);
 	private static native void nativeExportUnifiedPush(String packageName);
 	private static native void nativeRegisterUnifiedPush(String token, String application);
+	private static native boolean nativeHasUnifiedPush();
+	private static Boolean desktop_push;
+
+	/** @hide whether the desktop has a service for push messages that this app reaches */
+	public static synchronized boolean atlHasDesktopPush() {
+		if (desktop_push == null)
+			desktop_push = nativeHasUnifiedPush();
+		return desktop_push;
+	}
 	protected static native void nativeStartExternalService(Intent service);
 
 	@Export
@@ -1051,8 +1060,10 @@ public abstract class Context {
 	/** @hide the broadcast with the result code its receivers see in getResultCode() (AOSP: the initial code of an
 	 * ordered broadcast, e.g. the code of PendingIntent.send() for a broadcast PendingIntent) */
 	public void sendBroadcastWithResultCode(Intent intent, final int resultCode) {
-		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction())) {
-			nativeRegisterUnifiedPush(intent.getStringExtra("token"), intent.getStringExtra("application"));
+		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction()) && intent.getStringExtra("token") != null
+		    && android.atl.ATLPartner.of(intent) == null && atlHasDesktopPush()) {
+			String application = intent.getStringExtra("application"); // newer connectors leave it out
+			nativeRegisterUnifiedPush(intent.getStringExtra("token"), application != null ? application : ATLLoadedApp.getPrimaryPackage().packageName);
 		}
 		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
 		if (targetPackage == null || targetPackage.equals(ATLLoadedApp.getPrimaryPackage().packageName))

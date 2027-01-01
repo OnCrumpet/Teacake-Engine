@@ -3244,10 +3244,21 @@ public class PackageManager {
 		return activitiesOf(pkg, intent, flags);
 	}
 
+	/* schemes that programs of the desktop take; the user's choice among them counts */
+	private static final Set<String> desktop_schemes = new HashSet<String>(Arrays.asList(
+	    "http", "https", "ftp", "sftp", "ssh", "smb", "file", "content", "data", "about", "android.resource", "package", "market", "mailto", "tel", "geo",
+	    "sms", "smsto", "mms", "mmsto", "magnet", "xmpp", "sip", "sips", "irc", "ircs", "matrix", "webcal", "rtsp", "rtmp", "rtp", "mms", "udp", "intent"));
+
+	/* a link with a scheme of an app's own, such as unifiedpush://link */
+	private static boolean isLinkToApp(Intent intent) {
+		return Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getScheme() != null && !desktop_schemes.contains(intent.getScheme());
+	}
+
 	/* those of the other installed apps, for what only apps know: what Android has an app for is the desktop's here */
 	private static List<ResolveInfo> otherActivities(Intent intent, int flags, boolean visible_only) {
 		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
-		if (intent.getComponent() != null || intent.getPackage() != null || intent.getAction() == null || intent.getAction().startsWith("android."))
+		if (intent.getComponent() != null || intent.getPackage() != null || intent.getAction() == null
+		    || (intent.getAction().startsWith("android.") && !isLinkToApp(intent)))
 			return list;
 		for (String name : ATLLoadedAppManager.getInstalledPackageNames(visible_only)) {
 			if (!android.atl.ATLPartner.is(name) || !ATLLoadedAppManager.mayTake(name, intent))
@@ -3590,22 +3601,21 @@ public class PackageManager {
 	 */
 	public List<ResolveInfo> queryBroadcastReceivers(Intent intent,
 	                                                 int flags) {
-		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction())) {
-			ResolveInfo ri = new ResolveInfo();
-			ri.activityInfo.exported = true;
-			/* a modifiable ArrayList as AOSP's ParceledListSlice.getList(), like queryIntentActivities() */
-			return new ArrayList<ResolveInfo>(Arrays.asList(ri));
-		}
-		/* like queryIntentServices(): the receivers of the component's, the intent's or every visible package */
+		/* like queryIntentServices(): the receivers of the component's, the intent's or every visible package, in a
+		 * modifiable ArrayList as AOSP's ParceledListSlice.getList() */
 		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
 		String packageName = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
 		List<String> packageNames = packageName != null ? Collections.singletonList(packageName)
 		                                                : ATLLoadedAppManager.getInstalledPackageNames();
 		for (String name : packageNames) {
+			if (intent.getComponent() == null && !ATLLoadedAppManager.mayTake(name, intent))
+				continue;
 			PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(name);
 			if (pkg == null)
 				continue;
 			for (PackageParser.Activity r : pkg.receivers) {
+				if (!r.info.exported && android.atl.ATLPartner.is(name))
+					continue;
 				/* AntennaPod has an old and a new receiver for media buttons, one of them switched off; Media3 wants one */
 				if (!atlIsComponentEnabled(r.info, flags))
 					continue;
@@ -3621,6 +3631,12 @@ public class PackageManager {
 					list.add(ri);
 				}
 			}
+		}
+		/* push messages through the desktop's own service (KDE's) */
+		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction()) && Context.atlHasDesktopPush()) {
+			ResolveInfo ri = new ResolveInfo();
+			ri.activityInfo.exported = true;
+			list.add(ri);
 		}
 		return list;
 	}
