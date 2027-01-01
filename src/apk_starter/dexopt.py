@@ -31,6 +31,7 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path, PurePosixPath
+from typing import IO
 
 from . import splits
 from .errors import StarterError
@@ -418,6 +419,24 @@ def compile_app(paths: Paths, env: Mapping[str, str], location: str, flt: str, i
 INSTRUCTION_SETS = {"armeabi-v7a": "arm", "arm64-v8a": "arm64"}
 
 
+# Lists that Linux has and Android has not: Go libraries that bring a list of their own for Android read Linux's where there is
+# one, and end the app at a line they do not understand (Status: "isis over ipv4 124" in the runtime's /etc/protocols). They open
+# files with system calls of their own, so only the name in the library can be changed: to one of the same length that is never there.
+LINUX_FILES = {b"/etc/protocols": b"/etc/protocol-", b"/etc/services": b"/etc/service-"}
+
+
+def _copy_native(src: IO[bytes], dst: IO[bytes]) -> None:
+    overlap = max(map(len, LINUX_FILES)) - 1
+    rest = b""
+    while chunk := src.read(1 << 20):
+        data = rest + chunk
+        for name, absent in LINUX_FILES.items():
+            data = data.replace(name, absent)
+        rest = data[-overlap:]
+        dst.write(data[:-overlap])
+    dst.write(rest)
+
+
 def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
     """ATL's extractFromAPK("lib/<abi>/", "lib/<instruction set>/") for the ABI ATL picks (splits.primary_abi): same target, and a
     file newer than the APK is kept."""
@@ -445,7 +464,7 @@ def extract_natives(paths: Paths, pkg: str, apk: Path) -> None:
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 tmp = dest.with_name(f"{dest.name}.{os.getpid()}.tmp")
                 with z.open(entry) as src, open(tmp, "wb") as dst:
-                    shutil.copyfileobj(src, dst, 1 << 20)
+                    _copy_native(src, dst)
                 os.chmod(tmp, 0o755)  # as on Android: some are programs
                 os.replace(tmp, dest)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, EOFError, ValueError) as e:

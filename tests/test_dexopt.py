@@ -1,4 +1,5 @@
 """Ahead-of-time preparation: boot image, app code (dex2oat) and native libraries, like Android's install dexopt."""
+import io
 import json
 import os
 import struct
@@ -365,3 +366,16 @@ def test_remove_code_leaves_other_apps(art, tmp_path):
     dexopt.remove_code(p, mine, p.splits_dir("a.b"), p.data("a.b"))
     assert not any(f.exists() for apk in (mine, part, dex) for f in files[apk])
     assert all(f.exists() for f in files[other])
+
+
+def test_linux_lists_hidden_from_libraries():
+    def copied(data):
+        out = io.BytesIO()
+        dexopt._copy_native(io.BytesIO(data), out)
+        return out.getvalue()
+
+    edge = b"x" * ((1 << 20) - 5)  # the name lies across two blocks
+    assert copied(edge + b"/etc/protocols\0") == edge + b"/etc/protocol-\0"
+    assert copied(b"/etc/services") == b"/etc/service-"
+    assert copied(b"/etc") == b"/etc"
+    assert copied(b"") == b""
