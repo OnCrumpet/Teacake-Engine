@@ -72,7 +72,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 	};
 
 	private static final String VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY;
-	private static final int DATABASE_VERSION = 1;
+	private static final int DATABASE_VERSION = 2;
 
 	/* LocalUriMatcher */
 	private static final int IMAGES_MEDIA = 1;
@@ -167,7 +167,9 @@ public class ATLMediaContentProvider extends ContentProvider {
 			dir.mkdirs();
 			db = SQLiteDatabase.openOrCreateDatabase(new File(dir, "external.db"), null);
 			if (db.getVersion() != DATABASE_VERSION) {
-				createSchema(db);
+				if (db.getVersion() != 1)
+					createSchema(db);
+				createGenerations(db);
 				db.setVersion(DATABASE_VERSION);
 			}
 			long start = System.currentTimeMillis();
@@ -268,6 +270,33 @@ public class ATLMediaContentProvider extends ContentProvider {
 		           + " FROM audio"
 		           + " WHERE is_pending=0 AND is_trashed=0 AND volume_name IN " + filterVolumeNames
 		           + " GROUP BY genre_id");
+	}
+
+	/* DatabaseHelper's local_metadata and the triggers of createLatestTriggers(): every change gets the next generation,
+	 * so that an app finds what came since its last look (MJ Gallery). The uuid is a part of MediaStore.getVersion():
+	 * a database that was made anew is another one. */
+	private static void createGenerations(SQLiteDatabase db) {
+		db.execSQL("DROP TABLE IF EXISTS local_metadata");
+		db.execSQL("CREATE TABLE local_metadata (generation INTEGER DEFAULT 0, uuid TEXT)");
+		db.execSQL("INSERT INTO local_metadata VALUES (1, '" + java.util.UUID.randomUUID() + "')");
+		db.execSQL("UPDATE files SET generation_added=1, generation_modified=1");
+		db.execSQL("DROP TRIGGER IF EXISTS generation_insert");
+		db.execSQL("DROP TRIGGER IF EXISTS generation_update");
+		db.execSQL("CREATE TRIGGER generation_insert AFTER INSERT ON files BEGIN"
+		           + " UPDATE local_metadata SET generation=generation+1;"
+		           + " UPDATE files SET generation_added=(SELECT generation FROM local_metadata),"
+		           + " generation_modified=(SELECT generation FROM local_metadata) WHERE _id=new._id; END");
+		db.execSQL("CREATE TRIGGER generation_update AFTER UPDATE ON files"
+		           + " WHEN new.generation_modified=old.generation_modified BEGIN"
+		           + " UPDATE local_metadata SET generation=generation+1;"
+		           + " UPDATE files SET generation_modified=(SELECT generation FROM local_metadata) WHERE _id=new._id; END");
+	}
+
+	private String getMetadata(String column) {
+		try (Cursor c = getDatabase().query("local_metadata", new String[] {column}, null, null, null, null, null)) {
+			c.moveToFirst();
+			return c.getString(0);
+		}
 	}
 
 	/* the standard directories of the external storage and their relative path. They hold the user's files as well:
@@ -1372,17 +1401,16 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	/* AOSP MediaProvider.call(): the user's folders are read anew for every query, so nothing that an app kept from
-	 * an earlier one holds for longer than the generation, which is the time */
+	/* AOSP MediaProvider.call() */
 	@Override
 	public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
 		android.os.Bundle result = new android.os.Bundle();
 		switch (method) {
 			case android.provider.MediaStore.GET_VERSION_CALL:
-				result.putString(android.content.Intent.EXTRA_TEXT, "1:atl");
+				result.putString(android.content.Intent.EXTRA_TEXT, DATABASE_VERSION + ":" + getMetadata("uuid"));
 				return result;
 			case android.provider.MediaStore.GET_GENERATION_CALL:
-				result.putLong(android.content.Intent.EXTRA_INDEX, System.currentTimeMillis() / 1000);
+				result.putLong(android.content.Intent.EXTRA_INDEX, Long.parseLong(getMetadata("generation")));
 				return result;
 			case android.provider.MediaStore.SCAN_FILE_CALL:
 				result.putParcelable(android.content.Intent.EXTRA_STREAM, scanFile(new File(arg)));
