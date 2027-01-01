@@ -2599,6 +2599,24 @@ JNIEXPORT jlong JNICALL Java_android_webkit_AtlFullScreenView_native_1constructo
 	return _INTPTR(placeholder);
 }
 
+/* see select_script in the constructor */
+static void add_select_style(WebKitUserContentManager *content_manager)
+{
+	WebKitUserStyleSheet *select_style = webkit_user_style_sheet_new(
+	    ":where(select[data-atl-select]){box-sizing:border-box;font:13.333px sans-serif;color:FieldText;background-color:Field;"
+	    "border:1px solid light-dark(#767676,#858585);border-radius:0;padding:1px 20px 1px 4px}"
+	    ":where(select[data-atl-select=rtl]){padding:1px 4px 1px 20px}"
+	    ":where(select[data-atl-select]:disabled){opacity:.7;color:light-dark(#6d6d6d,#aaa)}"
+	    "select[data-atl-select]{appearance:none!important;line-height:normal!important;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),"
+	    "linear-gradient(-45deg,transparent 50%,currentColor 50%)!important;background-size:4px 4px!important;"
+	    "background-repeat:no-repeat!important;background-origin:border-box!important;"
+	    "background-position:right 9px center,right 5px center!important}"
+	    "select[data-atl-select=rtl]{background-position:left 5px center,left 9px center!important}",
+	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_STYLE_LEVEL_USER, NULL, NULL);
+	webkit_user_content_manager_add_style_sheet(content_manager, select_style);
+	webkit_user_style_sheet_unref(select_style);
+}
+
 JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	/*
@@ -2731,6 +2749,23 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(content_manager, chromium_script);
 	webkit_user_script_unref(chromium_script);
+	/* Chromium paints only the arrow of a drop-down field that a page gives a background or border of its own;
+	 * WebKitGTK paints its whole white button over the page's background, so light text on a dark field was gone
+	 * (LiveTempo). Here fields that the page leaves their system look (appearance) get Chromium's look from a style
+	 * sheet with the lowest priority and an arrow in the color of the text. Looked at again when style sheets come. */
+	WebKitUserScript *select_script = webkit_user_script_new_for_world(
+	    "(function(){var A='data-atl-select',seen=new WeakSet(),all=document.getElementsByTagName('select');"
+	    "function look(again){for(var i=0;i<all.length;i++){var s=all[i];if(seen.has(s)&&!again)continue;seen.add(s);"
+	    "s.removeAttribute(A);if(s.multiple||s.size>1)continue;var c=getComputedStyle(s);"
+	    "if(c.appearance!=='none'&&c.appearance!=='base-select')s.setAttribute(A,c.direction);}}"
+	    "function again(){if(all.length)look(true);}"
+	    "new MutationObserver(function(){if(all.length)look(false);}).observe(document,{childList:true,subtree:true});"
+	    "addEventListener('DOMContentLoaded',again);addEventListener('load',function(e){"
+	    "if(e.target===document||e.target.localName==='link'||e.target.localName==='style')again();},true);})();",
+	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, "atl-select", NULL, NULL);
+	webkit_user_content_manager_add_script(content_manager, select_script);
+	webkit_user_script_unref(select_script);
+	add_select_style(content_manager);
 	/* With WebKitGTK's document.startViewTransition(), React Router pages (Karasu) lose every second navigation: the
 	 * transition finishes and the page stays the old one. Pages have to work without view transitions, which are
 	 * only there for the looks. WebKitGTK has a setting for those between documents only. */
@@ -3596,6 +3631,7 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setVerticalScrollBarE
 
 	WebKitUserContentManager *content_manager = webkit_web_view_get_user_content_manager(WEBKIT_WEB_VIEW(webview));
 	webkit_user_content_manager_remove_all_style_sheets(content_manager);
+	add_select_style(content_manager);
 	if (enabled)
 		return;
 	WebKitUserStyleSheet *style_sheet = webkit_user_style_sheet_new("html{scrollbar-width:none!important}",

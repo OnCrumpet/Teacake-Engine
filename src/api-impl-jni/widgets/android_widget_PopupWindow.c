@@ -553,6 +553,8 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1showAsDropDown(JN
 	GtkPopover *popover = GTK_POPOVER(_PTR(popover_ptr));
 	WrapperWidget *anchor = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(anchor_ptr))));
 
+	if (!gtk_widget_get_root(GTK_WIDGET(anchor)))	/* GTK crashes for a popup outside of every window */
+		return;
 	gtk_widget_insert_before(GTK_WIDGET(popover), popover_parent_for(GTK_WIDGET(anchor)), NULL);
 	apply_content_size(GTK_WIDGET(popover));
 	apply_touch_modal(popover);
@@ -565,6 +567,8 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1showAtLocation(JN
 	GtkPopover *popover = GTK_POPOVER(_PTR(popover_ptr));
 	WrapperWidget *parent = WRAPPER_WIDGET(gtk_widget_get_parent(GTK_WIDGET(_PTR(parent_ptr))));
 
+	if (!gtk_widget_get_root(GTK_WIDGET(parent)))
+		return;
 	gtk_widget_insert_before(GTK_WIDGET(popover), GTK_WIDGET(parent), NULL);
 	apply_content_size(GTK_WIDGET(popover));
 	apply_touch_modal(popover);

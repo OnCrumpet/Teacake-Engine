@@ -24,6 +24,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 
@@ -453,11 +454,19 @@ public class PopupWindow {
 		return contentView != null;
 	}
 
+	/* a popup belongs to the window of the view it is shown for: without one WindowManager refuses it, which
+	 * Chromium's AnchoredPopupWindow catches */
+	private static void requireWindow(View view) {
+		if (View.onMainThread() && !view.isAttachedToWindow())
+			throw new WindowManager.BadTokenException("Unable to add window -- token null is not valid; is your activity running?");
+	}
+
 	public void showAsDropDown(View anchor, int xoff, int yoff, int gravity) {
 		if (isShowing() || !hasContentView()) {
 			return;
 		}
 
+		requireWindow(anchor);
 		attachToAnchor(anchor, xoff, yoff, gravity);
 		anchored_gravity = gravity;
 		android.atl.ATLViewDump.removeRoot(this); // debugging aid (atl-doctor)
@@ -582,6 +591,7 @@ public class PopupWindow {
 			return;
 		}
 
+		requireWindow(parent);
 		if (gravity == Gravity.NO_GRAVITY)
 			gravity = Gravity.TOP | Gravity.START;
 		android.atl.ATLViewDump.removeRoot(this); // debugging aid (atl-doctor)
