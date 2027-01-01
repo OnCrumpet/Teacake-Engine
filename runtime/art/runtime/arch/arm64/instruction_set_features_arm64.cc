@@ -163,7 +163,8 @@ Arm64FeaturesUniquePtr Arm64InstructionSetFeatures::FromCppDefines() {
   // For more details about ARM feature macros, refer to
   // Arm C Language Extensions Documentation (ACLE).
   // https://developer.arm.com/docs/101028/latest
-  bool needs_a53_835769_fix = false;
+  // The build is for every arm64 processor: assume a Cortex-A53, as FromVariant("generic") does.
+  bool needs_a53_835769_fix = true;
   bool needs_a53_843419_fix = needs_a53_835769_fix;
   bool has_crc = false;
   bool has_lse = false;
