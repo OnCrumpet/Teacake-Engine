@@ -13,6 +13,7 @@
 #include <GLES2/gl2.h>
 
 #include <drm/drm_fourcc.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdatomic.h>
@@ -199,7 +200,54 @@ void bionic_glGetPointervKHR(GLenum pname, void **params)
 		func(pname, params);
 }
 
+/* AOSP frameworks/native/opengl/libs/EGL/egl_platform_entries.cpp: what an app gets to see of the driver's extensions
+ * (gExtensionString, without those that are always there). The others can do harm: ANGLE (Chromium) looks for the
+ * functions of EGL_ANDROID_blob_cache and EGL_MESA_query_driver and ends where the translation of ARM code does not
+ * know them. */
+static const char *const app_extensions[] = {
+	"EGL_ANDROID_native_fence_sync",
+	"EGL_EXT_buffer_age", "EGL_EXT_create_context_robustness", "EGL_EXT_image_gl_colorspace",
+	"EGL_EXT_pixel_format_float", "EGL_EXT_protected_content", "EGL_EXT_yuv_surface", "EGL_IMG_context_priority",
+	"EGL_KHR_config_attribs", "EGL_KHR_create_context", "EGL_KHR_create_context_no_error", "EGL_KHR_fence_sync",
+	"EGL_KHR_gl_colorspace", "EGL_KHR_gl_renderbuffer_image", "EGL_KHR_gl_texture_2D_image",
+	"EGL_KHR_gl_texture_3D_image", "EGL_KHR_gl_texture_cubemap_image", "EGL_KHR_image", "EGL_KHR_image_base",
+	"EGL_KHR_image_pixmap", "EGL_KHR_lock_surface", "EGL_KHR_mutable_render_buffer", "EGL_KHR_no_config_context",
+	"EGL_KHR_partial_update", "EGL_KHR_reusable_sync", "EGL_KHR_stream", "EGL_KHR_stream_consumer_gltexture",
+	"EGL_KHR_stream_cross_process_fd", "EGL_KHR_stream_fifo", "EGL_KHR_stream_producer_eglsurface",
+	"EGL_KHR_surfaceless_context", "EGL_KHR_wait_sync", "EGL_NV_context_priority_realtime", "EGL_NV_system_time",
+	NULL
+};
+
+const char *bionic_eglQueryString(EGLDisplay display, EGLint name)
+{
+	const char *all = eglQueryString(display, name);
+	if (!all || name != EGL_EXTENSIONS || display == EGL_NO_DISPLAY)
+		return all;
+	/* made by the functions of this file, on every display (the first is mandatory on Android) */
+	g_autoptr(GString) shown = g_string_new("EGL_ANDROID_image_native_buffer EGL_ANDROID_get_native_client_buffer "
+	                                        "EGL_ANDROID_presentation_time EGL_ANDROID_recordable "
+	                                        "EGL_KHR_get_all_proc_addresses EGL_KHR_swap_buffers_with_damage ");
+	g_auto(GStrv) names = g_strsplit(all, " ", -1);
+	for (char **n = names; *n; n++) {
+		if (**n && g_strv_contains(app_extensions, *n))
+			g_string_append_printf(shown, "%s ", *n);
+	}
+	return g_intern_string(shown->str); // the app keeps the address
+}
+
 static void *framebuffer_function(const char *name);
+
+/* the version of an EGL function that this library has for apps, NULL without one */
+static void *egl_function(const char *name)
+{
+	static void *self;
+	if (g_once_init_enter_pointer(&self)) {
+		Dl_info info;
+		g_once_init_leave_pointer(&self, dladdr(egl_function, &info) ? dlopen(info.dli_fname, RTLD_LAZY | RTLD_NOLOAD) : RTLD_DEFAULT);
+	}
+	char symbol[80];
+	return g_snprintf(symbol, sizeof(symbol), "bionic_%s", name) < sizeof(symbol) ? dlsym(self, symbol) : NULL;
+}
 
 void (*bionic_eglGetProcAddress(char const *procname))(void)
 {
@@ -227,6 +275,9 @@ void (*bionic_eglGetProcAddress(char const *procname))(void)
 		/* EGL_KHR_get_all_proc_addresses: the same functions as the exported ones, which know the back buffer of
 		 * an ANativeWindow surface as framebuffer 0 (Flutter's Impeller loads all GL functions this way) */
 		void *function = framebuffer_function(procname);
+		/* and the functions of EGL itself (ANGLE loads them this way too) */
+		if (!function && !strncmp(procname, "egl", 3))
+			function = egl_function(procname);
 		if (function)
 			return (void (*)(void))function;
 	}

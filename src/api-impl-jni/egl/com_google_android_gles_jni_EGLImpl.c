@@ -220,7 +220,7 @@ JNIEXPORT jboolean JNICALL Java_com_google_android_gles_1jni_EGLImpl_native_1egl
 
 JNIEXPORT jstring JNICALL Java_com_google_android_gles_1jni_EGLImpl_native_1eglQueryString(JNIEnv *env, jobject this, jlong display, jint name)
 {
-	const char *ret = eglQueryString(_PTR(display), name);
+	const char *ret = bionic_eglQueryString(_PTR(display), name);
 	return ret ? (*env)->NewStringUTF(env, ret) : NULL;
 }
 
