@@ -268,9 +268,10 @@ JNIEXPORT jint JNICALL Java_android_widget_TextView_native_1getBaseline(JNIEnv *
 {
 	GtkWidget *widget = _PTR(widget_ptr);
 	if (ATL_IS_EDIT(widget)) {
-		int natural, baseline;
+		int minimum = 0, natural = 0, minimum_baseline = -1, baseline = -1;
 		gboolean multiline = atl_edit_get_multiline(ATL_EDIT(widget));
-		gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, multiline && width > 0 ? width : -1, NULL, &natural, NULL, &baseline);
+		/* without the padding of the widget, which gtk_widget_measure() adds; the caller adds it too */
+		GTK_WIDGET_GET_CLASS(widget)->measure(widget, GTK_ORIENTATION_VERTICAL, multiline && width > 0 ? width : -1, &minimum, &natural, &minimum_baseline, &baseline);
 		/* GtkText centers its line vertically */
 		return baseline < 0 ? -1 : baseline + MAX(height - natural, 0) * (multiline ? atl_edit_get_yalign(ATL_EDIT(widget)) : 0.5f);
 	}
