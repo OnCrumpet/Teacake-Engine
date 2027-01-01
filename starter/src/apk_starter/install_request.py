@@ -119,11 +119,14 @@ def allow_app(paths: Paths, env: Mapping[str, str], request: str) -> int:
     if not all(PACKAGE_RE.fullmatch(p) and paths.meta(p).is_file() for p in (pkg, other)):
         return STATUS_FAILURE
     key = KEY + other
-    app = load_settings(paths.settings()).app(pkg)
+    settings = load_settings(paths.settings())
+    app = settings.app(pkg)
     if key in app.allowed:
         return STATUS_SUCCESS
     if key in app.denied:
         return STATUS_ABORTED
+    if key not in app.refused and KEY + pkg in settings.app(other).allowed:
+        return STATUS_SUCCESS                           # the answer to the other's question: they work together
     asks, used = (cached_apk_info(paths, paths.apk(p), lang_from_env(env), read_apk_info).label for p in (pkg, other))
     answer = _dialog(env, _("Allow {app} to use {other}?").format(app=asks, other=used),
                      _("The two apps can then work together and pass things to each other."),

@@ -116,3 +116,26 @@ def test_closed_door_leaves_nothing(two):
     two.b.open()
     two.b.close()
     assert list(two.sockets.iterdir()) == []
+
+
+def test_one_question_for_a_pair(tmp_path, monkeypatch):
+    """The yes to one app's question lets the other answer it; a no, or one asked for itself, stands."""
+    from apk_starter import cli, install_request
+    from apk_starter.settings import load_settings, save_settings
+    (tmp_path / "apps").mkdir()
+    for pkg in (A, B):
+        (tmp_path / "apps" / f"{pkg}.json").write_text("{}")
+    paths = SimpleNamespace(meta=lambda p: tmp_path / "apps" / f"{p}.json", apk=lambda p: tmp_path / p,
+                            settings=lambda: tmp_path / "settings.json")
+    monkeypatch.setattr(cli, "cached_apk_info", lambda paths, apk, *_: SimpleNamespace(label=apk.name))
+    asked, answer = [], ["yes"]
+    monkeypatch.setattr(install_request, "_dialog", lambda env, heading, *_: asked.append(heading) or answer[0])
+    assert install_request.allow_app(paths, {}, f"{A}:{B}") == 0
+    assert install_request.allow_app(paths, {}, f"{B}:{A}") == 0
+    assert len(asked) == 1
+    settings = load_settings(paths.settings())
+    save_settings(paths.settings(), settings.with_app(A, allowed=(), denied=(partners.KEY + B,)))
+    answer[0] = "no"
+    assert install_request.allow_app(paths, {}, f"{A}:{B}") != 0    # switched off
+    assert install_request.allow_app(paths, {}, f"{B}:{A}") != 0    # asks for itself now
+    assert len(asked) == 2
