@@ -237,21 +237,27 @@ class Sandbox:
 
     def _start_proxy(self) -> None:
         bus = self.env.get("DBUS_SESSION_BUS_ADDRESS")
+        if bus and (started := self._filter_bus(bus, self.bus, self.bus_rules())) is not None:
+            self._proxy, self._proxy_ready = started
+
+    def _filter_bus(self, bus: str, listen: Path, rules: list[str]) -> tuple[subprocess.Popen, int] | None:
+        """A filter in front of a bus: its process and the pipe it ends with. None without the program."""
         ours = self.paths.prefix / "libexec/apk-starter" / PROXY     # why: see the Flatpak's manifest
         proxy = str(ours) if ours.exists() else shutil.which(PROXY)
-        if not bus or proxy is None:
-            return
-        rules = self.bus_rules()
+        if proxy is None:
+            return None
         r, w = os.pipe()
         try:
-            self._proxy = subprocess.Popen([proxy, f"--fd={w}", bus, str(self.bus), *rules], pass_fds=(w,),
-                                           stdin=subprocess.DEVNULL)
+            process = subprocess.Popen([proxy, f"--fd={w}", bus, str(listen), *rules], pass_fds=(w,),
+                                       stdin=subprocess.DEVNULL)
         finally:
             os.close(w)
-        self._proxy_ready = r
         if os.read(r, 1) != b"x":                  # it writes one byte when it listens
+            os.close(r)
+            process.wait()
             self.close()
             raise OSError("xdg-dbus-proxy did not start")
+        return process, r
 
     def _start_relay(self) -> None:
         srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM | socket.SOCK_CLOEXEC)

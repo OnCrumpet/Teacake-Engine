@@ -210,6 +210,7 @@ def app_folder(info: ApkInfo) -> str:
 
 class Confined(isolation.Sandbox):
     """For one start of an app: its folders, the socket to the Starter, and apply() for the new process."""
+    start = subprocess.Popen                    # what starts the app
 
     def __init__(self, paths: Paths, info: ApkInfo, app_id: str, env: Mapping[str, str], denied: Iterable[str],
                  files: Iterable[Path] = (), graphics: Mapping[str, str] | None = None,
@@ -247,6 +248,9 @@ class Confined(isolation.Sandbox):
             self.partners.open()
         if self._proxy is not None and (real := sound.server(self.env)) is not None:
             self._sound = sound.Sound(self.sound, real, self.microphone)
+        self._close_in()
+
+    def _close_in(self) -> None:
         if self._proxy is not None and landlock_version() < SOCKETS:
             self._guard = guard.Guard(self._closed(), self.sockets, (self.bus, self.relay, self.sound))
         self.apply = self._prepare(self._rules())
@@ -309,12 +313,17 @@ class Confined(isolation.Sandbox):
         lines = [l for l in config.read_text(encoding="utf-8").splitlines() if "XDG_DOWNLOAD_DIR" not in l]
         config.write_text("\n".join([*lines, f'XDG_DOWNLOAD_DIR="{own}"', ""]), encoding="utf-8")
 
-    def _rules(self) -> list[tuple[Path, int]]:
+    def _folders(self) -> tuple[list[Path], list[Path]]:
+        """The app's own folders and what it shares with all apps: (to write, to read)."""
         rw, ro, _rw_try, _ro_try = self.exposed()
         ro += [self.paths.cache_home / "fontconfig", androidroot.shared(self.paths)]
         home = Path(self.env.get("HOME", "/"))
-        ro += [*self._desktop_config().values(), home / ".themes", home / ".local/share/themes"]
-        code = Path(__file__).resolve().parent.parent
+        ro += [*self._desktop_config().values(), home / ".themes", home / ".local/share/themes",
+               Path(__file__).resolve().parent.parent, *self.files]
+        return rw, ro
+
+    def _rules(self) -> list[tuple[Path, int]]:
+        rw, ro = self._folders()
         rules = _system()
         # An older Flatpak gives all devices where a newer one gives the game controllers. The camera only comes
         # through the desktop, which asks the user
@@ -326,10 +335,15 @@ class Confined(isolation.Sandbox):
         rules += [(node, ALL) for node in Path("/dev/snd").glob("*") if may_record or not RECORDS.fullmatch(node.name)]
         # GLib and GTK read what the Flatpak may do; without it GLib says that there is no network
         ro.append(Path("/.flatpak-info"))
-        rules += [(p, READ) for p in [*ro, code, *self.files]] + [(p, ALL) for p in rw]
+        rules += [(p, READ) for p in ro] + [(p, ALL) for p in rw]
         if self._proxy is not None and self._guard is None:
             rules += [(p, CONNECT) for p in (self.bus, self.relay, self.sound, Path("/tmp/.X11-unix"),
                                              *_sockets((Path("/run"), Path(self.env.get("XDG_RUNTIME_DIR", "/run"))), self._closed()))]
+        return rules + self._user_rules()
+
+    def _user_rules(self) -> list[tuple[Path, int]]:
+        """The user's folders, as the app is allowed them."""
+        rules: list[tuple[Path, int]] = []
         for name, folder in self._user_dirs().items():
             if name not in MEDIA or not folder.is_dir():
                 continue

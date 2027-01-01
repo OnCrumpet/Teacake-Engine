@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
-from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, partners, shaders, splits
+from . import alarms, androidroot, boxed, confine, dexopt, diag, i18n, isolation, partners, shaders, splits
 from .microg import GMS, SERVICES
 from .permissions import MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
@@ -802,17 +802,19 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         with contextlib.suppress(OSError):
             paths.started(info.package).touch()
     ending = threading.Event()
+    # without Landlock in the kernel (phones with postmarketOS) a Flatpak sandbox for each app does the same
+    box = debug_dir is None and not isolation.enabled(env) and boxed.enabled(env)
 
     def in_background() -> None:
         ending.wait(COMPILE_DELAY_S)
-        if confine.enabled(env):
+        if confine.enabled(env) or box:
             shaders.make(paths, child_env)              # for the next app's first start
         _compile_later(paths, env, later)
     background = threading.Thread(target=in_background, daemon=True)
     background.start()
     ended: dict = {}
     try:
-        apart = debug_dir is None and not isolation.enabled(env) and confine.enabled(env)
+        apart = debug_dir is None and not isolation.enabled(env) and (box or confine.enabled(env))
         if not quiet and info.target_sdk is not None and info.target_sdk < 23:
             _allow_first(paths, info, env, apart)
         denied = _ask_later(paths, info, child_env, apart)
@@ -826,12 +828,12 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
             opened = [Path(unquote(urlsplit(a[6:]).path)) for a in atl_args if a.startswith("--uri=file:")]
             def microphone() -> bool:              # asked for each recording: the user may change it meanwhile
                 return MICROPHONE in load_settings(paths.settings()).app(info.package).allowed
-            with confine.Confined(paths, info, app_id, env, denied, opened, child_env, microphone,
-                                  running is not None) as confined:
+            kind = boxed.Boxed if box else confine.Confined
+            with kind(paths, info, app_id, env, denied, opened, child_env, microphone, running is not None) as confined:
                 def renew() -> tuple[dict[str, str], Callable[[], None] | None]:
                     confined.renew(_ask_later(paths, info, child_env, True))
                     return confined.child_env(child_env), confined.apply
-                rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply, renew)
+                rc = run_atl(cmd, confined.child_env(child_env), None, {}, ended, confined.apply, renew, confined.start)
         else:
             rc = run_atl(cmd, child_env, None, {}, ended)
         _tell_crash(env, info.label, rc, ended.get("gpu_lost", False), ended.get("itself", False))

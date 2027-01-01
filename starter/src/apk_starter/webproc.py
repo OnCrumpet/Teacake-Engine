@@ -102,11 +102,13 @@ def run(request: Request, fds: Sequence[int], exposed: tuple[list[int], list[int
             bus.signal_subscribe(PORTAL, PORTAL, "SpawnExited", OBJECT, None, Gio.DBusSignalFlags.NONE,
                                  lambda *a: ended.update([a[5].unpack()]))
             files = Gio.UnixFDList.new()
-            handles = {number: files.append(fd) for number, fd in zip(request.forward, fds, strict=True)}
             options = {"sandbox-flags": GLib.Variant("u", request.share)}
             for name, group in zip(("sandbox-expose-fd", "sandbox-expose-fd-ro"), exposed):
                 if group:
                     options[name] = GLib.Variant("ah", [files.append(fd) for fd in group])
+            # These last, so that they get the highest numbers in the portal: Flatpak 1.16.7 gives the paths new numbers
+            # above these, and with others the process sometimes ended at once (status 255), when one was still in use
+            handles = {number: files.append(fd) for number, fd in zip(request.forward, fds, strict=True)}
             if request.a11y_names:
                 options["sandbox-a11y-own-names"] = GLib.Variant("as", request.a11y_names)
             arguments = GLib.Variant("(ayaaya{uh}a{ss}ua{sv})", (
@@ -118,7 +120,22 @@ def run(request: Request, fds: Sequence[int], exposed: tuple[list[int], list[int
             pid = answer.unpack()[0]
             wake = GLib.unix_fd_source_new(caller.fileno(), GLib.IOCondition.IN | GLib.IOCondition.HUP)
             gone = []
-            wake.set_callback(lambda *_a: gone.append(True) or False)
+
+            def from_caller(*_a) -> bool:
+                """The numbers of signals for the process; the end when it hangs up."""
+                try:
+                    signals = caller.recv(16, socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    return True
+                except OSError:
+                    signals = b""
+                for number in signals:
+                    bus.call_sync(PORTAL, OBJECT, PORTAL, "SpawnSignal", GLib.Variant("(uub)", (pid, number, True)),
+                                  None, Gio.DBusCallFlags.NONE, -1, None)
+                if not signals:
+                    gone.append(True)
+                return bool(signals)
+            wake.set_callback(from_caller)
             wake.attach(context)
             while pid not in ended and not gone:
                 context.iteration(True)

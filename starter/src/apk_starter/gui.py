@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import aurora, confine, dexopt, diag, microg, partners, permissions, splits, theme
+from . import aurora, boxed, confine, dexopt, diag, microg, partners, permissions, splits, theme
 from .cli import (APP_ID, ENTRY_PREFIX, add_menu_entry, clear_data, has_menu_entry, install_files, lang_from_env,
                   microg_hint, native_notice, prepare_all, remove_app, remove_menu_entry, setup_microg, VERSION)
 from .apkinfo import read_apk_info
@@ -836,7 +836,7 @@ class Window(Gtk.ApplicationWindow):
             row = Gtk.Box(spacing=12)
             row.append(label(_(permissions.LABELS[key]), hexpand=True))
             on = key not in app.denied
-            if key in permissions.asked_groups(confine.enabled(self.env)):      # until the user allows it
+            if key in permissions.asked_groups(confine.enabled(self.env) or boxed.enabled(self.env)):      # until the user allows it
                 on = key in app.allowed
             sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
             sw.connect("notify::active", switched, r.package, key)
