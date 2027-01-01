@@ -604,6 +604,7 @@ public class StaticLayout extends Layout {
         @Nullable private Paint.FontMetrics mMinimumFontMetrics;
 
         private final Paint.FontMetricsInt mFontMetricsInt = new Paint.FontMetricsInt();
+        private PrecomputedText.ParagraphInfo[] mMeasuredParagraphs; // made by generate() itself
 
         private static final SynchronizedPool<Builder> sPool = new SynchronizedPool<>(3);
     }
@@ -753,6 +754,20 @@ public class StaticLayout extends Layout {
     }
 
     /* package */ void generate(Builder b, boolean includepad, boolean trackpad) {
+        try {
+            generateLines(b, includepad, trackpad);
+        } finally {
+            // only the lines are needed from here on
+            if (b.mMeasuredParagraphs != null) {
+                for (PrecomputedText.ParagraphInfo info : b.mMeasuredParagraphs) {
+                    info.measured.getMeasuredText().release();
+                }
+                b.mMeasuredParagraphs = null;
+            }
+        }
+    }
+
+    private void generateLines(Builder b, boolean includepad, boolean trackpad) {
         final CharSequence source = b.mText;
         final int bufStart = b.mStart;
         final int bufEnd = b.mEnd;
@@ -867,6 +882,7 @@ public class StaticLayout extends Layout {
                     b.mLineBreakConfig, textDir, b.mBreakStrategy, b.mHyphenationFrequency);
             paragraphInfo = PrecomputedText.createMeasuredParagraphs(source, param, bufStart,
                     bufEnd, false /* computeLayout */, b.mCalculateBounds);
+            b.mMeasuredParagraphs = paragraphInfo;
         }
 
         for (int paraIndex = 0; paraIndex < paragraphInfo.length; paraIndex++) {

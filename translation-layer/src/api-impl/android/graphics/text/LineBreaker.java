@@ -31,7 +31,6 @@ import android.annotation.Px;
 import android.text.Layout;
 
 
-import libcore.util.NativeAllocationRegistry;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -384,14 +383,17 @@ public class LineBreaker {
         private static final int END_HYPHEN_MASK = 0x7;  // 0b00111
         private static final int START_HYPHEN_BITS_SHIFT = 3;
 
-        private static final NativeAllocationRegistry sRegistry =
-                new NativeAllocationRegistry(
-                Result.class.getClassLoader(), nGetReleaseResultFunc(), 512 /* bytes, about */);
-        private final long mPtr;
+        // offset, width, ascent, descent and flags of each line; the floats as their bits. Android keeps these
+        // in a native object, which would make work for the garbage collector for every text.
+        private static final int VALUES_PER_LINE = 5;
+        private final int[] mLines;
 
-        private Result(long ptr) {
-            mPtr = ptr;
-            sRegistry.registerNativeAllocation(this, mPtr);
+        private Result(int[] lines) {
+            mLines = lines;
+        }
+
+        private int get(int lineIndex, int value) {
+            return mLines[lineIndex * VALUES_PER_LINE + value];
         }
 
         /**
@@ -400,7 +402,7 @@ public class LineBreaker {
          * @return number of lines
          */
         public @IntRange(from = 0) int getLineCount() {
-            return nGetLineCount(mPtr);
+            return mLines.length / VALUES_PER_LINE;
         }
 
         /**
@@ -410,7 +412,7 @@ public class LineBreaker {
          * @return the break offset.
          */
         public @IntRange(from = 0) int getLineBreakOffset(@IntRange(from = 0) int lineIndex) {
-            return nGetLineBreakOffset(mPtr, lineIndex);
+            return get(lineIndex, 0);
         }
 
         /**
@@ -420,7 +422,7 @@ public class LineBreaker {
          * @return width of the line in pixels
          */
         public @Px float getLineWidth(@IntRange(from = 0) int lineIndex) {
-            return nGetLineWidth(mPtr, lineIndex);
+            return Float.intBitsToFloat(get(lineIndex, 1));
         }
 
         /**
@@ -430,7 +432,7 @@ public class LineBreaker {
          * @return an entier font ascent of the line in pixels.
          */
         public @Px float getLineAscent(@IntRange(from = 0) int lineIndex) {
-            return nGetLineAscent(mPtr, lineIndex);
+            return Float.intBitsToFloat(get(lineIndex, 2));
         }
 
         /**
@@ -440,7 +442,7 @@ public class LineBreaker {
          * @return an entier font descent of the line in pixels.
          */
         public @Px float getLineDescent(@IntRange(from = 0) int lineIndex) {
-            return nGetLineDescent(mPtr, lineIndex);
+            return Float.intBitsToFloat(get(lineIndex, 3));
         }
 
         /**
@@ -450,7 +452,7 @@ public class LineBreaker {
          * @return true if the line has a TAB character
          */
         public boolean hasLineTab(int lineIndex) {
-            return (nGetLineFlag(mPtr, lineIndex) & TAB_MASK) != 0;
+            return (get(lineIndex, 4) & TAB_MASK) != 0;
         }
 
         /**
@@ -463,7 +465,7 @@ public class LineBreaker {
          * @see android.graphics.Paint#getStartHyphenEdit
          */
         public int getStartLineHyphenEdit(int lineIndex) {
-            return (nGetLineFlag(mPtr, lineIndex) & START_HYPHEN_MASK) >> START_HYPHEN_BITS_SHIFT;
+            return (get(lineIndex, 4) & START_HYPHEN_MASK) >> START_HYPHEN_BITS_SHIFT;
         }
 
         /**
@@ -476,17 +478,9 @@ public class LineBreaker {
          * @see android.graphics.Paint#getEndHyphenEdit
          */
         public int getEndLineHyphenEdit(int lineIndex) {
-            return nGetLineFlag(mPtr, lineIndex) & END_HYPHEN_MASK;
+            return get(lineIndex, 4) & END_HYPHEN_MASK;
         }
     }
-
-    private static class NoImagePreloadHolder {
-        private static final NativeAllocationRegistry sRegistry =
-                new NativeAllocationRegistry(
-                LineBreaker.class.getClassLoader(), nGetReleaseFunc(), 512 /* bytes, about */);
-    }
-
-    private final long mNativePtr;
 
     private final @BreakStrategy int mBreakStrategy;
     private final @HyphenationFrequency int mHyphenationFrequency;
@@ -500,10 +494,6 @@ public class LineBreaker {
     private LineBreaker(@BreakStrategy int breakStrategy,
             @HyphenationFrequency int hyphenationFrequency, @JustificationMode int justify,
             @Nullable int[] indents, boolean useBoundsForWidth) {
-        mNativePtr = nInit(breakStrategy, hyphenationFrequency,
-                justify == JUSTIFICATION_MODE_INTER_WORD, indents, useBoundsForWidth);
-        NoImagePreloadHolder.sRegistry.registerNativeAllocation(this, mNativePtr);
-
         mBreakStrategy = breakStrategy;
         mHyphenationFrequency = hyphenationFrequency;
         mJustificationMode = justify;
@@ -580,7 +570,11 @@ public class LineBreaker {
             @NonNull ParagraphConstraints constraints,
             @IntRange(from = 0) int lineNumber) {
         return new Result(nComputeLineBreaks(
-                mNativePtr,
+                mBreakStrategy,
+                mHyphenationFrequency,
+                mJustificationMode == JUSTIFICATION_MODE_INTER_WORD,
+                mIndents,
+                mUseBoundsForWidth,
 
                 // Inputs
                 measuredPara.getChars(),
@@ -593,20 +587,13 @@ public class LineBreaker {
                 constraints.mDefaultTabStop,
                 lineNumber));
     }
-    private static native long nInit(@BreakStrategy int breakStrategy,
-            @HyphenationFrequency int hyphenationFrequency, boolean isJustified,
-            @Nullable int[] indents, boolean useBoundsForWidth);
-    private static native long nGetReleaseFunc();
-
-    // populates LineBreaks and returns the number of breaks found
-    //
-    // the arrays inside the LineBreaks objects are passed in as well
-    // to reduce the number of JNI calls in the common case where the
-    // arrays do not have to be resized
-    // The individual character widths will be returned in charWidths. The length of
-    // charWidths must be at least the length of the text.
-    private static native long nComputeLineBreaks(
-            /* non zero */ long nativePtr,
+    // returns the lines as Result has them
+    private static native int[] nComputeLineBreaks(
+            @BreakStrategy int breakStrategy,
+            @HyphenationFrequency int hyphenationFrequency,
+            boolean isJustified,
+            @Nullable int[] indents,
+            boolean useBoundsForWidth,
 
             // Inputs
             @NonNull char[] text,
@@ -618,13 +605,4 @@ public class LineBreaker {
             @Nullable float[] variableTabStops,
             float defaultTabStop,
             @IntRange(from = 0) int indentsOffset);
-
-    // Result accessors
-    private static native int nGetLineCount(long ptr);
-    private static native int nGetLineBreakOffset(long ptr, int idx);
-    private static native float nGetLineWidth(long ptr, int idx);
-    private static native float nGetLineAscent(long ptr, int idx);
-    private static native float nGetLineDescent(long ptr, int idx);
-    private static native int nGetLineFlag(long ptr, int idx);
-    private static native long nGetReleaseResultFunc();
 }

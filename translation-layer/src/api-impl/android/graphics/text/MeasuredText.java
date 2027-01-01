@@ -57,7 +57,8 @@ import java.util.Objects;
 public class MeasuredText {
     private static final String TAG = "MeasuredText";
 
-    private final long mNativePtr;
+    private long mNativePtr;
+    private Runnable mRelease;
     private final boolean mComputeHyphenation;
     private final boolean mComputeLayout;
     private final boolean mComputeBounds;
@@ -75,6 +76,19 @@ public class MeasuredText {
         mComputeBounds = computeBounds;
         mTop = top;
         mBottom = bottom;
+    }
+
+    /**
+     * Frees the native part at once, so that the garbage collector has no work with it. Only for an object that
+     * nobody uses any more.
+     * @hide
+     */
+    public void release() {
+        if (mRelease != null) {
+            mRelease.run();
+            mRelease = null;
+            mNativePtr = 0;
+        }
     }
 
     /**
@@ -475,7 +489,7 @@ public class MeasuredText {
                         mComputeLayout, mComputeBounds, mFastHyphenation);
                 final MeasuredText res = new MeasuredText(ptr, mText, mComputeHyphenation,
                         mComputeLayout, mComputeBounds, mTop, mBottom);
-                sRegistry.registerNativeAllocation(res, ptr);
+                res.mRelease = sRegistry.registerNativeAllocation(res, ptr);
                 return res;
             } finally {
                 nFreeBuilder(mNativePtr);

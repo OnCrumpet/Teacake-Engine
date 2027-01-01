@@ -13,6 +13,8 @@
 
 extern "C" int atl_text_slack(void);
 
+#include <cstring>
+
 using namespace minikin;
 
 namespace {
@@ -54,7 +56,8 @@ jlong release_func()
 
 /* ---- LineBreaker ---- */
 
-LINE_BREAKER(jlong, nInit)(JNIEnv *env, jclass, jint break_strategy, jint hyphenation_frequency, jboolean is_justified, jintArray indents_arr, jboolean use_bounds_for_width)
+LINE_BREAKER(jintArray, nComputeLineBreaks)(JNIEnv *env, jclass, jint break_strategy, jint hyphenation_frequency, jboolean is_justified, jintArray indents_arr, jboolean use_bounds_for_width,
+                                            jcharArray text, jlong measured, jint length, jfloat first_width, jint first_width_line_count, jfloat rest_width, jfloatArray tab_stops_arr, jfloat default_tab_stop, jint indents_offset)
 {
 	std::vector<float> indents;
 	if (indents_arr) {
@@ -62,17 +65,6 @@ LINE_BREAKER(jlong, nInit)(JNIEnv *env, jclass, jint break_strategy, jint hyphen
 		env->GetIntArrayRegion(indents_arr, 0, ints.size(), ints.data());
 		indents.assign(ints.begin(), ints.end());
 	}
-	return (jlong)(intptr_t)new minikin::android::StaticLayoutNative((BreakStrategy)break_strategy, (HyphenationFrequency)hyphenation_frequency, is_justified, std::move(indents), use_bounds_for_width);
-}
-
-LINE_BREAKER(jlong, nGetReleaseFunc)(JNIEnv *, jclass)
-{
-	return release_func<minikin::android::StaticLayoutNative>();
-}
-
-LINE_BREAKER(jlong, nComputeLineBreaks)(JNIEnv *env, jclass, jlong breaker, jcharArray text, jlong measured, jint length, jfloat first_width, jint first_width_line_count, jfloat rest_width, jfloatArray tab_stops_arr, jfloat default_tab_stop, jint indents_offset)
-{
-	Chars chars(env, text);
 	std::vector<jfloat> tab_stops(tab_stops_arr ? env->GetArrayLength(tab_stops_arr) : 0);
 	if (!tab_stops.empty())
 		env->GetFloatArrayRegion(tab_stops_arr, 0, tab_stops.size(), tab_stops.data());
@@ -80,43 +72,21 @@ LINE_BREAKER(jlong, nComputeLineBreaks)(JNIEnv *env, jclass, jlong breaker, jcha
 		first_width += 1023 / 1024.f;
 		rest_width += 1023 / 1024.f;
 	}
-	auto *builder = ptr<minikin::android::StaticLayoutNative>(breaker);
-	return (jlong)(intptr_t)new LineBreakResult(builder->computeBreaks(chars.piece(length), *ptr<MeasuredText>(measured), first_width, first_width_line_count, rest_width, indents_offset, tab_stops.data(), tab_stops.size(), default_tab_stop));
-}
-
-LINE_BREAKER(jint, nGetLineCount)(JNIEnv *, jclass, jlong result)
-{
-	return ptr<LineBreakResult>(result)->breakPoints.size();
-}
-
-LINE_BREAKER(jint, nGetLineBreakOffset)(JNIEnv *, jclass, jlong result, jint i)
-{
-	return ptr<LineBreakResult>(result)->breakPoints[i];
-}
-
-LINE_BREAKER(jfloat, nGetLineWidth)(JNIEnv *, jclass, jlong result, jint i)
-{
-	return ptr<LineBreakResult>(result)->widths[i];
-}
-
-LINE_BREAKER(jfloat, nGetLineAscent)(JNIEnv *, jclass, jlong result, jint i)
-{
-	return ptr<LineBreakResult>(result)->ascents[i];
-}
-
-LINE_BREAKER(jfloat, nGetLineDescent)(JNIEnv *, jclass, jlong result, jint i)
-{
-	return ptr<LineBreakResult>(result)->descents[i];
-}
-
-LINE_BREAKER(jint, nGetLineFlag)(JNIEnv *, jclass, jlong result, jint i)
-{
-	return ptr<LineBreakResult>(result)->flags[i];
-}
-
-LINE_BREAKER(jlong, nGetReleaseResultFunc)(JNIEnv *, jclass)
-{
-	return release_func<LineBreakResult>();
+	const minikin::android::StaticLayoutNative breaker((BreakStrategy)break_strategy, (HyphenationFrequency)hyphenation_frequency, is_justified, std::move(indents), use_bounds_for_width);
+	LineBreakResult result;
+	{
+		Chars chars(env, text);
+		result = breaker.computeBreaks(chars.piece(length), *ptr<MeasuredText>(measured), first_width, first_width_line_count, rest_width, indents_offset, tab_stops.data(), tab_stops.size(), default_tab_stop);
+	}
+	std::vector<jint> lines;
+	lines.reserve(result.breakPoints.size() * 5);
+	auto bits = [](float value) { jint i; memcpy(&i, &value, sizeof(i)); return i; };
+	for (size_t i = 0; i < result.breakPoints.size(); i++)
+		lines.insert(lines.end(), {result.breakPoints[i], bits(result.widths[i]), bits(result.ascents[i]), bits(result.descents[i]), result.flags[i]});
+	jintArray array = env->NewIntArray(lines.size());
+	if (array)
+		env->SetIntArrayRegion(array, 0, lines.size(), lines.data());
+	return array;
 }
 
 /* ---- MeasuredText ---- */
