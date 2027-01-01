@@ -191,8 +191,9 @@ public class DrawableContainer extends Drawable implements Drawable.Callback {
 
 	@Override
 	public void invalidateDrawable(Drawable who) {
-		if (who == currentDrawable() && getCallback() != null) {
-			getCallback().invalidateDrawable(this);
+		/* not only the callback: GTK keeps what this drawable's own paintable showed (an animation in a button's icon) */
+		if (who == currentDrawable()) {
+			invalidateSelf();
 		}
 	}
 

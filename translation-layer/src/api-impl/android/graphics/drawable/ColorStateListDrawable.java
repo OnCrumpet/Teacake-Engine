@@ -171,8 +171,9 @@ public class ColorStateListDrawable extends Drawable implements Drawable.Callbac
 
 	@Override
 	public void invalidateDrawable(@NonNull Drawable who) {
-		if (who == mColorDrawable && getCallback() != null) {
-			getCallback().invalidateDrawable(this);
+		/* not only the callback: GTK keeps what this drawable's own paintable showed (an animation in a button's icon) */
+		if (who == mColorDrawable) {
+			invalidateSelf();
 		}
 	}
 
