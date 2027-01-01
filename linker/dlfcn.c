@@ -388,10 +388,10 @@ int bionic_dladdr(const void *addr, Dl_info *info)
 
 	pthread_mutex_unlock(&apkenv_dl_lock);
 
-	/* don't use else because this shouldn't be inside the critical zone */
-	if (!si)
-		return dladdr(addr, info);
-
+	/* Nothing is known about an address in one of the host's libraries. Who asks goes on to read the library's headers
+	 * the way bionic leaves them in memory, where the addresses in the dynamic section are still relative. glibc has
+	 * made them absolute, so the base would be added twice: Chromium's profiler, which samples on ARM only, ended the
+	 * browser that way (base/debug/elf_reader.cc). */
 	return ret;
 }
 
