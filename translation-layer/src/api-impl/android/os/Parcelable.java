@@ -1,0 +1,31 @@
+package android.os;
+
+import android.atl.annotation.Export;
+
+@Export
+public interface Parcelable {
+	// constants of API 36 that native code and reflection look up by name
+	public static final int PARCELABLE_WRITE_RETURN_VALUE = 1;
+
+	public static final int CONTENTS_FILE_DESCRIPTOR = 1;
+
+	public static interface Creator<T> {
+		public T createFromParcel(Parcel parcel);
+
+		public T[] newArray(int size);
+	}
+
+	public static interface ClassLoaderCreator<T> extends Creator<T> {
+		/* AOSP Parcelable.ClassLoaderCreator.createFromParcel(Parcel, ClassLoader) */
+		T createFromParcel(Parcel source, ClassLoader loader);
+	}
+
+	// unlike AOSP, we have a default implementations, so we don't need to stub it in every individual class
+	public default int describeContents() {
+		return 0;
+	}
+
+	// unlike AOSP, we have a default implementations, so we don't need to stub it in every individual class
+	public default void writeToParcel(Parcel dest, int flags) {
+	}
+}

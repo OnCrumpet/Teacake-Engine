@@ -1,0 +1,67 @@
+#include <gio/gio.h>
+#include <gtk/gtk.h>
+#include <jni.h>
+#include <unistd.h>
+
+#include "../api-impl-jni/defines.h"
+#include "../api-impl-jni/util.h"
+
+static void action_start_activity(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	JNIEnv *env = get_jni_env();
+
+	jobject intent = intent_deserialize(env, parameter);
+	jobject context = _GET_STATIC_OBJ_FIELD(_CACHED_CLASS(Context), "this_application", "Landroid/app/Application;");
+	/* sent to this app's bus name: the intent names the package, like Intent.setPackage() */
+	_SET_OBJ_FIELD(intent, "packageName", "Ljava/lang/String;", J__Context__getPackageName(env, context));
+	J__Context__startActivity(env, context, intent);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	/* to the front, with the activation token GtkApplication took from the call's platform data */
+	GtkWindow *window = gtk_application_get_active_window(GTK_APPLICATION(g_application_get_default()));
+	if (window)
+		gtk_window_present(window);
+}
+
+static void action_start_service(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	JNIEnv *env = get_jni_env();
+
+	jobject intent = intent_deserialize(env, parameter);
+	jobject context = _GET_STATIC_OBJ_FIELD(_CACHED_CLASS(Context), "this_application", "Landroid/app/Application;");
+	J__Context__startService(env, context, intent);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+}
+
+static void action_send_broadcast(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	JNIEnv *env = get_jni_env();
+
+	jobject intent = intent_deserialize(env, parameter);
+	jobject context = _GET_STATIC_OBJ_FIELD(_CACHED_CLASS(Context), "this_application", "Landroid/app/Application;");
+	J__Context__sendBroadcast(env, context, intent);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+}
+
+/* ActivityManager.forceStopPackage(): Android kills the process of an app that is updated, removed or loses its data */
+static void action_force_stop(GSimpleAction *action, GVariant *parameter, gpointer user_data)
+{
+	_exit(0);
+}
+
+const GActionEntry action_entries[] = {
+	{"startActivity", action_start_activity, INTENT_G_VARIANT_TYPE_STRING},
+	{ "startService",  action_start_service, INTENT_G_VARIANT_TYPE_STRING},
+	{"sendBroadcast", action_send_broadcast, INTENT_G_VARIANT_TYPE_STRING},
+	{    "forceStop",     action_force_stop,                         NULL},
+};
+
+const int action_entries_count = ARRAY_SIZE(action_entries);
