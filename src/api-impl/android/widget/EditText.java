@@ -665,9 +665,17 @@ public class EditText extends TextView {
 
 	/* A single line tells its listener of Enter once, as the screen keyboard of every phone does. Android calls it for
 	 * a real keyboard's key going down and again for it going up; most apps never saw that and do things twice
-	 * (AntennaPod opens a podcast in two pages, which then get in each other's way). */
+	 * (AntennaPod opens a podcast in two pages, which then get in each other's way). AOSP TextView.onEditorAction(): an
+	 * action that the listener did not take comes again as the key Enter, except for next, previous and done (NewPipe
+	 * searches only then). */
 	private boolean enterInSingleLine(KeyEvent event) {
-		return event.getRepeatCount() > 0 || mOnEditorActionListener.onEditorAction(this, getScreenKeyboardAction(), null);
+		if (event.getRepeatCount() > 0)
+			return true;
+		int action = getScreenKeyboardAction();
+		if (mOnEditorActionListener.onEditorAction(this, action, null))
+			return true;
+		return action != EditorInfo.IME_ACTION_NEXT && action != EditorInfo.IME_ACTION_PREVIOUS && action != EditorInfo.IME_ACTION_DONE
+		    && mOnEditorActionListener != null && mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event);
 	}
 
 	/* AOSP TextView.onKeyDown() -> doKeyDown() for Enter: the editor action listener may take it; a single line
