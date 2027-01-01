@@ -278,7 +278,9 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		/* in AOSP the item gets at most the spinner's width; GTK asks it for its size first, for which "as wide as
 		 * the parent" has no answer */
 		ViewGroup.LayoutParams params = selectedView.getLayoutParams();
-		if (params != null && params.width == ViewGroup.LayoutParams.MATCH_PARENT) {
+		if (params == null) // AOSP setUpChild(), for an item inflated without a parent (OpenTasks)
+			params = generateDefaultLayoutParams();
+		if (params.width == ViewGroup.LayoutParams.MATCH_PARENT) {
 			params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
 			selectedView.setLayoutParams(params);
 			widenedView = selectedView;
@@ -298,17 +300,27 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		return selectedView;
 	}
 
+	private Runnable itemsUpdater;
+
 	private class Observer extends DataSetObserver {
 
 		@Override
 		public void onChanged() {
 			/* AOSP handleDataChanged(): the position stays, as far as there still is an item */
 			int position = getSelectedItemPosition();
-			if (position >= getCount() || position < 0)
-				position = position < 0 && getCount() > 0 ? 0 : getCount() - 1;
+			/* not getCount(): AbsSpinner's observer, which keeps it, is told after this one */
+			int count = getAdapter().getCount();
+			if (position >= count || position < 0)
+				position = position < 0 && count > 0 ? 0 : count - 1;
 			setNextSelectedPositionInt(position);
 			setSelectedPositionInt(position);
-			updateItems();
+			/* AOSP asks for views in the next layout only: an adapter may not be ready yet when it tells of new data
+			 * (CursorAdapter.swapCursor() overridden to look up the columns afterwards, OpenTasks) */
+			if (itemsUpdater == null)
+				itemsUpdater = Spinner.this::updateItems;
+			removeCallbacks(itemsUpdater);
+			post(itemsUpdater);
+			reportSelection();
 		}
 		@Override
 		public void onInvalidated() {

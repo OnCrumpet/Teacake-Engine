@@ -365,11 +365,14 @@ public final class ContextImpl extends Context {
 	 * activity takes it if one of its filters in CATEGORY_DEFAULT matches. A web link only if the filter is
 	 * verified (android:autoVerify, Android 12) or the intent names the package (a link the desktop hands to
 	 * this app); otherwise the desktop opens it. Files (content:, file:) stay with the desktop, where Android would
-	 * offer a chooser. */
+	 * offer a chooser; but a content: address may also name a row of the app's own data, which only it can show. */
 	private String ownActivityForData(Intent intent) {
 		Uri data = intent.getData();
 		String scheme = data.getScheme();
-		if (scheme == null || "content".equals(scheme) || "file".equals(scheme))
+		if (scheme == null || "file".equals(scheme))
+			return null;
+		String type = intent.resolveType(getContentResolver());
+		if ("content".equals(scheme) && (type == null || !type.startsWith("vnd.android.cursor.")))
 			return null;
 		boolean web = "http".equals(scheme) || "https".equals(scheme);
 		boolean forUs = this.atl_loaded_app.pkg.packageName.equals(intent.getPackage());
@@ -384,7 +387,7 @@ public final class ContextImpl extends Context {
 			for (PackageParser.IntentInfo filter : activity.intents) {
 				if (!filter.hasCategory(Intent.CATEGORY_DEFAULT) || (web && !forUs && !filter.getAutoVerify()))
 					continue;
-				int score = filter.match(intent.getAction(), intent.getType(), scheme, data, intent.getCategories(), TAG);
+				int score = filter.match(intent.getAction(), type, scheme, data, intent.getCategories(), TAG);
 				if (score > best) {
 					className = activity.info.targetActivity != null ? activity.info.targetActivity : activity.className;
 					best = score;
