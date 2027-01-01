@@ -1557,10 +1557,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		}
 
 		if (a.hasValue(com.android.internal.R.styleable.View_clickable)) {
-			setClickable(a.getBoolean(com.android.internal.R.styleable.View_clickable, false));
+			// only the flags, as AOSP: a subclass's setClickable() must not run before its constructor
+			setFlags(a.getBoolean(com.android.internal.R.styleable.View_clickable, false) ? CLICKABLE : 0, CLICKABLE);
 		}
 		if (a.hasValue(com.android.internal.R.styleable.View_longClickable)) {
-			setLongClickable(a.getBoolean(com.android.internal.R.styleable.View_longClickable, false));
+			setFlags(a.getBoolean(com.android.internal.R.styleable.View_longClickable, false) ? LONG_CLICKABLE : 0, LONG_CLICKABLE);
 		}
 
 		String handlerName = a.getString(com.android.internal.R.styleable.View_onClick);
