@@ -3,6 +3,7 @@ package android.widget;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
 import android.media.MediaPlayer.OnCompletionListener;
@@ -44,6 +45,8 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 
 	private SurfaceHolder mSurfaceHolder = null;
 	private MediaPlayer mMediaPlayer = null;
+	private AudioAttributes mAudioAttributes = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+	                                               .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
 	private int mAudioSession;
 	private int mVideoWidth;
 	private int mVideoHeight;
@@ -166,6 +169,12 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 		mAudioFocusType = focusGain;
 	}
 
+	public void setAudioAttributes(AudioAttributes attributes) {
+		if (attributes == null)
+			throw new IllegalArgumentException("Illegal null AudioAttributes");
+		mAudioAttributes = attributes;
+	}
+
 	public void stopPlayback() {
 		if (mMediaPlayer != null) {
 			mMediaPlayer.stop();
@@ -204,6 +213,7 @@ public class VideoView extends SurfaceView implements MediaController.MediaPlaye
 			mCurrentBufferPercentage = 0;
 			mMediaPlayer.setDataSource(getContext(), mUri, mHeaders);
 			mMediaPlayer.setDisplay(mSurfaceHolder);
+			mMediaPlayer.setAudioAttributes(mAudioAttributes);
 			mMediaPlayer.setScreenOnWhilePlaying(true);
 			mMediaPlayer.prepareAsync();
 			// we don't set the target state here either, but preserve the
