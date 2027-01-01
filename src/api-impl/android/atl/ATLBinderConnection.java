@@ -382,13 +382,8 @@ public final class ATLBinderConnection {
 			} catch (ErrnoException ignored) {
 			}
 		}
-		ArrayList<FileDescriptor> close = parcel != null ? parcel.atl_fileDescriptorsToClose() : null;
-		for (int i = 0; close != null && i < close.size(); i++) {
-			try {
-				Os.close(close.get(i));
-			} catch (ErrnoException ignored) {
-			}
-		}
+		if (parcel != null)
+			parcel.recycle(); // the other side has its own duplicates now
 		if (ret < 0) {
 			if (dead)
 				throw new DeadObjectException();

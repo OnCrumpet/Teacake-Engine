@@ -35,8 +35,7 @@ public class Parcel {
 	private ArrayList<FileDescriptor> fds;
 	/* received from another process: the parcel owns its descriptors; the first read takes one over */
 	private boolean[] fdTaken;
-	/* descriptors to close once the parcel is sent (PARCELABLE_WRITE_RETURN_VALUE) */
-	private ArrayList<FileDescriptor> fdsToClose;
+	private OwnedDescriptors owned;
 
 	protected Parcel() {
 		data = new byte[0];
@@ -79,7 +78,36 @@ public class Parcel {
 		writeString(p.getClass().getName());
 	}
 
-	public void recycle() {}
+	public void recycle() {
+		if (owned != null)
+			owned.close();
+	}
+
+	/* Android's parcel writes a duplicate of each descriptor, as apps close their own before they send the
+	 * parcel (Tilde Friends). The duplicates go with recycle(), or once sent; an app that does neither leaves
+	 * them to the garbage collector, as on Android. */
+	private static final class OwnedDescriptors {
+		private final ArrayList<FileDescriptor> list = new ArrayList<>();
+
+		synchronized void add(FileDescriptor fd) {
+			list.add(fd);
+		}
+
+		synchronized void close() {
+			for (FileDescriptor fd : list) {
+				try {
+					android.system.Os.close(fd);
+				} catch (android.system.ErrnoException ignored) {
+				}
+			}
+			list.clear();
+		}
+
+		@Override
+		protected void finalize() {
+			close();
+		}
+	}
 
 	public void writeByte(byte value) {
 		if (pos >= data.length)
@@ -1112,11 +1140,13 @@ public class Parcel {
 			writeInt(-1);
 			return;
 		}
-		if (fds == null)
-			fds = new ArrayList<>();
-		fds.add(fd);
-		writeInt(fds.size() - 1);
-		hasFileDescriptors = true;
+		FileDescriptor copy;
+		try {
+			copy = android.system.Os.dup(fd);
+		} catch (android.system.ErrnoException e) {
+			throw new IllegalArgumentException("cannot write a file descriptor that is not open", e);
+		}
+		atl_writeOwnedFileDescriptor(copy);
 	}
 
 	/* AOSP android_os_Parcel_readFileDescriptor(): the reader gets its own duplicate */
@@ -1199,17 +1229,16 @@ public class Parcel {
 		return ret;
 	}
 
-	/** @hide writeFileDescriptor() of a descriptor the parcel closes once it is sent */
+	/** @hide writeFileDescriptor() of a descriptor that the parcel takes over */
 	public void atl_writeOwnedFileDescriptor(FileDescriptor fd) {
-		writeFileDescriptor(fd);
-		if (fdsToClose == null)
-			fdsToClose = new ArrayList<>();
-		fdsToClose.add(fd);
-	}
-
-	/** @hide */
-	public ArrayList<FileDescriptor> atl_fileDescriptorsToClose() {
-		return fdsToClose;
+		if (owned == null)
+			owned = new OwnedDescriptors();
+		owned.add(fd);
+		if (fds == null)
+			fds = new ArrayList<>();
+		fds.add(fd);
+		writeInt(fds.size() - 1);
+		hasFileDescriptors = true;
 	}
 
 	public void writeBinderArray(IBinder[] array) {
