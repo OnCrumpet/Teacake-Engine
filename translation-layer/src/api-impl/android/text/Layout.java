@@ -632,11 +632,15 @@ public class Layout {
 			float[] runs = native_get_line_runs(pango, line);
 			native_get_line_metrics(pango, line, metrics);
 			for (int i = 0; i < runs.length; i += 4)
-				drawRun(canvas, text, base + (int)runs[i], base + (int)runs[i + 1], runs[i + 2], runs[i + 3], metrics);
+				drawRun(canvas, text, base + (int)runs[i], runs[i + 1] < 0 ? -1 : base + (int)runs[i + 1], runs[i + 2], runs[i + 3], metrics);
 		}
 	}
 
+	/* end < 0: the ellipsis, in the style of the first character that it stands for */
 	private void drawRun(Canvas canvas, String text, int start, int end, float x, float width, int[] metrics) {
+		boolean ellipsis = end < 0;
+		if (ellipsis)
+			end = Math.min(start + 1, text.length());
 		for (int i = 0; i < runSpans.length; i++) {
 			if (start >= runStarts[i] && start < runEnds[i])
 				return; // drawReplacements() draws it
@@ -653,7 +657,10 @@ public class Layout {
 			background.setColor(wp.bgColor);
 			canvas.drawRect(x, baseline + metrics[0], x + width, baseline + metrics[1], background);
 		}
-		canvas.drawText(text, start, end, x, baseline + wp.baselineShift, wp);
+		if (ellipsis)
+			canvas.drawText("\u2026", 0, 1, x, baseline + wp.baselineShift, wp);
+		else
+			canvas.drawText(text, start, end, x, baseline + wp.baselineShift, wp);
 	}
 
 	/* the Pango layout, which begins at offset start of the text, at (x, y); with a bottom >= 0 only the lines above it (maxLines) */

@@ -577,6 +577,8 @@ JNIEXPORT jfloatArray JNICALL Java_android_text_Layout_native_1get_1line_1runs(J
 			byte_to_utf16_offset(text, run->item->offset), byte_to_utf16_offset(text, run->item->offset + run->item->length),
 			(float)x / PANGO_SCALE, (float)width / PANGO_SCALE
 		};
+		if (run->item->analysis.flags & PANGO_ANALYSIS_FLAG_IS_ELLIPSIS)
+			values[1] = -1; // stands for all the text that is left out
 		(*env)->SetFloatArrayRegion(env, array, 4 * i++, 4, values);
 		x += width;
 	}
@@ -599,6 +601,17 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNI
 		/* the line's length is in bytes of UTF-8, the Java string counts UTF-16 units: hand over
 		 * exactly the line's text, so lines with non-ASCII characters do not run into the next */
 		gchar *line_text = g_strndup(text + pango_line->start_index, pango_line->length);
+		for (GSList *l = pango_line->runs; l; l = l->next) {
+			PangoItem *item = ((PangoGlyphItem *)l->data)->item;
+			if (!(item->analysis.flags & PANGO_ANALYSIS_FLAG_IS_ELLIPSIS))
+				continue;
+			/* the ellipsis stands for all the text that is left out */
+			gchar *left_out = line_text;
+			int start = CLAMP(item->offset - pango_line->start_index, 0, pango_line->length);
+			line_text = g_strdup_printf("%.*s\xe2\x80\xa6%s", start, left_out, left_out + MIN(start + item->length, pango_line->length));
+			g_free(left_out);
+			break;
+		}
 		jstring text_jstr = (*env)->NewStringUTF(env, line_text);
 		g_free(line_text);
 		jint end = (*env)->GetStringLength(env, text_jstr);
