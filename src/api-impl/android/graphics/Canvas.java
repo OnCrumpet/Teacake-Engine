@@ -564,7 +564,8 @@ public class Canvas {
 	public void drawBitmap(Bitmap bitmap, Matrix matrix, Paint paint) {
 		save();
 		concat(matrix);
-		drawBitmap(bitmap, 0, 0, paint);
+		/* as AOSP, with a matrix the density of the bitmap does not count (CandyBar's launcher icons) */
+		drawBitmap(bitmap, null, new RectF(0, 0, bitmap.getWidth(), bitmap.getHeight()), paint);
 		restore();
 	}
 	// ---

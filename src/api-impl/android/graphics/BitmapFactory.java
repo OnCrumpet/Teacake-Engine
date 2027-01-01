@@ -524,12 +524,17 @@ public class BitmapFactory {
 			return bitmap;
 		final int density = opts.inDensity;
 		final int targetDensity = opts.inTargetDensity;
-		if (opts.inScaled && opts.inBitmap == null && targetDensity != 0 && density != targetDensity && density != opts.inScreenDensity) {
+		if (opts.inScaled && targetDensity != 0 && density != targetDensity && density != opts.inScreenDensity) {
 			/* as AOSP's decoder, scale by a float factor: image loaders (Coil, Glide) pass densities
 			 * near Integer.MAX_VALUE to express arbitrary factors, which overflow integer arithmetic */
 			final float scale = (float)targetDensity / density;
 			Bitmap scaled = Bitmap.createScaledBitmap(bitmap, (int)(bitmap.getWidth() * scale + 0.5f),
 			                                          (int)(bitmap.getHeight() * scale + 0.5f), true);
+			/* Glide gives a bitmap to decode into and has it scaled as well (CandyBar's launcher icons) */
+			if (opts.inBitmap != null && scaled != opts.inBitmap) {
+				opts.inBitmap.transferFrom(scaled);
+				scaled = opts.inBitmap;
+			}
 			scaled.setDensity(targetDensity);
 			return scaled;
 		}
