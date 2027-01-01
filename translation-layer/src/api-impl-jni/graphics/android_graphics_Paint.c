@@ -415,17 +415,18 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNI
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	PangoLayout *layout = android_paint_text_layout(paint, atl_pango_context(), env, text_ptr, false);
-	PangoRectangle rect;
-	pango_layout_get_pixel_extents(layout, NULL, &rect);
-	rect.y -= (float)pango_layout_get_baseline(layout) / PANGO_SCALE;
-	if (paint->alignment == PANGO_ALIGN_CENTER)
-		rect.x -= rect.width / 2.f;
-	else if (paint->alignment == PANGO_ALIGN_RIGHT)
-		rect.x -= rect.width;
-	_SET_INT_FIELD(bounds, "left", rect.x);
-	_SET_INT_FIELD(bounds, "top", rect.y);
-	_SET_INT_FIELD(bounds, "right", rect.x + rect.width);
-	_SET_INT_FIELD(bounds, "bottom", rect.y + rect.height);
+	/* as doTextBounds() (hwui Paint.cpp): the smallest rectangle around the glyphs themselves, not around the line,
+	 * in whole pixels outwards, from the text's origin whatever the alignment is. Apps center digits with it. */
+	PangoRectangle ink;
+	pango_layout_get_extents(layout, &ink, NULL);
+	if (ink.width > 0 && ink.height > 0)
+		ink.y -= pango_layout_get_baseline(layout);
+	else
+		ink = (PangoRectangle){0};
+	_SET_INT_FIELD(bounds, "left", PANGO_PIXELS_FLOOR(ink.x));
+	_SET_INT_FIELD(bounds, "top", PANGO_PIXELS_FLOOR(ink.y));
+	_SET_INT_FIELD(bounds, "right", PANGO_PIXELS_CEIL(ink.x + ink.width));
+	_SET_INT_FIELD(bounds, "bottom", PANGO_PIXELS_CEIL(ink.y + ink.height));
 	g_object_unref(layout);
 }
 
