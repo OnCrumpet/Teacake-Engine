@@ -353,6 +353,12 @@ public class EditText extends TextView {
 		return editableText();
 	}
 
+	/* androidx's emoji support sets an editable factory in every AppCompatEditText's constructor */
+	@Override
+	CharSequence currentText() {
+		return editableText();
+	}
+
 	private Editable editableText() {
 		if (mEditable == null)
 			watchEditable(getEditableFactory().newEditable(nativeText()));
@@ -462,6 +468,12 @@ public class EditText extends TextView {
 		});
 		if (mEditable.nextSpanTransition(-1, mEditable.length() + 1, CharacterStyle.class) <= mEditable.length() || mHasSpans)
 			showSpans();
+	}
+
+	/* as AOSP: into the text itself, so that the cursor stays at the end */
+	@Override
+	public void append(CharSequence text, int start, int end) {
+		editableText().append(text, start, end);
 	}
 
 	/* the typed change into the Editable: only the changed part is replaced, so spans elsewhere stay */

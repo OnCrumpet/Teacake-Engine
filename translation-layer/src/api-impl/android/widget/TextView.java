@@ -1613,12 +1613,17 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	public void setEditableFactory(Editable.Factory factory) {
 		mEditableFactory = factory;
-		setText(text);
+		setText(currentText());
 	}
 
 	public void setSpannableFactory(Spannable.Factory factory) {
 		mSpannableFactory = factory;
-		setText(text);
+		setText(currentText());
+	}
+
+	/* AOSP's mText; EditText keeps its text elsewhere, and getText() may be overridden by the app */
+	CharSequence currentText() {
+		return text;
 	}
 
 	public int getInputType() { return mInputType; }
