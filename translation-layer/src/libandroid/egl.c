@@ -1708,6 +1708,35 @@ void bionic_glGetIntegerv(GLenum pname, GLint *data)
 		*data = 0;
 }
 
+/* Reading the pixel below in a shader (GL_EXT_shader_framebuffer_fetch) gave Flutter a black one on Mesa's software
+ * renderer, though the same shader is right in a program of its own; the cause is not known. Apps have to do without it
+ * on many phones, and then copy the picture. */
+#define FETCH "GL_EXT_shader_framebuffer_fetch"
+
+const GLubyte *bionic_glGetString(GLenum name)
+{
+	const char *all = (const char *)glGetString(name);
+	if (!all || name != GL_EXTENSIONS || !strstr(all, FETCH))
+		return (const GLubyte *)all;
+	g_autoptr(GString) shown = g_string_new(NULL);
+	g_auto(GStrv) names = g_strsplit(all, " ", -1);
+	for (char **n = names; *n; n++) {
+		if (**n && !g_str_has_prefix(*n, FETCH))
+			g_string_append_printf(shown, "%s ", *n);
+	}
+	return (const GLubyte *)g_intern_string(shown->str); // the app keeps the address
+}
+
+const GLubyte *bionic_glGetStringi(GLenum name, GLuint index)
+{
+	static const GLubyte *(*real)(GLenum, GLuint);
+	if (!real)
+		real = (__typeof__(real))eglGetProcAddress("glGetStringi");
+	const GLubyte *one = real(name, index);
+	/* the number of extensions stays: another name, which every driver here has, stands in its place */
+	return one && name == GL_EXTENSIONS && g_str_has_prefix((const char *)one, FETCH) ? (const GLubyte *)"GL_OES_element_index_uint" : one;
+}
+
 static bool default_framebuffer_bound(GLenum target)
 {
 	GLint bound = 0;
@@ -1797,6 +1826,8 @@ static void *framebuffer_function(const char *name)
 	} functions[] = {
 		{"glBindFramebuffer", bionic_glBindFramebuffer},
 		{"glGetIntegerv", bionic_glGetIntegerv},
+		{"glGetString", bionic_glGetString},
+		{"glGetStringi", bionic_glGetStringi},
 		{"glDrawBuffers", bionic_glDrawBuffers},
 		{"glDrawBuffersEXT", bionic_glDrawBuffersEXT},
 		{"glReadBuffer", bionic_glReadBuffer},
