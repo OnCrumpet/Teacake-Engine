@@ -805,6 +805,13 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			    }
 		    }))
 			return;
+		if (android.net.VpnService.handleConfirmIntent(this, intent, requestCode < 0 ? null : new java.util.function.IntConsumer() {
+			    @Override
+			    public void accept(int resultCode) {
+				    deliverActivityResult(requestCode, resultCode, new Intent());
+			    }
+		    }))
+			return;
 		/* AOSP: Settings' ConfirmDeviceCredentialActivity (KeyguardManager.createConfirmDeviceCredentialIntent()) */
 		if (KeyguardManager.ACTION_CONFIRM_DEVICE_CREDENTIAL.equals(intent.getAction())) {
 			android.atl.ScreenLock.confirm(this, intent.getCharSequenceExtra(KeyguardManager.EXTRA_TITLE), intent.getCharSequenceExtra(KeyguardManager.EXTRA_DESCRIPTION), new java.util.function.Consumer<Boolean>() {

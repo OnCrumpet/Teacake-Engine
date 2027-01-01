@@ -3,9 +3,14 @@ package android.net;
 import static android.system.OsConstants.AF_INET;
 import static android.system.OsConstants.AF_INET6;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.atl.SystemDialogContext;
+import android.content.ComponentName;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Binder;
@@ -20,6 +25,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 /* AOSP frameworks/base core/java/android/net/VpnService.java. The VPN management service (IVpnManager) and
  * VpnConfig do not exist in ATL. Behaviour as for an app that was never granted the VPN consent, which is the
@@ -32,10 +38,31 @@ public class VpnService extends Service {
 	public static final String SERVICE_INTERFACE = "android.net.VpnService";
 	public static final String SERVICE_META_DATA_SUPPORTS_ALWAYS_ON = "android.net.VpnService.SUPPORTS_ALWAYS_ON";
 
+	private static final ComponentName CONFIRM_DIALOG = new ComponentName("com.android.vpndialogs", "com.android.vpndialogs.ConfirmDialog");
+
 	public static Intent prepare(Context context) {
-		Intent intent = new Intent();
-		intent.setClassName("com.android.vpndialogs", "com.android.vpndialogs.ConfirmDialog");
-		return intent;
+		return new Intent().setComponent(CONFIRM_DIALOG);
+	}
+
+	/** @hide ATL: answers prepare()'s intent. On Android the user allows the VPN here; an app could not route any
+	 * traffic into it on the desktop, and the user must not believe to be protected, so the dialog says so. */
+	public static boolean handleConfirmIntent(Activity activity, Intent intent, final IntConsumer result) {
+		if (!CONFIRM_DIALOG.equals(intent.getComponent()))
+			return false;
+		CharSequence app = activity.getApplicationInfo().loadLabel(activity.getPackageManager());
+		new AlertDialog.Builder(new SystemDialogContext(activity))
+		    .setTitle("No VPN for this computer")
+		    .setMessage(app + " wants to send your network traffic through a VPN. Android apps cannot do that here: your traffic stays as it is, without protection. Most VPN services have a program for Linux that does.")
+		    .setPositiveButton(android.R.string.ok, null)
+		    .setOnDismissListener(new DialogInterface.OnDismissListener() {
+			    @Override
+			    public void onDismiss(DialogInterface dialog) {
+				    if (result != null)
+					    result.accept(Activity.RESULT_CANCELED);
+			    }
+		    })
+		    .show();
+		return true;
 	}
 
 	/* No VPN of ours to protect a socket from: nothing routes into a tunnel. */

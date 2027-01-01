@@ -10,7 +10,6 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.Slog;
-import android.view.ContextThemeWrapper;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -98,7 +97,7 @@ public final class ScreenLock {
 	public static AlertDialog confirm(Context app, CharSequence title, final CharSequence description, final Consumer<Boolean> answer) {
 		final boolean choose = !isSet();
 		/* SystemUI's look, not the app's: its theme may have no styles for the fields at all */
-		final Context context = new ContextThemeWrapper(window(app), com.android.internal.R.style.Theme_Material_Light_Dialog_Alert);
+		final Context context = new SystemDialogContext(window(app));
 		final LinearLayout layout = new LinearLayout(context);
 		layout.setOrientation(LinearLayout.VERTICAL);
 		int padding = (int)(24 * context.getResources().getDisplayMetrics().density);
