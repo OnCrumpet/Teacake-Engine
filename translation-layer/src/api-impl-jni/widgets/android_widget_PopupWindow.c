@@ -120,10 +120,14 @@ JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setContentView(JN
 
 JNIEXPORT void JNICALL Java_android_widget_PopupWindow_native_1setTransparentBackground(JNIEnv *env, jobject this, jlong popover_ptr, jboolean transparent)
 {
+	GtkWidget *popover = GTK_WIDGET(_PTR(popover_ptr));
+	/* without a compositor nothing shows through a window: what the popup leaves free would be a black frame, so it
+	 * keeps the color of the theme's menus */
+	gboolean composited = gdk_display_is_composited(gtk_widget_get_display(popover));
+	gtk_widget_remove_css_class(popover, "atl-transparent-background");
+	gtk_widget_remove_css_class(popover, "atl-borderless");
 	if (transparent)
-		gtk_widget_add_css_class(GTK_WIDGET(_PTR(popover_ptr)), "atl-transparent-background");
-	else
-		gtk_widget_remove_css_class(GTK_WIDGET(_PTR(popover_ptr)), "atl-transparent-background");
+		gtk_widget_add_css_class(popover, composited ? "atl-transparent-background" : "atl-borderless");
 }
 
 /* android.view.Gravity */

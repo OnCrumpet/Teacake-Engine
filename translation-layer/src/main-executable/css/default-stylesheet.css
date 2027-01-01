@@ -35,6 +35,11 @@ popover#PopupWindow.atl-transparent-background > contents {
 	box-shadow: none;
 }
 
+/* the same where nothing can show through (X11 without a compositor) */
+popover#PopupWindow.atl-borderless > contents {
+	border: none;
+}
+
 /* the dim behind a dialog (FLAG_DIM_BEHIND): black behind the faded content of the app's window */
 window.ATL-dim-behind {
 	background-color: black;

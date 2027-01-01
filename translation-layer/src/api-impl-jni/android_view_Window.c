@@ -62,7 +62,8 @@ JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1embedded(JNIEnv *en
 
 JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window)
 {
-	if (GTK_IS_WINDOW(_PTR(window)))
+	/* without a compositor nothing shows through a window: what the app leaves free would be black */
+	if (GTK_IS_WINDOW(_PTR(window)) && gdk_display_is_composited(gtk_widget_get_display(GTK_WIDGET(_PTR(window)))))
 		gtk_widget_add_css_class(GTK_WIDGET(_PTR(window)), "ATL-no-background");
 }
 

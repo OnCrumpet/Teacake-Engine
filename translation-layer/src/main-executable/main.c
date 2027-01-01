@@ -1087,6 +1087,15 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		gtk_window_fullscreen(GTK_WINDOW(window));
 
 	// Load default css stylesheet
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	if (!gdk_display_is_composited(gdk_display_get_default())) {
+		/* X11 without a compositor: the room of a menu's shadow and its round corners would be black */
+		GtkCssProvider *opaque = gtk_css_provider_new();
+		gtk_css_provider_load_from_string(opaque, "popover > contents { box-shadow: none; border-radius: 0; }");
+		gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(opaque), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+		g_object_unref(opaque);
+	}
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	GtkCssProvider *cssProvider = gtk_css_provider_new();
 	gtk_css_provider_load_from_resource(cssProvider, "/com/gitlab/android-translation-layer/android-translation-layer/default-stylesheet.css");
 	gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(cssProvider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
