@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit
 from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
-from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, shaders, splits
+from . import alarms, androidroot, confine, dexopt, diag, i18n, isolation, partners, shaders, splits
 from .microg import GMS, SERVICES
 from .permissions import MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
@@ -50,7 +50,7 @@ RUN_REF = f"{APP_ID}//{_PROFILE}" if PROFILE_RE.fullmatch(_PROFILE) else APP_ID 
 # Another launcher that makes the entries itself says so with APK_STARTER_MENU_ENTRIES=0.
 MENU_ENTRIES = RUN_REF == APP_ID and os.environ.get("APK_STARTER_MENU_ENTRIES") != "0"
 VALUE_OPTIONS = ("--sdk", "--size", "--uri", "--install", "--install-request", "--remove", "--uninstall-request", "--details",
-                 *OPTIONS, "--alarm")
+                 *OPTIONS, "--allow-app", "--alarm", "--partner")
 DISPLAY_VARS = ("WAYLAND_DISPLAY", "DISPLAY")
 
 
@@ -193,7 +193,9 @@ def install_app(paths: Paths, info: ApkInfo, parts: tuple[tuple[str, Path], ...]
     meta = {"package": info.package, "label": info.label, "version_name": info.version_name,
             "version_code": info.version_code, "target_sdk": info.target_sdk, "desktop_id": _desktop_id(info.package),
             "icon_version": ICON_VERSION,
-            "share_types": list(info.share_types)}  # ATL's share sheet offers the app for these (ATLLoadedAppManager)
+            "share_types": list(info.share_types),  # ATL's share sheet offers the app for these (ATLLoadedAppManager)
+            # these spare ATL reading the APK of an app that has nothing to offer
+            "actions": list(info.actions), "authorities": list(info.authorities)}
     if installer:
         meta["installer"] = installer               # ATLLoadedAppManager.recordedInstaller()
     _write_atomic(paths.meta(info.package), json.dumps(meta).encode("utf-8"))
@@ -466,7 +468,15 @@ def remove_app(paths: Paths, pkg: str, purge: bool) -> list[str]:
         dexopt.remove_code(paths, *code)   # often larger than the app
         settings = load_settings(paths.settings())
         if settings.app(pkg).allowed or settings.app(pkg).refused:      # installed again, it asks again, as on Android
-            save_settings(paths.settings(), settings.with_app(pkg, allowed=(), refused=()))
+            settings = settings.with_app(pkg, allowed=(), refused=())
+            save_settings(paths.settings(), settings)
+        key = partners.KEY + pkg                    # what others may do with it does not hold for its successor
+        users = {p: a for p, a in settings.apps.items() if key in (*a.allowed, *a.denied, *a.refused)}
+        for user, a in users.items():
+            settings = settings.with_app(user, **{n: tuple(k for k in getattr(a, n) if k != key)
+                                                  for n in ("allowed", "denied", "refused")})
+        if users:
+            save_settings(paths.settings(), settings)
     if pkg == GMS:                                  # the two parts of microG that no list shows
         for part in SERVICES:
             if part != GMS and paths.apk(part).exists():
@@ -521,6 +531,8 @@ def _parser() -> argparse.ArgumentParser:
     for option in OPTIONS:
         g.add_argument(option, metavar="PACKAGE", help=argparse.SUPPRESS)
     g.add_argument("--alarm", metavar="PACKAGE", help=argparse.SUPPRESS)  # an alarm of the app is due (alarms.py)
+    g.add_argument("--partner", metavar="PACKAGE", help=argparse.SUPPRESS)  # another app uses this one (partners.py)
+    g.add_argument("--allow-app", metavar="PACKAGE:OTHER", help=argparse.SUPPRESS)
     g.add_argument("--wait-alarms", action="store_true", help=argparse.SUPPRESS)  # started at login (alarms.py)
     g.add_argument("--setup-microg-window", action="store_true", help=argparse.SUPPRESS)  # microG offered: the window
     g.add_argument("--setup-aurora", action="store_true",
@@ -631,10 +643,15 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if args.setup_microg_window:
         from . import gui
         return gui.run(paths, env, setup_microg=True)
-    if args.alarm:
-        if not paths.meta(args.alarm).is_file():
+    if args.allow_app:
+        from . import install_request
+        return install_request.allow_app(paths, env, args.allow_app)
+    if quiet := args.alarm or args.partner:
+        if not paths.meta(quiet).is_file():
             return 1
-        return _start(paths, args, None, None, [args.alarm], env)
+        code = _start(paths, args, None, None, [quiet], env)
+        isolation.wait_for_children()
+        return code
     if args.wait_alarms:                                # the desktop starts this at login (alarms.start_at_login())
         _wait_for_alarms(paths, True)
         return 0
@@ -646,6 +663,7 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if not tail:
         parser.error(_("no APK given"))
     code = _start(paths, args, level, target, tail, env)    # why an app did not start is told by main()
+    isolation.wait_for_children()
     _wait_for_alarms(paths)
     return code
 
@@ -759,7 +777,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
         parts = []
     app_id = f"{ENTRY_PREFIX}.{info.package}"
     running = alarms.hold(str(_running_lock(paths, info.package)))      # until the app has ended
-    if running is None and args.alarm:
+    quiet = args.alarm or args.partner
+    if running is None and quiet:
         return 0                                    # the open app sees to its alarms itself
     if running is None and not atl_args and level is None:      # (ATL hands a link over)
         if _show_running(paths, info.package, app_id, env):
@@ -770,6 +789,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     child_env = build_env(paths, info.package, env)
     if args.alarm:
         child_env["ATL_ALARM_START"] = "1"
+    elif args.partner:
+        child_env["ATL_PARTNER_START"] = "1"
     if default_size:                                # an app for portrait only gets a window shaped like a phone
         child_env["ATL_DEFAULT_WINDOW_SIZE"] = "1"
     if Path("/.flatpak-info").is_file():
@@ -792,7 +813,7 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
     ended: dict = {}
     try:
         apart = debug_dir is None and not isolation.enabled(env) and confine.enabled(env)
-        if not args.alarm and info.target_sdk is not None and info.target_sdk < 23:
+        if not quiet and info.target_sdk is not None and info.target_sdk < 23:
             _allow_first(paths, info, env, apart)
         denied = _ask_later(paths, info, child_env, apart)
         if debug_dir is not None:
@@ -805,7 +826,8 @@ def _start(paths: Paths, args, level: str | None, into: Path | None, tail: list[
             opened = [Path(unquote(urlsplit(a[6:]).path)) for a in atl_args if a.startswith("--uri=file:")]
             def microphone() -> bool:              # asked for each recording: the user may change it meanwhile
                 return MICROPHONE in load_settings(paths.settings()).app(info.package).allowed
-            with confine.Confined(paths, info, app_id, env, denied, opened, child_env, microphone) as confined:
+            with confine.Confined(paths, info, app_id, env, denied, opened, child_env, microphone,
+                                  running is not None) as confined:
                 def renew() -> tuple[dict[str, str], Callable[[], None] | None]:
                     confined.renew(_ask_later(paths, info, child_env, True))
                     return confined.child_env(child_env), confined.apply

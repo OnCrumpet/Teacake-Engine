@@ -1316,6 +1316,19 @@ msgid ""
 msgstr ""
 "{app} zawiera kod tylko dla procesorów ARM i nie działa na tym komputerze."
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use {other}?"
+msgstr "Zezwolić aplikacji {app} na używanie {other}?"
+
+#: src/apk_starter/install_request.py
+msgid "The two apps can then work together and pass things to each other."
+msgstr "Obie aplikacje będą mogły współpracować i wymieniać dane."
+
+#: src/apk_starter/gui.py
+msgid "Uses other apps"
+msgstr "Używa innych aplikacji"
+
 #~ msgid "Options"
 #~ msgstr "Opcje"
 

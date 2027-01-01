@@ -180,7 +180,8 @@ def cached_apk_info(paths: Paths, apk: Path, lang: str | None,
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     info = read(apk, lang)
-    d = {k: v for k, v in dataclasses.asdict(info).items() if k not in ("path", "icon", "link_filters", "share_types")}
+    d = {k: v for k, v in dataclasses.asdict(info).items() if k not in ("path", "icon", "link_filters", "share_types", "actions",
+                                                                "authorities")}
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")

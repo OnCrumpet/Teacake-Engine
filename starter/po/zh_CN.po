@@ -1268,6 +1268,19 @@ msgid ""
 "computer."
 msgstr "{app} 只包含适用于 ARM 处理器的代码，无法在这台电脑上运行。"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use {other}?"
+msgstr "允许 {app} 使用 {other} 吗?"
+
+#: src/apk_starter/install_request.py
+msgid "The two apps can then work together and pass things to each other."
+msgstr "这两个应用可以协同工作并相互传递数据。"
+
+#: src/apk_starter/gui.py
+msgid "Uses other apps"
+msgstr "使用其他应用"
+
 #~ msgid "Options"
 #~ msgstr "选项"
 

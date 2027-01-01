@@ -35,6 +35,8 @@ class ApkInfo:
     icon: bytes | None
     link_filters: tuple[LinkFilter, ...] = ()      # for the menu entry's MimeType (links opened in the app)
     share_types: tuple[str, ...] = ()               # likewise: files it takes shared (ACTION_SEND)
+    actions: tuple[str, ...] = ()                   # of all intent filters
+    authorities: tuple[str, ...] = ()               # of all providers
     permissions: tuple[str, ...] = ()               # <uses-permission>, for the switches in the window
     uses_gms: bool = False                          # built with Google Play Services (microG offered)
     web_page: bool = False                          # a web page packed as an app (trusted web activity)
@@ -138,6 +140,8 @@ def read_apk_info(path: Path, lang: str | None = None) -> ApkInfo:
                 icon=icon,
                 link_filters=m.link_filters,
                 share_types=m.share_types,
+                actions=m.actions,
+                authorities=m.authorities,
                 permissions=m.permissions,
                 uses_gms=m.uses_gms,
                 web_page=m.web_page,

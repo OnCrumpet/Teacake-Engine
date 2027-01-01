@@ -213,7 +213,7 @@ class Confined(isolation.Sandbox):
 
     def __init__(self, paths: Paths, info: ApkInfo, app_id: str, env: Mapping[str, str], denied: Iterable[str],
                  files: Iterable[Path] = (), graphics: Mapping[str, str] | None = None,
-                 microphone: Callable[[], bool] = lambda: False):
+                 microphone: Callable[[], bool] = lambda: False, alone: bool = True):
         super().__init__(paths, info.package, app_id, env)
         self.graphics = graphics or env         # the app's environment, which chooses GTK's renderer
         self.info, self.denied, self.files = info, tuple(denied), tuple(files)
@@ -221,6 +221,7 @@ class Confined(isolation.Sandbox):
         name = secrets.token_hex(8)
         self.relay, self.bus, self.sound = (self.sockets / f"{name}.{end}" for end in ("relay", "bus", "sound"))
         self.microphone = microphone
+        self.alone = alone                      # False: the app runs already and only gets a link from this start
         self._sound: sound.Sound | None = None
         self.saved: Path | None = None          # the app's folder in Downloads
         self.apply: Callable[[], None] | None = None
@@ -242,6 +243,8 @@ class Confined(isolation.Sandbox):
         shaders.copy_to(self.paths, self.graphics, self.home / "cache")
         self._start_proxy()
         self._start_relay()
+        if self.alone:
+            self.partners.open()
         if self._proxy is not None and (real := sound.server(self.env)) is not None:
             self._sound = sound.Sound(self.sound, real, self.microphone)
         if self._proxy is not None and landlock_version() < SOCKETS:

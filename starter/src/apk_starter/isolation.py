@@ -31,6 +31,7 @@ import threading
 from collections.abc import Mapping
 from pathlib import Path
 
+from . import partners
 from .apkinfo import PACKAGE_RE
 from .microg import SERVICES
 from .paths import Paths
@@ -54,6 +55,15 @@ DESKTOP_CONFIG = ("gtk-4.0", "gtk-3.0/assets", "kdeglobals", "kwinrc", "breezerc
 USER_DIRS = (("DOWNLOAD", False), ("PICTURES", True), ("DOCUMENTS", True), ("MUSIC", True), ("VIDEOS", True))
 MAX_REQUEST = 1 << 16
 MAX_FDS = 64
+
+
+# the apps this one started (launch, partners.py): the Flatpak instance, and every process in it, ends with the Starter
+children: list[subprocess.Popen] = []
+
+
+def wait_for_children() -> None:
+    for child in children:
+        child.wait()
 
 
 def enabled(env: Mapping[str, str]) -> bool:
@@ -85,7 +95,8 @@ class Sandbox:
         self._proxy: subprocess.Popen | None = None
         self._proxy_ready = -1
         self._relay: socket.socket | None = None
-        self._asking = threading.Lock()
+        self._asking, self._partner_lock = threading.Lock(), threading.Lock()
+        self.partners = partners.Partners(paths, pkg, self.sockets, env, children.append)
         self.bus = self.sockets / f"{os.getpid()}.bus"
         self.relay = self.sockets / f"{os.getpid()}.relay"
 
@@ -193,6 +204,7 @@ class Sandbox:
         return [*out, *cmd]
 
     def close(self) -> None:
+        self.partners.close()
         if self._relay is not None:
             self._relay.close()
             self._relay = None
@@ -261,7 +273,12 @@ class Sandbox:
         try:
             with conn:
                 request, fds = _receive(conn)
-                rc = self.spawn(request, fds, conn) if "spawn" in request else self.run_request(request, fds)
+                if "spawn" in request:
+                    rc = self.spawn(request, fds, conn)
+                elif "partner" in request or "partners" in request:
+                    rc = self.partner(request, fds)
+                else:
+                    rc = self.run_request(request, fds)
                 conn.sendall(rc.to_bytes(4, "little", signed=True))
         except (OSError, ValueError) as e:
             print(f"apk-starter: request of {self.pkg} refused: {e}", file=sys.stderr, flush=True)
@@ -271,6 +288,17 @@ class Sandbox:
 
     def spawn(self, request: dict, fds: list[int], caller: socket.socket) -> int:
         raise ValueError("no processes for WebKit here")            # see confine.py
+
+    def partner(self, request: dict, fds: list[int]) -> int:
+        """«partners»: the app takes connections of other apps at the other end of the socket it gives. «partner»: it wants
+        one to this other app."""
+        if len(fds) != 1:
+            raise ValueError("malformed request")
+        if "partners" in request:
+            self.partners.listen(fds[0])
+            return 0
+        with self._partner_lock:                                # one question at a time
+            return self.partners.connect(request["partner"], request.get("window"), fds[0])
 
     def run_request(self, request: dict, fds: list[int]) -> int:
         """One request of the app (its stdout and stderr are fds[0:2], install files fds[2:]): exit status."""
@@ -312,8 +340,8 @@ class Sandbox:
             # another app, in a sandbox of its own: started and not waited for, like ATL's ProcessBuilder.start()
             env.pop("ATL_INSTALLER_PACKAGE")
             env.pop("ATL_INSTALLER_LABEL", None)
-            subprocess.Popen([program, *argv], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                             start_new_session=True)
+            children.append(subprocess.Popen([program, *argv], env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                             start_new_session=True))
             return 0
         raise ValueError(f"not a request of an app: {argv[:1]}")
 

@@ -1,0 +1,118 @@
+"""Two apps that use each other: the user is asked, the other app hears who calls, and nobody else gets in."""
+import json
+import os
+import socket
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from apk_starter import partners
+
+A, B = "org.example.a", "org.example.b"
+
+
+@pytest.fixture
+def two(tmp_path, monkeypatch):
+    """The Starters of two apps; the answers to the questions come from `answers`."""
+    (tmp_path / "apps").mkdir()
+    for pkg in (A, B):
+        (tmp_path / "apps" / f"{pkg}.json").write_text("{}")
+    sockets = tmp_path / "s"
+    sockets.mkdir()
+    paths = SimpleNamespace(meta=lambda p: tmp_path / "apps" / f"{p}.json", program=lambda: Path("/bin/apk-starter"))
+    asked, answers, started = [], [0], []
+
+    def run(argv, **kw):
+        asked.append(argv[1:])
+        return SimpleNamespace(returncode=answers[0])
+
+    monkeypatch.setattr(partners.subprocess, "run", run)
+    a, b = (partners.Partners(paths, p, sockets, {}, started.append) for p in (A, B))
+    yield SimpleNamespace(a=a, b=b, asked=asked, answers=answers, started=started, sockets=sockets)
+    a.close()
+    b.close()
+
+
+def listen(side):
+    """The app's own end of the socket on which it hears of other apps."""
+    mine, its = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    mine.settimeout(5)
+    side.listen(its.fileno())
+    its.close()
+    return mine
+
+
+def test_connects_and_names_the_caller(two):
+    two.b.open()
+    ear = listen(two.b)
+    mine, its = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    assert two.a.connect(B, "x11:1", its.fileno()) == partners.CONNECTED
+    assert two.asked == [["--allow-app", f"{A}:{B}@x11:1"]]
+    data, fds, _f, _a = socket.recv_fds(ear, 4096, 1)
+    assert json.loads(data) == {"from": A}
+    with socket.socket(fileno=fds[0]) as end:
+        end.send(b"hello")
+    assert mine.recv(10) == b"hello"
+
+
+def test_refused_by_the_user(two):
+    two.b.open()
+    two.answers[0] = partners.REFUSED
+    assert two.a.connect(B, None, 0) == partners.REFUSED
+    assert two.a.connect(B, None, 0) == partners.REFUSED and len(two.asked) == 1     # an app that tries again at once
+    two.a._refused.clear()
+    two.answers[0] = 1
+    assert two.a.connect(B, None, 0) == partners.FAILED
+
+
+@pytest.mark.parametrize("other", [None, 5, "", "../b", A, "org.example.none", "com.google.android.gms"])
+def test_no_question_for_what_is_no_other_app(two, other):
+    assert two.a.connect(other, None, 0) == partners.FAILED
+    assert two.asked == []
+
+
+def test_window_name_is_one_word_or_left_out(two, monkeypatch):
+    monkeypatch.setattr(two.a, "_knock", lambda *a: True)
+    for window in ("a\nb", "x" * 300, 7, None):
+        two.a.connect(B, window, 0)
+        assert two.asked[-1][1] == f"{A}:{B}@"
+
+
+def test_starts_the_other_app_if_it_is_not_open(two, monkeypatch):
+    ears = []
+
+    def popen(argv, **kw):
+        assert argv[1:] == ["--partner", B]
+        two.b.open()
+        ears.append(listen(two.b))
+        return SimpleNamespace(poll=lambda: None)
+
+    monkeypatch.setattr(partners.subprocess, "Popen", popen)
+    _mine, its = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    assert two.a.connect(B, None, its.fileno()) == partners.CONNECTED
+    assert len(two.started) == 1
+
+
+def test_door_takes_only_well_formed_callers(two):
+    two.b.open()
+    ear = listen(two.b)
+    ear.settimeout(0.3)
+    door = two.sockets / (two.sockets / f"{B}.open").read_text()
+    for message, n in ((b"{}", 1), (b"no json", 1), (b'{"from": "../x"}', 1), (b'{"from": "org.example.a"}', 0)):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as s:
+            s.connect(str(door))
+            r, w = os.pipe()
+            socket.send_fds(s, [message], [r][:n])
+            assert s.recv(2) == b""
+            os.close(r)
+            os.close(w)
+    with pytest.raises(TimeoutError):
+        ear.recv(10)
+
+
+def test_closed_door_leaves_nothing(two):
+    two.b.open()
+    two.b.close()
+    assert list(two.sockets.iterdir()) == []
