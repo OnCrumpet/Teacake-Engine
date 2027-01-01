@@ -112,6 +112,10 @@ public abstract class Service extends ContextWrapper implements android.content.
 		return foreground ? foregroundServiceType : 0;
 	}
 
+	public final boolean atl_isForeground() {
+		return foreground;
+	}
+
 	private void setForeground(boolean foreground) {
 		if (this.foreground == foreground)
 			return;
