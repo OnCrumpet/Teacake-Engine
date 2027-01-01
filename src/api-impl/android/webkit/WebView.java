@@ -830,7 +830,28 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	// undo the android-asset:// rewrite (see loadUrl()), apps expect the URL they loaded
 	private static String internalToAppUrl(String url) {
-		return url != null ? url.replace("android-asset:///assets/", "file:///android_asset/") : null;
+		return url != null ? url.replace("android-asset:///assets/", "file:///android_asset/").replace("android-asset:///android_res/", "file:///android_res/") : null;
+	}
+
+	private static String internalToAssetUrl(String url) {
+		return url.replace("file:///android_asset/", "android-asset:///assets/").replace("file:///android_res/", "android-asset:///android_res/");
+	}
+
+	/* to be used by native code: the APK's file behind file:///android_res/TYPE/NAME.EXTENSION (the extension does not
+	 * count, as on Android), or null */
+	@Export
+	String internalGetResourceFile(String path) {
+		String[] parts = path.split("/");
+		if (parts.length != 2)
+			return null;
+		int dot = parts[1].indexOf('.');
+		android.content.res.Resources res = getContext().getResources();
+		int id = res.getIdentifier(dot >= 0 ? parts[1].substring(0, dot) : parts[1], parts[0], getContext().getPackageName());
+		if (id == 0)
+			return null;
+		android.util.TypedValue value = new android.util.TypedValue();
+		res.getValue(id, value, true);
+		return value.type == android.util.TypedValue.TYPE_STRING ? value.string.toString() : null;
 	}
 
 	/* to be used by native code, on a thread of its own (as on Android): asked by the web process before each
@@ -921,6 +942,9 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	@Export
 	void internalTitle(String title) {
+		/* a page without a title has its address for one */
+		if (title != null && title.startsWith("android-asset:"))
+			title = internalToAppUrl(title);
 		if (webChromeClient != null)
 			webChromeClient.onReceivedTitle(this, title);
 	}
@@ -2041,9 +2065,9 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 			mimeType = mimeType.substring(0, mimeType.indexOf(";"));
 		}
 		// webkit doesn't allow overwriting the file:// uri scheme. So we replace it with the android-asset:// scheme
-		data = data.replace("file:///android_asset/", "android-asset:///assets/");
+		data = internalToAssetUrl(data);
 		// relative URLs in the document are resolved against the base URL, so it needs the same treatment
-		baseUrl = baseUrl.replace("file:///android_asset/", "android-asset:///assets/");
+		baseUrl = internalToAssetUrl(baseUrl);
 		/* Chromium shows the data under any base URL. WebKit refuses a document whose URL is an about: URL other than
 		 * about:blank and about:srcdoc ("The URL can't be shown") and leaves the page empty, so its scripts never run
 		 * (Google UMP passes "about:blank/"). Such a page gets about:blank, which resolves no relative URL either. */
@@ -2098,7 +2122,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 			return;
 		}
 		// webkit doesn't allow overwriting the file:// uri scheme. So we replace it with the android-asset:// scheme
-		url = url.replace("file:///android_asset/", "android-asset:///assets/");
+		url = internalToAssetUrl(url);
 		native_loadUrl(webkitWidget(), url);
 	}
 
@@ -2157,7 +2181,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		}
 		if (isDestroyed())
 			return;
-		url = url.replace("file:///android_asset/", "android-asset:///assets/");
+		url = internalToAssetUrl(url);
 		String[] headers = new String[additionalHttpHeaders.size() * 2];
 		int i = 0;
 		for (Map.Entry<String, String> header : additionalHttpHeaders.entrySet()) {

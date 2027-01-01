@@ -596,6 +596,26 @@ public class BitmapFactory {
 			tempStorage = opts.inTempStorage;
 		if (tempStorage == null)
 			tempStorage = new byte[DECODE_BUFFER_SIZE];
+		if (opts != null && opts.inJustDecodeBounds) {
+			java.io.ByteArrayOutputStream read = new java.io.ByteArrayOutputStream();
+			try {
+				android.atl.ImageHeader header = android.atl.ImageHeader.read(is, read);
+				if (header != null) {
+					opts.outWidth = header.width;
+					opts.outHeight = header.height;
+					opts.outMimeType = header.mimeType;
+					opts.outConfig = opts.inPreferredConfig == Bitmap.Config.RGB_565 && header.opaque ? Bitmap.Config.RGB_565
+					    : opts.inPreferredConfig == Bitmap.Config.ALPHA_8 && header.gray ? Bitmap.Config.ALPHA_8 : Bitmap.Config.ARGB_8888;
+					return null;
+				}
+			} catch (java.io.IOException e) {
+				/* as below: no image */
+			}
+			is = new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(read.toByteArray()), new java.io.FilterInputStream(is) {
+				@Override
+				public void close() {} /* the stream stays the app's */
+			});
+		}
 		/* the 9-patch chunk of a PNG goes with the Bitmap, as AOSP's decoder does (getNinePatchChunk()) */
 		final byte[][] ninePatchChunk = new byte[1][];
 		final long texture = nativeDecodeStream(is, tempStorage, outPadding, opts, ninePatchChunk);
@@ -604,6 +624,7 @@ public class BitmapFactory {
 			if (opts != null) {
 				opts.outWidth = -1;
 				opts.outHeight = -1;
+				opts.outMimeType = null;
 			}
 			return null;
 		}

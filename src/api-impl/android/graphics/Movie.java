@@ -32,10 +32,14 @@ import java.io.InputStream;
  */
 @Deprecated
 public class Movie {
+	private static final long MAX_PIXELS = 64L << 20;
+
 	private static final class Frame {
 		int left, top, width, height;
 		int[] colors; /* the colour table of the frame, ARGB; null: none */
-		byte[] pixels; /* width * height indices into the table, rows in image order */
+		byte[] file; /* the GIF */
+		int data; /* where the compressed data lie in it: the code size, then blocks */
+		boolean interlaced;
 		int delay; /* milliseconds */
 		boolean transparent;
 		int transparentIndex = -1;
@@ -43,7 +47,7 @@ public class Movie {
 	}
 
 	private final int mWidth, mHeight;
-	private final int mBackground; /* ARGB of the logical screen's background colour, 0: none */
+	private int mBackground; /* ARGB of the logical screen's background colour, 0: none */
 	private final Frame[] mFrames;
 	private final int mDuration;
 	private int mCurrTime = 0; /* AOSP: fCurrTime */
@@ -52,6 +56,7 @@ public class Movie {
 	private int[] mCanvas; /* the composed image */
 	private int[] mBackup; /* for "restore to previous" */
 	private int mPaintingColor;
+	private int mRepeatCount = 0;
 	private Bitmap mBitmap;
 
 	private Movie(int width, int height, int background, Frame[] frames) {
@@ -106,6 +111,36 @@ public class Movie {
 		}
 		mCurrIndex = mFrames.length - 1;
 		return true;
+	}
+
+	/** @hide for android.atl.AnimatedImage: as Skia's GIF codec, which leaves the background transparent. null if the file is damaged */
+	public static Movie decodeForAnimation(byte[] data) {
+		Movie movie = decodeByteArray(data, 0, data.length);
+		if (movie != null)
+			movie.mBackground = 0;
+		return movie;
+	}
+
+	/** @hide */
+	public int getFrameCount() {
+		return mFrames.length;
+	}
+
+	/** @hide milliseconds */
+	public int getFrameDelay(int index) {
+		return mFrames[index].delay;
+	}
+
+	/** @hide how often the file wants to be shown again after the first time, -1: without end */
+	public int getRepeatCount() {
+		return mRepeatCount;
+	}
+
+	/** @hide the composed image, ARGB, valid until the next call */
+	public int[] composeFrame(int index) {
+		mCurrIndex = index;
+		compose();
+		return mCanvas;
 	}
 
 	/** Draw the movie at (x, y), with the paint, if any */
@@ -192,11 +227,12 @@ public class Movie {
 	private void drawFrame(Frame f) {
 		if (f.colors == null)
 			return;
+		byte[] pixels = pixels(f);
 		int w = Math.min(f.width, mWidth - f.left);
 		int h = Math.min(f.height, mHeight - f.top);
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
-				int index = f.pixels[y * f.width + x] & 0xFF;
+				int index = pixels[y * f.width + x] & 0xFF;
 				if (index != f.transparentIndex && index < f.colors.length)
 					mCanvas[(f.top + y) * mWidth + f.left + x] = f.colors[index];
 			}
@@ -269,6 +305,7 @@ public class Movie {
 		/* the graphic control extension applies to the next image */
 		int delay = 0, disposal = 0, transparentIndex = -1;
 		boolean transparent = false;
+		int repeat = 0;
 		while (p < end) {
 			int block = d[p++] & 0xFF;
 			if (block == 0x3B) /* trailer */
@@ -281,6 +318,12 @@ public class Movie {
 					disposal = (packed >> 2) & 7;
 					delay = u16(d, p + 2) * 10;
 					transparentIndex = transparent ? d[p + 4] & 0xFF : -1;
+				}
+				/* how often to show it again, 0: without end */
+				if (label == 0xFF && (d[p] & 0xFF) == 11 && new String(d, p + 1, 11, java.nio.charset.StandardCharsets.ISO_8859_1).matches("NETSCAPE2\\.0|ANIMEXTS1\\.0")
+				    && (d[p + 12] & 0xFF) == 3 && d[p + 13] == 1) {
+					int count = u16(d, p + 14);
+					repeat = count == 0 ? -1 : count;
 				}
 				while (p < end && d[p] != 0) /* sub-blocks */
 					p += (d[p] & 0xFF) + 1;
@@ -299,17 +342,14 @@ public class Movie {
 					f.colors = colorTable(d, p, size);
 					p += size * 3;
 				}
-				int minCode = d[p++] & 0xFF;
-				ByteArrayOutputStream data = new ByteArrayOutputStream();
-				while (p < end && d[p] != 0) {
-					int n = d[p] & 0xFF;
-					data.write(d, p + 1, Math.min(n, end - p - 1));
-					p += n + 1;
-				}
+				f.file = d;
+				f.data = p++;
+				f.interlaced = (iflags & 0x40) != 0;
+				if ((long)f.width * f.height > MAX_PIXELS)
+					return null;
+				while (p < end && d[p] != 0)
+					p += (d[p] & 0xFF) + 1;
 				p++;
-				f.pixels = lzw(data.toByteArray(), minCode, f.width * f.height);
-				if ((iflags & 0x40) != 0)
-					f.pixels = deinterlace(f.pixels, f.width, f.height);
 				f.delay = delay;
 				f.disposal = disposal;
 				f.transparent = transparent;
@@ -323,12 +363,30 @@ public class Movie {
 				return null;
 			}
 		}
-		if (frames.isEmpty() || width <= 0 || height <= 0)
+		if (frames.isEmpty() || width <= 0 || height <= 0 || (long)width * height > MAX_PIXELS)
 			return null;
 		int background = 0;
 		if (global != null && backgroundIndex < global.length)
 			background = global[backgroundIndex];
-		return new Movie(width, height, background, frames.toArray(new Frame[0]));
+		Movie movie = new Movie(width, height, background, frames.toArray(new Frame[0]));
+		movie.mRepeatCount = repeat;
+		return movie;
+	}
+
+	/* width * height indices into the colour table, rows in image order. Unpacked for each drawing: kept, the frames
+	 * of a long animation take many times the size of the file */
+	private static byte[] pixels(Frame f) {
+		byte[] d = f.file;
+		int p = f.data;
+		int minCode = d[p++] & 0xFF;
+		ByteArrayOutputStream data = new ByteArrayOutputStream();
+		while (p < d.length && d[p] != 0) {
+			int n = d[p] & 0xFF;
+			data.write(d, p + 1, Math.min(n, d.length - p - 1));
+			p += n + 1;
+		}
+		byte[] pixels = lzw(data.toByteArray(), minCode, f.width * f.height);
+		return f.interlaced ? deinterlace(pixels, f.width, f.height) : pixels;
 	}
 
 	private static byte[] lzw(byte[] in, int minCode, int count) {

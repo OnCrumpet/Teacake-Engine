@@ -517,6 +517,11 @@ public class Drawable {
 				drawable.inflate(resources, parser, attrs, theme);
 				return drawable;
 			}
+			case "animated-image": {
+				AnimatedImageDrawable drawable = new AnimatedImageDrawable();
+				drawable.inflate(resources, parser, attrs, theme);
+				return drawable;
+			}
 			case "animated-vector": {
 				AnimatedVectorDrawable drawable = new AnimatedVectorDrawable();
 				drawable.inflate(resources, parser, attrs, theme);

@@ -44,6 +44,10 @@ public final class ImageDecoder implements AutoCloseable {
 	public static abstract class Source {
 		private Source() {}
 
+		/* of a resource: what its size refers to */
+		android.content.res.Resources mResources;
+		int mDensity = Bitmap.DENSITY_NONE;
+
 		abstract InputStream open() throws IOException;
 	}
 
@@ -124,10 +128,10 @@ public final class ImageDecoder implements AutoCloseable {
 		}
 
 		/**
-		 * Whether the image is animated. Only still images are decoded here.
+		 * Whether the image is animated.
 		 */
 		public boolean isAnimated() {
-			return false;
+			return mDecoder.mAnimated;
 		}
 
 		/**
@@ -202,6 +206,7 @@ public final class ImageDecoder implements AutoCloseable {
 	private final int mWidth;
 	private final int mHeight;
 	private final String mMimeType;
+	private boolean mAnimated;
 	private int mDesiredWidth;
 	private int mDesiredHeight;
 	private int mAllocator = ALLOCATOR_DEFAULT;
@@ -250,7 +255,16 @@ public final class ImageDecoder implements AutoCloseable {
 
 	/** Create a new {@link Source Source} from a resource. */
 	public static Source createSource(final android.content.res.Resources res, final int resId) {
-		return new StreamSource(() -> res.openRawResource(resId));
+		Source source = new StreamSource(() -> res.openRawResource(resId));
+		source.mResources = res;
+		try {
+			android.util.TypedValue value = new android.util.TypedValue();
+			res.getValue(resId, value, true);
+			source.mDensity = resourceDensity(value);
+		} catch (android.content.res.Resources.NotFoundException e) {
+			/* open() throws it */
+		}
+		return source;
 	}
 
 	/** Create a new {@link Source Source} from a {@link android.net.Uri}. */
@@ -493,6 +507,7 @@ public final class ImageDecoder implements AutoCloseable {
 
 		ImageDecoder decoder = new ImageDecoder(decoded.getWidth(), decoded.getHeight(), opts.outMimeType);
 		if (listener != null) {
+			decoder.mAnimated = openAnimated(src) != null;
 			listener.onHeaderDecoded(decoder, new ImageInfo(decoder), src);
 		}
 		if (decoder.mDesiredWidth != decoder.mWidth || decoder.mDesiredHeight != decoder.mHeight) {
@@ -531,15 +546,79 @@ public final class ImageDecoder implements AutoCloseable {
 		return decoded;
 	}
 
+	/** @hide the Bitmap density of a file that a resource names */
+	public static int resourceDensity(android.util.TypedValue value) {
+		if (value.density == android.util.TypedValue.DENSITY_DEFAULT)
+			return android.util.DisplayMetrics.DENSITY_DEFAULT;
+		return value.density == android.util.TypedValue.DENSITY_NONE ? Bitmap.DENSITY_NONE : value.density;
+	}
+
+	/* the frames of an animated image, null for a still */
+	private static android.atl.AnimatedImage openAnimated(Source src) throws IOException {
+		try (InputStream is = src.open()) {
+			return android.atl.AnimatedImage.decode(is);
+		}
+	}
+
 	public static Drawable decodeDrawable(Source src, OnHeaderDecodedListener listener) throws IOException {
 		if (listener == null) {
 			throw new IllegalArgumentException("listener cannot be null! "
 			                                   + "Use decodeDrawable(Source) to not have a listener");
 		}
-		return new BitmapDrawable(decodeBitmapImpl(src, listener));
+		return decodeDrawableImpl(src, listener);
 	}
 
 	public static Drawable decodeDrawable(Source src) throws IOException {
-		return new BitmapDrawable(decodeBitmapImpl(src, null));
+		return decodeDrawableImpl(src, null);
+	}
+
+	private static Drawable decodeDrawableImpl(Source src, OnHeaderDecodedListener listener) throws IOException {
+		android.atl.AnimatedImage image = openAnimated(src);
+		if (image == null) {
+			Bitmap bitmap = decodeBitmapImpl(src, listener);
+			if (src.mResources == null)
+				return new BitmapDrawable(bitmap);
+			bitmap.setDensity(src.mDensity);
+			return new BitmapDrawable(src.mResources, bitmap);
+		}
+		ImageDecoder decoder = new ImageDecoder(image.getWidth(), image.getHeight(), image.getMimeType());
+		decoder.mAnimated = true;
+		if (listener != null)
+			listener.onHeaderDecoded(decoder, new ImageInfo(decoder), src);
+		/* AOSP ImageDecoder.decodeDrawableImpl() */
+		if (decoder.mUnpremultipliedRequired)
+			throw new IllegalStateException("Cannot decode a Drawable with unpremultiplied pixels!");
+		if (decoder.mMutable)
+			throw new IllegalStateException("Cannot decode a mutable Drawable!");
+		int width = decoder.mDesiredWidth, height = decoder.mDesiredHeight;
+		Rect crop = decoder.mCropRect != null ? new Rect(decoder.mCropRect) : null;
+		checkSubset(width, height, crop);
+		android.graphics.Picture picture = null;
+		if (decoder.mPostProcessor != null) {
+			picture = new android.graphics.Picture();
+			decoder.mPostProcessor.onPostProcess(crop != null ? picture.beginRecording(crop.width(), crop.height())
+			                                                  : picture.beginRecording(width, height));
+			picture.endRecording();
+		}
+		return newAnimatedDrawable(image, width, height, crop, picture, src.mResources, src.mDensity);
+	}
+
+	private static Drawable newAnimatedDrawable(android.atl.AnimatedImage image, int width, int height, Rect crop, android.graphics.Picture picture,
+	                                            android.content.res.Resources res, int density) {
+		if (res != null && density != Bitmap.DENSITY_NONE) {
+			int target = res.getDisplayMetrics().densityDpi;
+			width = Bitmap.scaleFromDensity(width, density, target);
+			height = Bitmap.scaleFromDensity(height, density, target);
+			if (crop != null)
+				crop.set(Bitmap.scaleFromDensity(crop.left, density, target), Bitmap.scaleFromDensity(crop.top, density, target),
+				         Bitmap.scaleFromDensity(crop.right, density, target), Bitmap.scaleFromDensity(crop.bottom, density, target));
+		}
+		return new android.graphics.drawable.AnimatedImageDrawable(image, width, height, crop, picture);
+	}
+
+	/** @hide for Resources: an AnimatedImageDrawable, or null if the stream holds a still */
+	public static Drawable decodeAnimatedResource(android.content.res.Resources res, InputStream is, int density) throws IOException {
+		android.atl.AnimatedImage image = android.atl.AnimatedImage.decode(is);
+		return image != null ? newAnimatedDrawable(image, image.getWidth(), image.getHeight(), null, null, res, density) : null;
 	}
 }

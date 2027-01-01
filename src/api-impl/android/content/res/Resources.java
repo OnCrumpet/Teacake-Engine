@@ -2545,7 +2545,15 @@ public class Resources {
 						InputStream is = mAssets.openNonAsset(
 						    value.assetCookie, file, AssetManager.ACCESS_STREAMING);
 						//                System.out.println("Opened file " + file + ": " + is);
-						dr = Drawable.createFromResourceStream(this, value, is, file, null);
+						/* AOSP decodes each of these files with ImageDecoder, so a moving picture is an
+						 * AnimatedImageDrawable (Memetro) */
+						if (file.endsWith(".gif") || file.endsWith(".webp")) {
+							dr = android.graphics.ImageDecoder.decodeAnimatedResource(this, is, android.graphics.ImageDecoder.resourceDensity(value));
+							if (dr == null)
+								is.reset();
+						}
+						if (dr == null)
+							dr = Drawable.createFromResourceStream(this, value, is, file, null);
 						is.close();
 						//                System.out.println("Created stream: " + dr);
 					} catch (Exception e) {

@@ -602,14 +602,20 @@ public final class AssetManager implements AutoCloseable {
 			mAsset = asset;
 			mLength = getAssetLength(asset);
 		}
+		/* a stream used after close() fails, it does not end the app */
+		private long open() throws IOException {
+			if (mAsset == 0)
+				throw new IOException("AssetInputStream is closed");
+			return mAsset;
+		}
 		public final int read() throws IOException {
-			return readAssetChar(mAsset);
+			return readAssetChar(open());
 		}
 		public final boolean markSupported() {
 			return true;
 		}
 		public final int available() throws IOException {
-			long len = getAssetRemainingLength(mAsset);
+			long len = getAssetRemainingLength(open());
 			return len > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int)len;
 		}
 		public final void close() throws IOException {
@@ -622,19 +628,20 @@ public final class AssetManager implements AutoCloseable {
 			}
 		}
 		public final void mark(int readlimit) {
-			mMarkPos = seekAsset(mAsset, 0, 0);
+			if (mAsset != 0)
+				mMarkPos = seekAsset(mAsset, 0, 0);
 		}
 		public final void reset() throws IOException {
-			seekAsset(mAsset, mMarkPos, -1);
+			seekAsset(open(), mMarkPos, -1);
 		}
 		public final int read(byte[] b) throws IOException {
-			return readAsset_internal(mAsset, b, 0, b.length);
+			return readAsset_internal(open(), b, 0, b.length);
 		}
 		public final int read(byte[] b, int off, int len) throws IOException {
-			return readAsset_internal(mAsset, b, off, len);
+			return readAsset_internal(open(), b, off, len);
 		}
 		public final long skip(long n) throws IOException {
-			long pos = seekAsset(mAsset, 0, 0);
+			long pos = seekAsset(open(), 0, 0);
 			if ((pos + n) > mLength) {
 				n = mLength - pos;
 			}

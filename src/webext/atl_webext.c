@@ -47,6 +47,11 @@ static gboolean send_request_cb(WebKitWebPage *page, WebKitURIRequest *request, 
 		webkit_uri_request_set_uri(request, asset);
 		return FALSE;
 	}
+	if (g_str_has_prefix(uri, "file:///android_res/")) {
+		g_autofree char *resource = g_strconcat("android-asset://", uri + strlen("file://"), NULL);
+		webkit_uri_request_set_uri(request, resource);
+		return FALSE;
+	}
 	if (!connection || redirected_response || !(g_str_has_prefix(uri, "http:") || g_str_has_prefix(uri, "https:")))
 		return FALSE;
 	const char *method = webkit_uri_request_get_http_method(request);

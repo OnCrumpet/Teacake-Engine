@@ -42,7 +42,7 @@ static GtkWidget *web_view_wrapper(GtkWidget *web_view)
 }
 
 /* What an android-asset: URL's path names; its length goes to *size. android-asset:/// stands in for file:/// (see
- * WebView.loadUrl()). Only file:///android_asset/ is backed by the APK. Anything else, e.g. an absolute path resolved
+ * WebView.loadUrl()). Only file:///android_asset/ and file:///android_res/ are backed by the APK. Anything else, e.g. an absolute path resolved
  * against an asset base URL, is a local file, as on Android. A page names its assets with that absolute path too
  * (<link href="/android_asset/style.css">). */
 static GInputStream *asset_open(JNIEnv *env, jobject this, const char *path, goffset *size, gboolean *is_asset, GError **error)
@@ -50,7 +50,27 @@ static GInputStream *asset_open(JNIEnv *env, jobject this, const char *path, gof
 	g_autofree gchar *asset_path = g_str_has_prefix(path, "/android_asset/") ? g_strconcat("/assets/", path + strlen("/android_asset/"), NULL) : NULL;
 	if (asset_path)
 		path = asset_path;
-	*is_asset = g_str_has_prefix(path, "/assets/");
+	/* file:///android_res/raw/index.html (uapp) */
+	g_autofree gchar *resource_path = NULL;
+	if (g_str_has_prefix(path, "/android_res/")) {
+		jstring name = _JSTRING(path + strlen("/android_res/"));
+		jstring file = J__WebView__internalGetResourceFile(env, this, name);
+		if ((*env)->ExceptionCheck(env))
+			(*env)->ExceptionClear(env);
+		const char *chars = file ? (*env)->GetStringUTFChars(env, file, NULL) : NULL;
+		if (chars) {
+			resource_path = g_strconcat("/", chars, NULL);
+			(*env)->ReleaseStringUTFChars(env, file, chars);
+			(*env)->DeleteLocalRef(env, file);
+		}
+		(*env)->DeleteLocalRef(env, name);
+		if (!resource_path) {
+			g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "resource not found: %s", path);
+			return NULL;
+		}
+		path = resource_path;
+	}
+	*is_asset = resource_path || g_str_has_prefix(path, "/assets/");
 	if (!*is_asset) {
 		g_autofree gchar *file_uri = g_strconcat("file://", path, NULL);
 		g_autoptr(GFile) file = g_file_new_for_uri(file_uri);
@@ -1176,9 +1196,11 @@ static void main_frame_show(WebKitWebView *web_view, GBytes *response, const cha
 	}
 	gsize size;
 	const char *data = g_bytes_get_data(body, &size);
-	if ((!mime_type || !strcmp(mime_type, "text/html")) && size && (!charset || !g_ascii_strcasecmp(charset, "utf-8")) && g_utf8_validate_len(data, size, NULL)) {
-		g_autofree char *html = g_strndup(data, size);
+	if ((!mime_type || !strcmp(mime_type, "text/html")) && (!charset || !g_ascii_strcasecmp(charset, "utf-8")) && g_utf8_validate_len(data, size, NULL)) {
+		g_autofree char *html = g_strndup(data ? data : "", size);
 		webkit_web_view_load_alternate_html(web_view, html, uri, uri);
+	} else if (!size) { // WebKit refuses to load nothing and stays at the page before
+		webkit_web_view_load_plain_text(web_view, "");
 	} else {
 		webkit_web_view_load_bytes(web_view, body, mime_type ? mime_type : "text/html", charset, uri);
 	}

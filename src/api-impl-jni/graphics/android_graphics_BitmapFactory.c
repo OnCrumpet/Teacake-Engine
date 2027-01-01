@@ -2,6 +2,7 @@
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <string.h>
+#include <turbojpeg.h>
 #include <webp/decode.h>
 
 #include "../defines.h"
@@ -246,6 +247,76 @@ static GdkTexture *decode_webp(GBytes *bytes, int sample)
 	return texture;
 }
 
+/* A small version of a photo: libjpeg-turbo leaves out what an eighth, a quarter or half of the size does not need, which
+ * takes a fifth of the time of unpacking it all and scaling it down. NULL for anything else, also for CMYK. */
+static GdkTexture *decode_sampled_jpeg(GBytes *bytes, int factor)
+{
+	gsize size;
+	const guchar *data = g_bytes_get_data(bytes, &size);
+	if (size < 3 || data[0] != 0xFF || data[1] != 0xD8)
+		return NULL;
+	tjhandle handle = tjInitDecompress();
+	if (!handle)
+		return NULL;
+	GdkTexture *texture = NULL;
+	guchar *pixels = NULL;
+	int width, height, subsampling, colorspace;
+	int step = MIN(factor, 8);
+	tjscalingfactor scale = {1, step};
+	if (tjDecompressHeader3(handle, data, size, &width, &height, &subsampling, &colorspace) != 0 || colorspace == TJCS_CMYK || colorspace == TJCS_YCCK)
+		goto out;
+	width = TJSCALED(width, scale);
+	height = TJSCALED(height, scale);
+	gsize stride = (gsize)width * 3;
+	pixels = g_try_malloc(stride * height);
+	/* a cut-off file is a warning: what there is of it shows, as on Android */
+	if (!pixels || (tjDecompress2(handle, data, size, pixels, width, stride, height, TJPF_RGB, 0) != 0 && tjGetErrorCode(handle) != TJERR_WARNING))
+		goto out;
+	GBytes *decoded = g_bytes_new_take(g_steal_pointer(&pixels), stride * height);
+	if (factor > step) {
+		GdkPixbuf *pixbuf = gdk_pixbuf_new_from_bytes(decoded, GDK_COLORSPACE_RGB, FALSE, 8, width, height, stride);
+		GdkPixbuf *scaled = gdk_pixbuf_scale_simple(pixbuf, MAX(width * step / factor, 1), MAX(height * step / factor, 1), GDK_INTERP_BILINEAR);
+		if (scaled) {
+			texture = gdk_texture_new_for_pixbuf(scaled);
+			g_object_unref(scaled);
+		}
+		g_object_unref(pixbuf);
+	} else {
+		texture = gdk_memory_texture_new(width, height, GDK_MEMORY_R8G8B8, decoded, stride);
+	}
+	g_bytes_unref(decoded);
+out:
+	g_free(pixels);
+	tjDestroy(handle);
+	return texture;
+}
+
+/* Options.outMimeType */
+static const char *image_type(GBytes *bytes)
+{
+	gsize size;
+	const char *data = g_bytes_get_data(bytes, &size);
+	if (size < 12)
+		return NULL;
+	if (!memcmp(data, "\x89PNG", 4))
+		return "image/png";
+	if (!memcmp(data, "\xFF\xD8", 2))
+		return "image/jpeg";
+	if (!memcmp(data, "RIFF", 4) && !memcmp(data + 8, "WEBP", 4))
+		return "image/webp";
+	if (!memcmp(data, "GIF8", 4))
+		return "image/gif";
+	if (!memcmp(data, "BM", 2))
+		return "image/bmp";
+	if (!memcmp(data, "\0\0\1\0", 4))
+		return "image/x-ico";
+	if (!memcmp(data + 4, "ftypavif", 8) || !memcmp(data + 4, "ftypavis", 8))
+		return "image/avif";
+	if (!memcmp(data + 4, "ftyp", 4))
+		return "image/heif";
+	return NULL;
+}
+
 JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(JNIEnv *env, jclass, jobject is, jbyteArray storage, jobject outPadding, jobject opts, jobjectArray outNinePatchChunk)
 {
 	GInputStream *stream = java_input_stream_new(env, is, storage);
@@ -281,6 +352,8 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 		jobject alpha_8 = (*env)->GetStaticObjectField(env, config_class, (*env)->GetStaticFieldID(env, config_class, "ALPHA_8", "Landroid/graphics/Bitmap$Config;"));
 		jobject config = (*env)->GetObjectField(env, opts, (*env)->GetFieldID(env, opts_class, "inPreferredConfig", "Landroid/graphics/Bitmap$Config;"));
 		want_alpha = (*env)->IsSameObject(env, config, alpha_8);
+		const char *type = image_type(bytes);
+		(*env)->SetObjectField(env, opts, (*env)->GetFieldID(env, opts_class, "outMimeType", "Ljava/lang/String;"), type ? _JSTRING(type) : NULL);
 	}
 
 	if (outPadding && !bounds_only) // like AOSP, a decode of the bounds leaves the padding alone
@@ -292,45 +365,57 @@ JNIEXPORT jlong JNICALL Java_android_graphics_BitmapFactory_nativeDecodeStream(J
 		return _INTPTR(atl_texture_for_renderer(webp));
 	}
 
+	int factor = 1;
+	while (factor * 2 <= sample) // round down to the nearest power of two, as AOSP's decoder does
+		factor *= 2;
+	if (factor > 1 && !want_alpha) {
+		GdkTexture *jpeg = decode_sampled_jpeg(bytes, factor);
+		if (jpeg) {
+			g_bytes_unref(bytes);
+			return _INTPTR(atl_texture_for_renderer(jpeg));
+		}
+	}
+
 	/* GTK decodes PNG, JPEG and TIFF itself, in process. gdk-pixbuf may hand every image to a sandboxed
 	 * loader process (glycin), which costs about a millisecond even for a small icon, and apps decode
 	 * many of those while they inflate a layout. */
-	if (sample <= 1 || want_alpha) {
-		GdkTexture *texture = gdk_texture_new_from_bytes(bytes, NULL);
-		if (texture && want_alpha && gdk_texture_get_format(texture) == GDK_MEMORY_G8) {
-			int factor = 1;
-			while (factor * 2 <= sample) // the same power of two as the subsampling below
-				factor *= 2;
-			GdkTexture *alpha = gray_to_alpha(texture, factor);
-			g_object_unref(texture);
-			g_bytes_unref(bytes);
-			return _INTPTR(alpha);
-		}
-		if (texture && sample <= 1) {
-			g_bytes_unref(bytes);
-			return _INTPTR(atl_texture_for_renderer(texture));
-		}
-		g_clear_object(&texture);
+	GdkPixbuf *pixbuf = NULL;
+	GdkTexture *whole = gdk_texture_new_from_bytes(bytes, NULL);
+	if (whole && want_alpha && gdk_texture_get_format(whole) == GDK_MEMORY_G8) {
+		GdkTexture *alpha = gray_to_alpha(whole, factor);
+		g_object_unref(whole);
+		g_bytes_unref(bytes);
+		return _INTPTR(alpha);
+	}
+	if (whole && factor == 1) {
+		g_bytes_unref(bytes);
+		return _INTPTR(atl_texture_for_renderer(whole));
+	}
+	if (whole) {
+		G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+		pixbuf = gdk_pixbuf_get_from_texture(whole);
+		G_GNUC_END_IGNORE_DEPRECATIONS
+		g_object_unref(whole);
 	}
 
-	GInputStream *memory_stream = g_memory_input_stream_new_from_bytes(bytes);
-	g_bytes_unref(bytes);
-	GError *error = NULL;
-	GdkPixbuf *pixbuf = gdk_pixbuf_new_from_stream(memory_stream, NULL, &error);
-	g_object_unref(memory_stream);
-
-	/* like AOSP's decoder (nullObjectReturn() in BitmapFactory.cpp): data that cannot be decoded
-	 * logs a line and gives no bitmap, so decodeStream() returns null */
 	if (!pixbuf) {
-		fprintf(stderr, "--- BitmapFactory: failed to decode image: %s\n", error ? error->message : "unknown error");
-		g_clear_error(&error);
-		return 0;
-	}
+		GInputStream *memory_stream = g_memory_input_stream_new_from_bytes(bytes);
+		GError *error = NULL;
+		pixbuf = gdk_pixbuf_new_from_stream(memory_stream, NULL, &error);
+		g_object_unref(memory_stream);
 
-	if (sample > 1) {
-		int factor = 1;
-		while (factor * 2 <= sample) // round down to the nearest power of two, as AOSP's decoder does
-			factor *= 2;
+		/* like AOSP's decoder (nullObjectReturn() in BitmapFactory.cpp): data that cannot be decoded
+		 * logs a line and gives no bitmap, so decodeStream() returns null */
+		if (!pixbuf) {
+			fprintf(stderr, "--- BitmapFactory: failed to decode image: %s\n", error ? error->message : "unknown error");
+			g_clear_error(&error);
+			g_bytes_unref(bytes);
+			return 0;
+		}
+	}
+	g_bytes_unref(bytes);
+
+	if (factor > 1) {
 		int width = gdk_pixbuf_get_width(pixbuf) / factor;
 		int height = gdk_pixbuf_get_height(pixbuf) / factor;
 		GdkPixbuf *scaled = gdk_pixbuf_scale_simple(pixbuf, width < 1 ? 1 : width, height < 1 ? 1 : height, GDK_INTERP_BILINEAR);
