@@ -51,7 +51,7 @@ PAUSE_POLL_S = 0.2      # how often a running compile looks whether an app is be
 
 
 class DexoptError(StarterError):
-    pass
+    log = ""     # everything the compiler wrote, where it is known
 
 
 def _dex_dir(paths: Paths) -> str:
@@ -312,7 +312,12 @@ def ship_runtime(paths: Paths) -> None:
         there = dataclasses.replace(paths, cache_home=Path(tmp))
         for f in _shipped_files(paths).values():
             shutil.rmtree(f.parent, ignore_errors=True)
-        ensure_runtime(there, env, print)
+        try:
+            ensure_runtime(there, env, print)
+        except DexoptError as e:
+            # seen once on GitHub's ARM machines: the compiler ended without a readable reason
+            print(f"{e}\n{e.log}\nOnce more:", flush=True)
+            ensure_runtime(there, env, print)
         for location, target in _shipped_files(paths).items():
             made = cache_file(there, location, env)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -369,7 +374,9 @@ def ensure_runtime(paths: Paths, env: Mapping[str, str], report: Callable[[str],
                      "-cp", f"{jar(paths, 'api-impl.jar')}:{jar(paths, 'framework-res.apk')}"], env)
         if not (cache_file(paths, boot_image(paths), env).is_file()
                 and cache_file(paths, jar(paths, "api-impl.jar"), env).is_file()):
-            raise DexoptError(_failure(proc))
+            error = DexoptError(_failure(proc))
+            error.log = f"exit {proc.returncode}\n" + proc.stderr.decode("utf-8", "replace")[-20000:]
+            raise error
         # not pausable: the start that holds urgent() waits for this (before, the start stopped its own runtime compile for good)
         _dex2oat(paths, env, jar(paths, "ghax.jar"), f"PCL[];PCL[{jar(paths, 'api-impl.jar')}]", FULL, False,
                  pausable=False)
