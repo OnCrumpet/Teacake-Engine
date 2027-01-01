@@ -439,6 +439,28 @@ enum titlebar_kind {
 	TITLEBAR_SYSTEM_NAVIGATION,
 };
 
+/* the screen of the computer, in the units of GTK's windows */
+static gboolean screen_size(int *width, int *height)
+{
+	GdkDisplay *display = gdk_display_get_default();
+	GdkMonitor *monitor = display ? g_list_model_get_item(gdk_display_get_monitors(display), 0) : NULL;
+	if (!monitor)
+		return FALSE;
+	GdkRectangle geometry;
+	gdk_monitor_get_geometry(monitor, &geometry);
+	g_object_unref(monitor);
+	*width = geometry.width;
+	*height = geometry.height;
+	return geometry.width > 0 && geometry.height > 0;
+}
+
+/* a phone: a screen narrower than the 600 dp from which Android speaks of a tablet */
+static gboolean is_phone(void)
+{
+	int width, height;
+	return screen_size(&width, &height) && MIN(width, height) < 600;
+}
+
 static enum titlebar_kind titlebar_kind(void)
 {
 	const char *kind = getenv("ATL_TITLEBAR");
@@ -990,6 +1012,14 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	char *apk_classpath = g_strjoinv(":", apk_classpaths);
 	g_free(apk_classpaths);
 
+	/* The app reads the size of its first window before there is one, and chooses its layout by it: on a phone, whose
+	 * shell makes all windows as large as the screen, it took the one for tablets */
+	int screen_width, screen_height;
+	if (screen_size(&screen_width, &screen_height)) {
+		d->window_width = MIN(d->window_width, screen_width);
+		d->window_height = MIN(d->window_height, screen_height);
+	}
+
 	JNIEnv *env = jvm ? get_jni_env() /* forked from the zygote, which started the runtime */ : start_runtime(apk_classpath, apk_name, d, FALSE);
 
 	/* like Android's RuntimeInit.commonInit(): process-wide setup before any app code runs */
@@ -1048,8 +1078,25 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	/* AOSP: apps start in touch mode (config_defaultInTouchMode) and show no focus until a key moves it; GTK shows it at first */
 	gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
 	atl_display_info_init(window);
+	const char *disable_decoration_env = getenv("ATL_DISABLE_WINDOW_DECORATIONS");
+	gboolean decorated;
+	if (disable_decoration_env)
+		decorated = !strcmp(disable_decoration_env, "0") || !strcmp(disable_decoration_env, "false");
+	else { // by default only enable decorations if there are any action buttons to show in the title bar
+		char *decoration_layout;
+		g_object_get(G_OBJECT(gtk_settings_get_default()), "gtk-decoration-layout", &decoration_layout, NULL);
+		GString *gstring = g_string_new_take(decoration_layout);
+		g_string_replace(gstring, "appmenu", "", 0); // ignore appmenu button
+		g_string_replace(gstring, "menu", "", 0);    // ignore menu button
+		g_string_replace(gstring, ":", "", 0);       // ignore separation colon
+		decorated = gstring->len > 0;
+		g_string_free(gstring, TRUE);
+	}
 	GtkWidget *navigation_bar = NULL;
-	if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {
+	if (!decorated && titlebar_kind() != TITLEBAR_SYSTEM_NAVIGATION && is_phone()) {
+		/* Phosh's windows have no buttons and so no title bar: back is in a bar like Android's */
+		gtk_window_set_child(GTK_WINDOW(window), navigation_bar_around(GTK_WINDOW(window), activity_pages_new(), &navigation_bar));
+	} else if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {
 		navigation_bar = navigation_bar_new();
 		GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 		GtkWidget *pages = activity_pages_new();
@@ -1067,20 +1114,6 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	activity_window_add_key_controller(GTK_WINDOW(window));
 	atl_window_android_touch_targets(GTK_WINDOW(window));
 
-	const char *disable_decoration_env = getenv("ATL_DISABLE_WINDOW_DECORATIONS");
-	gboolean decorated;
-	if (disable_decoration_env)
-		decorated = !strcmp(disable_decoration_env, "0") || !strcmp(disable_decoration_env, "false");
-	else { // by default only enable decorations if there are any action buttons to show in the title bar
-		char *decoration_layout;
-		g_object_get(G_OBJECT(gtk_settings_get_default()), "gtk-decoration-layout", &decoration_layout, NULL);
-		GString *gstring = g_string_new_take(decoration_layout);
-		g_string_replace(gstring, "appmenu", "", 0); // ignore appmenu button
-		g_string_replace(gstring, "menu", "", 0);    // ignore menu button
-		g_string_replace(gstring, ":", "", 0);       // ignore separation colon
-		decorated = gstring->len > 0;
-		g_string_free(gstring, TRUE);
-	}
 	gtk_window_set_decorated(GTK_WINDOW(window), decorated);
 
 	if (getenv("ATL_FORCE_FULLSCREEN"))
@@ -1145,6 +1178,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		gtk_widget_measure(navigation_bar, GTK_ORIENTATION_VERTICAL, -1, NULL, &natural_height, NULL, NULL);
 		bars_height += natural_height;
 	}
+	if (jvm) /* the zygote did not know the window */
+		_SET_STATIC_INT_FIELD(_CACHED_CLASS(Display), "window_width", d->window_width);
 	if (d->window_height > bars_height)
 		_SET_STATIC_INT_FIELD(_CACHED_CLASS(Display), "window_height", d->window_height - bars_height);
 	else
