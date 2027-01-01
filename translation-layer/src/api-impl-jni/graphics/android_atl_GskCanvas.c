@@ -579,6 +579,8 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLines(JNIEnv *env,
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawText(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jstring text, jfloat x, jfloat y, jlong paint_ptr)
 {
+	if (!isfinite(x) || !isfinite(y)) // as in GskCanvas.translate()
+		return;
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	PangoLayout *layout = android_paint_text_layout(paint, android_paint_pango_context(paint, paint->font), env, text, true);
@@ -627,6 +629,8 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawGlyphs(JNIEnv *env
 	PangoGlyphString *glyphs = pango_glyph_string_new();
 	pango_glyph_string_set_size(glyphs, 1);
 	for (jint i = 0; i < count; i++) {
+		if (!isfinite(pos[pos_offset + i * 2]) || !isfinite(pos[pos_offset + i * 2 + 1]))
+			continue;
 		PangoRectangle logical;
 		pango_font_get_glyph_extents(font, ids[id_offset + i], NULL, &logical);
 		glyphs->glyphs[0].glyph = ids[id_offset + i];

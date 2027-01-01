@@ -369,7 +369,11 @@ public class GskCanvas extends DisplayListCanvas {
 
 	@Override
 	public void translate(float dx, float dy) {
-		native_translate(snapshot, dx, dy);
+		/* Nothing can be seen at a place that is no number. Cairo would draw nothing of the window after it either. */
+		if (!Float.isFinite(dx) || !Float.isFinite(dy))
+			clipRect(0, 0, 0, 0);
+		else
+			native_translate(snapshot, dx, dy);
 		state_stack.peek().preTranslate(dx, dy);
 		local_valid = false;
 	}
@@ -399,7 +403,7 @@ public class GskCanvas extends DisplayListCanvas {
 			float[] m = new float[9];
 			matrix.getValues(m);
 			float det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
-			if (det == 0 || det != det) // as in scale()
+			if (det == 0 || !Float.isFinite(det) || !Float.isFinite(m[2]) || !Float.isFinite(m[5])) // as in scale()
 				clipRect(0, 0, 0, 0);
 			else
 				native_concat(snapshot, matrix.native_instance);

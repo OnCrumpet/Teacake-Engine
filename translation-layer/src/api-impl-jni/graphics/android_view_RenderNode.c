@@ -1,3 +1,4 @@
+#include <math.h>
 #include <gsk/gsk.h>
 #include <gtk/gtk.h>
 
@@ -146,6 +147,8 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeTransform(JNIEnv *env
 	GskRenderNode *node = _PTR(node_ptr);
 	GskTransform *transform = NULL;
 	GskRenderNode *transformed_node;
+	if (!isfinite(translate_x + pivot_x) || !isfinite(translate_y + pivot_y)) // as in GskCanvas.translate()
+		return _INTPTR(gsk_container_node_new(NULL, 0));
 	/* hwui: translate, preRotate and preScale around the pivot; GSK applies the last operation first */
 	transform = gsk_transform_translate(transform, &GRAPHENE_POINT_INIT(translate_x + pivot_x, translate_y + pivot_y));
 	transform = gsk_transform_rotate(transform, atl_angle(rotate));
