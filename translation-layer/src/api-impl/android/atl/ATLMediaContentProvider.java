@@ -17,6 +17,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.ParcelFileDescriptor;
@@ -58,6 +59,103 @@ public class ATLMediaContentProvider extends ContentProvider {
 	@Override
 	public boolean onCreate() {
 		return true;
+	}
+
+	private static ATLMediaContentProvider sInstance;
+
+	public ATLMediaContentProvider() {
+		sInstance = this;
+	}
+
+	/* On a phone the apps that write files tell MediaProvider, and it tells who observes its URIs. Here the folders of
+	 * the list are watched once the app has an observer. */
+	private static final int FOLDER_EVENTS = FileObserver.CLOSE_WRITE | FileObserver.CREATE | FileObserver.DELETE
+	                                       | FileObserver.MOVED_FROM | FileObserver.MOVED_TO;
+	/* more would take the watches of other programs (fs.inotify.max_user_watches) */
+	private static final int MAX_FOLDERS = 4096;
+	private static Handler sWatcher;
+	private FileObserver folderObserver;
+	private List<File> watchedFolders;
+	private String toldState;
+	private final Runnable folderChange = () -> {
+		try {
+			watchFolders();
+		} catch (RuntimeException e) {
+			Log.w(TAG, "trouble watching the shared storage", e);
+		}
+	};
+
+	/** from ContentResolver.registerContentObserver() for a URI of MediaStore */
+	public static synchronized void watch() {
+		if (sWatcher != null || sInstance == null)
+			return;
+		HandlerThread thread = new HandlerThread("MediaProvider", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+		thread.start();
+		sWatcher = new Handler(thread.getLooper());
+		sWatcher.post(sInstance.folderChange);
+	}
+
+	private void watchFolders() {
+		SQLiteDatabase db = getDatabase();
+		List<File> folders = new ArrayList<>();
+		if (folderObserver != null)
+			scan(db, true, folders);
+		else
+			for (String[] root : getRoots())
+				addFolders(new File(root[0]), folders);
+		/* the directories of the storage hold links to what is in the user's folders, which change first */
+		for (String name : Environment.STANDARD_DIRECTORIES) {
+			String folder = native_user_folder(name);
+			if (folder != null)
+				folders.add(0, new File(folder));
+		}
+		if (folders.size() > MAX_FOLDERS)
+			folders = folders.subList(0, MAX_FOLDERS);
+		if (!folders.equals(watchedFolders)) {
+			FileObserver old = folderObserver;
+			folderObserver = new FileObserver(folders, FOLDER_EVENTS) {
+				@Override
+				public void onEvent(int event, String path) {
+					/* an empty new file is of no interest before it is closed, a new folder is */
+					if (path == null || path.startsWith(".") || (event & FileObserver.CREATE) != 0 && (event & IN_ISDIR) == 0)
+						return;
+					sWatcher.removeCallbacks(folderChange);
+					sWatcher.postDelayed(folderChange, 500);
+				}
+			};
+			folderObserver.startWatching();
+			if (old != null)
+				old.stopWatching();
+			watchedFolders = folders;
+		}
+		String state;
+		try (Cursor c = db.rawQuery("SELECT generation || ' ' || (SELECT COUNT(*) FROM files) FROM local_metadata", null)) {
+			c.moveToFirst();
+			state = c.getString(0);
+		}
+		if (toldState != null && !toldState.equals(state)) {
+			List<Uri> uris = new ArrayList<>();
+			for (String volume : new String[] {MediaStore.VOLUME_EXTERNAL, VOLUME}) {
+				uris.add(MediaStore.Images.Media.getContentUri(volume));
+				uris.add(MediaStore.Video.Media.getContentUri(volume));
+				uris.add(MediaStore.Audio.Media.getContentUri(volume));
+				uris.add(MediaStore.Files.getContentUri(volume));
+			}
+			ATLLoadedApp.getPrimaryApplication().getApplication().getContentResolver().notifyChange(uris, null, 0);
+		}
+		toldState = state;
+	}
+
+	private static final int IN_ISDIR = 0x40000000;
+
+	private static void addFolders(File dir, List<File> folders) {
+		File[] files = dir.listFiles();
+		if (files == null || new File(dir, ".nomedia").exists())
+			return;
+		folders.add(dir);
+		for (File file : files)
+			if (!file.getName().startsWith(".") && file.isDirectory())
+				addFolders(file, folders);
 	}
 
 	/* FileUtils.sAudioTypes */
@@ -173,7 +271,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 				db.setVersion(DATABASE_VERSION);
 			}
 			long start = System.currentTimeMillis();
-			scan(db);
+			scan(db, false, new ArrayList<>());
 			Log.i(TAG, "scanned the shared storage in " + (System.currentTimeMillis() - start) + " ms");
 		}
 		return db;
@@ -321,13 +419,13 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	/* ModernMediaScanner.scanDirectory(): new and changed files are (re)read, rows of files that are gone are
 	 * deleted; hidden files and directories with .nomedia are left out */
-	private static void scan(SQLiteDatabase db) {
+	private static synchronized void scan(SQLiteDatabase db, boolean again, List<File> folders) {
 		Set<String> present = new HashSet<>();
 		List<String> playlists = new ArrayList<>();
 		db.beginTransaction();
 		try {
 			for (String[] root : getRoots())
-				scanDirectory(db, new File(root[0]), root[1], present, playlists);
+				scanDirectory(db, new File(root[0]), root[1], present, playlists, again, folders);
 			scanSystemSounds(db, present);
 			List<Long> gone = new ArrayList<>();
 			try (Cursor c = db.query("files", new String[] {"_id", "_data"}, null, null, null, null, null)) {
@@ -384,15 +482,16 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists) {
+	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists, boolean again, List<File> folders) {
 		File[] files = dir.listFiles();
 		if (files == null || new File(dir, ".nomedia").exists())
 			return;
+		folders.add(dir);
 		for (File file : files) {
 			if (file.getName().startsWith("."))
 				continue;
 			if (file.isDirectory()) {
-				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists);
+				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists, again, folders);
 				continue;
 			}
 			BasicFileAttributes attrs;
@@ -406,9 +505,11 @@ public class ATLMediaContentProvider extends ContentProvider {
 			String path = file.getAbsolutePath();
 			present.add(path);
 			long dateModified = attrs.lastModifiedTime().toMillis() / 1000;
-			try (Cursor c = db.query("files", new String[] {"_id", "_size", "date_modified", "relative_path"}, "_data=?", new String[] {path}, null, null, null)) {
+			try (Cursor c = db.query("files", new String[] {"_id", "_size", "date_modified", "relative_path", "is_pending"}, "_data=?", new String[] {path}, null, null, null)) {
 				if (c.moveToFirst()) {
 					if (c.getLong(1) == attrs.size() && c.getLong(2) == dateModified && relativePath.equals(c.getString(3)))
+						continue;
+					if (again && c.getInt(4) != 0) // the app is still writing it
 						continue;
 					ContentValues values = scanFile(file, relativePath, attrs);
 					db.update("files", values, "_id=" + c.getLong(0), null);
@@ -1367,11 +1468,12 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	private static native void native_update_links();
 	private static native String native_system_dir();
+	private static native String native_user_folder(String name);
 
 	/* ModernMediaScanner.scanFile(): the file's item, in the collection of its type; null if it has none, as a hidden one */
 	private Uri scanFile(File file) {
 		SQLiteDatabase db = getDatabase();
-		scan(db);
+		scan(db, true, new ArrayList<>());
 		String path = file.getPath();
 		try { // the paths of the index are those that the app sees: /sdcard is a link to them
 			String external = Environment.getExternalStorageDirectory().getPath();

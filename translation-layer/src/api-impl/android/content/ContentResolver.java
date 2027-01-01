@@ -226,6 +226,8 @@ public class ContentResolver {
 		synchronized (sObservations) {
 			sObservations.add(new Observation(uri, notifyForDescendants, observer));
 		}
+		if (android.provider.MediaStore.AUTHORITY.equals(uri.getAuthority()))
+			android.atl.ATLMediaContentProvider.watch();
 	}
 	public final void unregisterContentObserver(ContentObserver observer) {
 		if (observer == null)
