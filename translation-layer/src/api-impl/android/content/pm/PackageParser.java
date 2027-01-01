@@ -3354,6 +3354,7 @@ public class PackageParser {
 			s.info.permission = str.length() > 0 ? str.toString().intern() : null;
 		}
 
+		s.info.mForegroundServiceType = sa.getInt(com.android.internal.R.styleable.AndroidManifestService_foregroundServiceType, 0);
 		s.info.flags = 0;
 		if (sa.getBoolean(
 			com.android.internal.R.styleable.AndroidManifestService_stopWithTask,
