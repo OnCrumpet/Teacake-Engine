@@ -67,7 +67,7 @@ def test_aarch64_compiles_for_arm64(art, tmp_path, monkeypatch):
     dexopt.compile_app(art.paths, art.env, str(apk), "verify")
     call = art.calls()[-1]
     assert arg(call, "--instruction-set=") == "arm64"
-    assert arg(call, "--instruction-set-features=") == "-a53,-crc,-lse,-fp16,-dotprod"
+    assert arg(call, "--instruction-set-features=") == "a53,-crc,-lse,-fp16,-dotprod"
 
 
 def test_runtime_key_follows_the_flatpak_commit(art):
