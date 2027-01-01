@@ -117,12 +117,25 @@ static void add_window_style(GtkPopover *popover)
 	static gboolean provider_added = FALSE;
 	if (!provider_added) {
 		GtkCssProvider *css_provider = gtk_css_provider_new();
-		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; border-radius: 0; }");
+		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; border-radius: 0; }"
+		                                                "popover.atl-window.atl-shadow > contents { box-shadow: 0 4px 8px 8px transparent; }");
 		gtk_style_context_add_provider_for_display(gtk_widget_get_display(GTK_WIDGET(popover)), GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 		g_object_unref(css_provider);
 		provider_added = TRUE;
 	}
 	gtk_widget_add_css_class(GTK_WIDGET(popover), "atl-window");
+	/* What a view draws of its shadow lies outside of the window. On Android a window has room around it for that (its
+	 * surface insets, by the elevation); here the style's own shadow makes it, which shows nothing itself. Without a
+	 * compositor the room would be black. */
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	if (gdk_display_is_composited(gtk_widget_get_display(GTK_WIDGET(popover)))) {
+G_GNUC_END_IGNORE_DEPRECATIONS
+		gtk_widget_add_css_class(GTK_WIDGET(popover), "atl-shadow");
+		GtkWidget *child = gtk_popover_get_child(popover);
+		gtk_widget_set_overflow(gtk_widget_get_parent(child), GTK_OVERFLOW_VISIBLE);
+		if (WRAPPER_IS_WIDGET(child))
+			wrapper_widget_update_overflow(child);
+	}
 }
 
 /* the most a WRAP_CONTENT window may take, from WindowManagerImpl's internalSetDefaultMeasureSpec() */

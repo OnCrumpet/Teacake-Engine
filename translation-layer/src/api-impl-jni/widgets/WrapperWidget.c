@@ -425,6 +425,9 @@ static gboolean parent_clips_children(GtkWidget *wrapper)
 {
 	GtkWidget *parent = gtk_widget_get_parent(wrapper);
 	parent = parent ? gtk_widget_get_parent(parent) : NULL;
+	/* the view of a window with room for shadows around it: nothing but the window itself clips it */
+	if (parent && GTK_IS_POPOVER(parent) && gtk_widget_has_css_class(parent, "atl-shadow"))
+		return FALSE;
 	return !parent || !WRAPPER_IS_WIDGET(parent) || WRAPPER_WIDGET(parent)->clip_children;
 }
 
