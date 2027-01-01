@@ -1,0 +1,101 @@
+# Builds the engine as main has it and as this branch has it, on x86-64 and 64-bit ARM, and compares how both lay out
+# and draw text.
+name: Text
+on:
+  workflow_dispatch:
+  push:
+    branches: [android-text]
+permissions:
+  contents: read
+
+jobs:
+  test-app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: tests/text/build.sh text-test.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: text-test
+          path: text-test.apk
+          retention-days: 5
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        ref: [main, android-text]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 330
+    container: # what APK Starter itself is built in: it needs a newer Flatpak than Ubuntu's
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref }}
+      - name: Which source is this
+        id: source
+        run: |
+          git config --global --add safe.directory '*'
+          echo "tree=$(git ls-tree HEAD build.py starter translation-layer runtime native-loader opensles doctor | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Look for a finished build
+        id: finished
+        uses: actions/cache@v6
+        with:
+          path: engine.flatpak
+          key: engine-${{ runner.arch }}-${{ steps.source.outputs.tree }}
+      - name: Look for the parts of an earlier build
+        if: steps.finished.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            work/state/cache
+            work/state/ccache
+            work/state/downloads
+            work/state/git
+          key: parts-${{ runner.arch }}-${{ steps.source.outputs.tree }}
+          restore-keys: parts-${{ runner.arch }}-
+      - name: Build
+        if: steps.finished.outputs.cache-hit != 'true'
+        run: |
+          python3 -c "import yaml" || dnf install -y -q python3-pyyaml
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          ./build.py work engine.flatpak > build.log 2>&1 || { tail -150 build.log; exit 1; }
+          ls -l engine.flatpak
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ runner.arch }}-${{ matrix.ref }}
+          path: engine.flatpak
+          retention-days: 5
+  compare:
+    needs: [test-app, engine]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+      - name: Run the test app on both
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q flatpak xvfb openbox imagemagick dbus-x11
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          mkdir results; failed=0
+          for round in 1 2 3; do for ref in main android-text; do
+            flatpak install --user --noninteractive --reinstall --bundle "engine-$RUNNER_ARCH-$ref/engine.flatpak" > install.log 2>&1 || { cat install.log; exit 1; }
+            echo "== $ref, round $round" | tee -a results/results.txt
+            xvfb-run -a --server-args="-screen 0 1040x820x24" dbus-run-session -- sh -c 'openbox & exec "$@"' - \
+              tests/text/run.sh text-test/text-test.apk "results/$ref.png" | tee -a results/results.txt
+            [ "${PIPESTATUS[0]}" = 0 ] || failed=1
+          done; done
+          exit $failed
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-${{ runner.arch }}
+          path: results
+          retention-days: 30
