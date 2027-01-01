@@ -143,8 +143,9 @@ int main(int argc, char **argv)
 	/* AOSP finds the libraries next to it with an rpath of $ORIGIN or LD_LIBRARY_PATH; here also without */
 	char *path = realpath(file, NULL);
 	char *folder = dirname(strdup(path));
-	char *paths = malloc((library_path ? strlen(library_path) : 0) + strlen(folder) + 2);
-	sprintf(paths, "%s%s%s", library_path ? library_path : "", library_path ? ":" : "", folder);
+	char *paths = malloc((library_path ? strlen(library_path) : 0) + strlen(folder) + 5);
+	/* a library that the program names with its folder is one for Android wherever it lies, such as Python's modules */
+	sprintf(paths, "%s%s%s:/*", library_path ? library_path : "", library_path ? ":" : "", folder);
 	dl_parse_library_path(paths, ":");
 
 	if (!bionic_dlopen(path, 0)) {

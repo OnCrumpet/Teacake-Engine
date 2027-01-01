@@ -70,14 +70,18 @@ static void set_dlerror(int err)
 	dl_err_str = (const char *)&dl_err_buf[0];
 }
 
+/* the handle that dlopen(NULL) gave, once asked for */
+static void *program_handle = NULL;
+
 static void *do_dlopen(const char *filename, int flag)
 {
 //	verbose("%s (%d)", filename, flag);
 	soinfo *ret;
 	/* The program itself, whose handle finds what every library sees; .NET does not start without one. Here that is
-	 * the host's program, and dlsym() treats its handle like that of any host library. */
+	 * the host's program; dlsym() also looks through the app's libraries for it: Python's ctypes finds Python itself
+	 * that way (Seal, a program of its own there). */
 	if (!filename)
-		return dlopen(NULL, flag & RTLD_NOW ? RTLD_NOW : RTLD_LAZY);
+		return program_handle = dlopen(NULL, flag & RTLD_NOW ? RTLD_NOW : RTLD_LAZY);
 
 	pthread_mutex_lock(&apkenv_dl_lock);
 	void *glibc_handle = NULL;
@@ -305,7 +309,7 @@ static void *dlsym_for_caller(void *handle, const char *symbol, const void *call
 		verbose("RTLD_DEFAULT: haven't found bionic_ nor system version; dlerror: >%s<", dlerror());
 	}
 
-	if (handle == RTLD_DEFAULT) {
+	if (handle == RTLD_DEFAULT || (handle && handle == program_handle)) {
 		sym = apkenv_lookup(symbol, &found, NULL);
 	} else if (handle == RTLD_NEXT) {
 		soinfo *si = apkenv_find_containing_library(caller);
