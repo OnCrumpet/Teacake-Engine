@@ -27,10 +27,11 @@ extern GThread *main_thread_id;
 
 /* A local reference to the Java WebView, or NULL if it has been garbage collected: the WrapperWidget only
  * holds a weak reference, and WebKit can still deliver events for the page until the wrapper is released
- * on the main thread after View.finalize(). */
+ * on the main thread after View.finalize(). NULL too without a wrapper: a page that still loads after destroy()
+ * has no parent any more (Celestia's side panel). */
 static jobject webview_jobject(JNIEnv *env, WrapperWidget *wrapper)
 {
-	return (*env)->NewLocalRef(env, wrapper->jobj);
+	return wrapper ? (*env)->NewLocalRef(env, wrapper->jobj) : NULL;
 }
 
 /* the wrapper of the WebView a WebKitWebView belongs to: its parent, or while the page is shown in fullscreen
