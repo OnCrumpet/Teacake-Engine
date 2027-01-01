@@ -827,7 +827,7 @@ class Window(Gtk.ApplicationWindow):
             denied, allowed = set(mine.denied) - {key}, set(mine.allowed) - {key}
             if not sw.get_active():
                 denied.add(key)
-            elif key in (permissions.FILES, permissions.MICROPHONE):
+            elif key in permissions.ASKED:
                 allowed.add(key)
             self.save_app_setting(pkg, denied=tuple(k for k, _l, _p in permissions.GROUPS if k in denied),
                                   allowed=tuple(allowed), refused=tuple(k for k in mine.refused if k != key))
@@ -835,7 +835,7 @@ class Window(Gtk.ApplicationWindow):
             row = Gtk.Box(spacing=12)
             row.append(label(_(permissions.LABELS[key]), hexpand=True))
             on = key not in app.denied
-            if key == permissions.MICROPHONE or key == permissions.FILES and confine.enabled(self.env):      # until the user allows it
+            if key in permissions.asked_groups(confine.enabled(self.env)):      # until the user allows it
                 on = key in app.allowed
             sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
             sw.connect("notify::active", switched, r.package, key)

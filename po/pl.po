@@ -1034,6 +1034,24 @@ msgstr "Odinstalowanie {app} anulowane"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "Zezwolić aplikacji {app} na używanie lokalizacji?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "Gdy jest otwarta, może wtedy sprawdzić, gdzie znajduje się ten komputer."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "Zezwolić aplikacji {app} na używanie aparatu?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "Gdy jest otwarta, może wtedy robić zdjęcia i nagrywać filmy."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "Zezwolić aplikacji {app} na używanie mikrofonu?"
 

@@ -965,6 +965,24 @@ msgstr ""
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr ""
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr ""
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr ""
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr ""
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr ""
 

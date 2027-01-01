@@ -7,7 +7,7 @@ what the Flatpak has: game controllers, Bluetooth, the system bus, WebKit's proc
 
 An app can use:
 - its data folder and XDG folders of its own; ART's code and the installed APKs read only, as on Android;
-- microG's data (Play Services run in the app's own process) and the keyring of ATL's accounts;
+- microG data (Play Services run in the app's own process) and a keyring for accounts and keys, both its own too;
 - the user's Pictures, Videos, Music and Documents (read only) and Downloads, if its manifest names the permission for
   them and the user allows it when the app asks. Without it, it gets a folder of its own in Downloads, where also goes
   what an app saves in Music, Pictures, ... (ATL's saved_files.c);

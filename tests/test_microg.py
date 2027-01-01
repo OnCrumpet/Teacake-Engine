@@ -106,18 +106,29 @@ def test_pinned_signer_is_the_nogapps_certificate():
     assert microg.SIGNER == "9bd06727e62796c0130eb6dab39b73157451582cbd138e86c468acc395d14165"
 
 
-def test_every_app_shares_microg(box, tmp_path, monkeypatch):  # noqa: F811
+def test_every_app_has_its_own_microg(box, tmp_path, monkeypatch):  # noqa: F811
     repo(tmp_path, monkeypatch)
     assert main(["--setup-microg"], env=box.env) == 0
     assert main(["--install", str(box.apk)], env=box.env) == 0
-    assert main([PKG], env=box.env) == 0 and main([GMS], env=box.env) == 0
     data = box.data / "data"
-    assert (box.data / "apps" / f"{GMS}.apk").is_file()                                   # «microG settings»
-    assert os.readlink(data / PKG / f"{GMS}.apk_") == str(data / GMS / f"{GMS}.apk_")
-    assert os.readlink(data / GMS / f"{GSF}.apk_") == str(data / GSF / f"{GSF}.apk_")
-    assert not (data / GMS / f"{GMS}.apk_").is_symlink()      # microG's own folder is the shared one
+    shared, own = data / GMS / f"{GMS}.apk_", data / PKG / f"{GMS}.apk_"
+    chosen, settings = shared / microg.SETTINGS, own / microg.SETTINGS
+    chosen.parent.mkdir(parents=True)
+    chosen.write_text('<map><boolean name="checkin_enable_service" value="true" />'
+                      '<string name="device_profile_serial">A</string></map>')
+    (shared / "databases").mkdir()
+    (shared / "databases/accounts.db").write_text("x")
+    own.parent.mkdir(parents=True, exist_ok=True)
+    own.symlink_to(shared)                                     # as an older build left it
+    assert main([PKG], env=box.env) == 0 and main([GMS], env=box.env) == 0
+    assert not own.is_symlink() and not (own / "databases").exists()
+    assert os.readlink(own / "lib") == str(shared / "lib")
+    assert 'name="checkin_enable_service" value="true"' in settings.read_text() and "serial" not in settings.read_text()
+    settings.write_text('<map><boolean name="checkin_enable_service" value="false" /><long name="x" value="1" /></map>')
+    assert main([PKG], env=box.env) == 0                       # what the user chose wins, the rest stays
+    assert 'name="checkin_enable_service" value="true"' in settings.read_text() and 'name="x"' in settings.read_text()
     assert main(["--remove", PKG, "--purge"], env=box.env) == 0
-    assert (data / GMS / f"{GMS}.apk_").is_dir()               # the app's links go, microG's data stays
+    assert (shared / "lib").is_dir() and not own.exists()      # the app's microG data go, microG stays
 
 
 def test_no_microg_installed_no_links(box):  # noqa: F811

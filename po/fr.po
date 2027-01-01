@@ -1048,6 +1048,24 @@ msgstr "Désinstallation de {app} annulée"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "Autoriser {app} à utiliser votre position ?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "L’application pourra alors voir où se trouve cet ordinateur tant qu’elle est ouverte."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "Autoriser {app} à utiliser la caméra ?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "L’application pourra alors prendre des photos et des vidéos tant qu’elle est ouverte."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "Autoriser {app} à utiliser le microphone ?"
 

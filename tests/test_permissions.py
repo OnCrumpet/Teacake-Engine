@@ -93,6 +93,17 @@ def test_the_microphone_is_asked_for_apart_from_the_files(tmp_path, monkeypatch)
     assert record not in denied and STORAGE in denied
 
 
+def test_location_and_camera_have_a_question_each(tmp_path, monkeypatch):
+    from apk_starter.cli import _ask_later
+    p, info, allow = installed(tmp_path, monkeypatch, ["yes", "no", "no"])
+    fine, camera, env = "android.permission.ACCESS_FINE_LOCATION", "android.permission.CAMERA", {}
+    info.permissions[:] = [fine, camera]
+    assert {fine, camera} <= set(_ask_later(p, info, env, True))
+    assert allow(p, {}, "org.a", "location") == 0 and allow(p, {}, "org.a", "camera") == 3
+    assert _ask_later(p, info, env, True) == [camera] and env == {"ATL_ASK_PERMISSIONS": camera, "ATL_REFUSED_ONCE": camera}
+    assert allow(p, {}, "org.a", "camera") == 3 and _ask_later(p, info, env, True) == [camera] and env == {}
+
+
 def test_an_app_asks_for_itself_only(tmp_path, monkeypatch):
     import subprocess
     from types import SimpleNamespace

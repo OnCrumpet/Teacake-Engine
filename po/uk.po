@@ -1031,6 +1031,24 @@ msgstr "Видалення {app} скасовано"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "Дозволити застосунку {app} використовувати ваше місцезнаходження?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "Поки він відкритий, він зможе бачити, де знаходиться цей комп’ютер."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "Дозволити застосунку {app} використовувати камеру?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "Поки він відкритий, він зможе знімати фото й відео."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "Дозволити застосунку {app} використовувати мікрофон?"
 

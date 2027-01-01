@@ -1,7 +1,8 @@
 """Permissions per app (Spec 18, Phase 3): Android's dangerous permissions by group, as the system's settings show
 them. A group switched off in the window is remembered per app (settings.json) and reaches ATL as the permissions it
 answers «denied» (ATL_DENIED_PERMISSIONS); the default is as before: all allowed, except for what the user is asked
-first (settings.AppSettings.allowed): the microphone, and the files where each app has an area of its own (confine.py)."""
+first (settings.AppSettings.allowed): location, camera, microphone, and the files where each app has an area of its own
+(confine.py). The desktop has questions about location and camera too, but a yes there counts for all Android apps."""
 from collections.abc import Iterable
 
 from .i18n import N_
@@ -26,7 +27,15 @@ GROUPS = (
     ("activity", N_("Physical activity"), ("ACTIVITY_RECOGNITION",)),
     ("notifications", N_("Notifications"), ("POST_NOTIFICATIONS",)),
 )
-FILES, MICROPHONE = "storage", "microphone"     # the groups that the Starter asks for
+LOCATION, CAMERA, MICROPHONE, FILES = "location", "camera", "microphone", "storage"
+ASKED = (LOCATION, CAMERA, MICROPHONE, FILES)       # the groups that the Starter asks for, the files only with confine.py
+OPTIONS = {"--allow-location": LOCATION, "--allow-camera": CAMERA, "--allow-microphone": MICROPHONE, "--allow-files": FILES}
+
+
+def asked_groups(confined: bool) -> tuple[str, ...]:
+    return ASKED if confined else ASKED[:-1]
+
+
 LABELS = {key: label for key, label, _p in GROUPS}
 
 

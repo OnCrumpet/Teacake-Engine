@@ -14,6 +14,7 @@ import time
 import urllib.error
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from xml.etree import ElementTree
 
 from . import apksig
 from .apkinfo import ApkInfo, read_apk_info
@@ -146,12 +147,53 @@ def _symlink(link: Path, target: Path) -> None:
     link.symlink_to(target)
 
 
+# microG's settings that are no choice of the user but belong to one device (here: one app)
+OWN_SETTINGS = re.compile(r"device_profile_serial|gcm_last_persistent_id|gcm_learnt_\w+|vending_play_integrity_apps")
+SETTINGS = f"shared_prefs/{GMS}_preferences.xml"
+LOCATION_SETTINGS = "shared_prefs/unified_nlp.xml"
+
+
+def _settings(file: Path) -> list[ElementTree.Element]:
+    try:
+        root = ElementTree.parse(file).getroot()
+    except (OSError, ElementTree.ParseError):
+        return []
+    return [e for e in root if e.get("name")]
+
+
+def _take_settings(chosen: Path, own: Path) -> None:
+    """What was chosen in «microG settings» counts for the app's microG as well; the rest of the app's file stays."""
+    new = {e.get("name"): e for e in _settings(chosen) if not OWN_SETTINGS.fullmatch(e.get("name", ""))}
+    old = {e.get("name"): e for e in _settings(own)}
+    both = {**old, **new}
+    if {n: ElementTree.tostring(e) for n, e in old.items()} == {n: ElementTree.tostring(e) for n, e in both.items()}:
+        return
+    root = ElementTree.Element("map")
+    for e in both.values():
+        e.tail = None
+        root.append(e)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    tmp = own.with_name(f"{own.name}.{os.getpid()}.tmp")
+    tmp.write_bytes(b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ElementTree.tostring(root, "utf-8"))
+    os.replace(tmp, own)
+
+
 def link_into(paths: Paths, pkg: str) -> None:
-    """Make microG visible to `pkg` (before ATL starts it): the data folders of the installed microG packages."""
+    """Give `pkg` a microG of its own (before ATL starts it). Play Services run in the app's own process, which can read
+    all of their data: a Google account that was signed in to in one app would be open to every other. So each app has
+    its own microG data, as if it were alone on a device, with what was chosen in «microG settings» and with the
+    unpacked libraries (read only) in common."""
     base = paths.data(pkg)
     for mpkg in SERVICES:
-        if mpkg != pkg and paths.apk(mpkg).is_file():
-            name = f"{mpkg}.apk_"
-            shared = paths.data(mpkg) / name
-            shared.mkdir(parents=True, exist_ok=True)
-            _symlink(base / name, shared)
+        if mpkg == pkg or not paths.apk(mpkg).is_file():
+            continue
+        name = f"{mpkg}.apk_"
+        shared, own = paths.data(mpkg) / name, base / name
+        if own.is_symlink():            # older builds: one microG for all apps
+            own.unlink()
+        own.mkdir(parents=True, exist_ok=True)
+        (shared / "lib").mkdir(parents=True, exist_ok=True)
+        _symlink(own / "lib", shared / "lib")
+        if mpkg == GMS:
+            for file in (SETTINGS, LOCATION_SETTINGS):
+                _take_settings(shared / file, own / file)

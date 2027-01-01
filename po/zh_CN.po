@@ -996,6 +996,24 @@ msgstr "已取消卸载 {app}"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "允许 {app} 使用您的位置信息？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "应用打开时可以获知此电脑的位置。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "允许 {app} 使用摄像头？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "应用打开时可以拍摄照片和视频。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "允许 {app} 使用麦克风？"
 

@@ -1029,6 +1029,24 @@ msgstr "Удаление {app} отменено"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "Разрешить приложению {app} использовать ваше местоположение?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "Пока оно открыто, оно сможет видеть, где находится этот компьютер."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "Разрешить приложению {app} использовать камеру?"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "Пока оно открыто, оно сможет снимать фото и видео."
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "Разрешить приложению {app} использовать микрофон?"
 

@@ -6,8 +6,8 @@ It sees only:
 
 - its data folder (rw), the installed APKs (apps/, read only, as Android's /data/app) and ART's caches (read only:
   the starter compiles, as Android's installd does);
-- microG's shared data folder (rw): ATL loads Play Services into the app's own process (see microg.py);
-- the keyrings of the Secret portal (rw): ATL's AccountManager keeps the accounts there for all apps;
+- keyrings of its own, where ATL's AccountManager and AndroidKeyStore keep secrets, and microG data of its own: ATL
+  loads Play Services into the app's own process (see microg.py);
 - the user's folders as the Flatpak has them (Downloads rw; Pictures, Documents, Music, Videos read only) and the
   desktop's GTK/KDE settings (read only);
 - display, sound, GPU (sandbox flags), network (inherited from the Starter's sandbox);
@@ -34,6 +34,7 @@ from pathlib import Path
 from .apkinfo import PACKAGE_RE
 from .microg import SERVICES
 from .paths import Paths
+from .permissions import OPTIONS
 
 RELAY_ENV = "APK_STARTER_RELAY"
 # "1": each app in a sandbox of its own. Off by default: flatpak-spawn --sandbox gives the sub-sandbox no devices
@@ -108,12 +109,12 @@ class Sandbox:
         return out
 
     def _prepare_home(self, config: dict[str, Path]) -> None:
-        """XDG folders of the app: its own, with ART's cache, the keyrings and the desktop settings linked in."""
+        """XDG folders of the app: its own, with ART's cache and the desktop settings linked in."""
         cfg, data, cache = self.home / "config", self.home / "data", self.home / "cache"
-        for d in (cfg, data, cache, self.paths.data_home / "keyrings", self.paths.cache_home / "art"):
+        for d in (cfg, data, cache, self.paths.cache_home / "art"):
             d.mkdir(parents=True, exist_ok=True)
         _link(cache / "art", self.paths.cache_home / "art")      # art_standalone: $XDG_CACHE_HOME/art
-        _link(data / "keyrings", self.paths.data_home / "keyrings")    # libsecret's file backend
+        self._own_keyrings(data / "keyrings")
         for name, src in config.items():
             dest = cfg / name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -128,12 +129,24 @@ class Sandbox:
             tmp.write_bytes(dirs)
             os.replace(tmp, cfg / "user-dirs.dirs")
 
+    def _own_keyrings(self, own: Path) -> None:
+        """The app's own keyrings (libsecret's file backend). Older builds had one folder for all apps; an app from then
+        takes a copy of it along, or its AndroidKeyStore keys and accounts would be gone."""
+        if own.is_symlink():
+            own.unlink()
+            if (self.paths.data_home / "keyrings").is_dir():
+                tmp = own.with_name(f"keyrings.{os.getpid()}.tmp")
+                shutil.rmtree(tmp, ignore_errors=True)
+                shutil.copytree(self.paths.data_home / "keyrings", tmp)
+                os.replace(tmp, own)
+        own.mkdir(mode=0o700, exist_ok=True)
+
     def exposed(self) -> tuple[list[Path], list[Path], list[Path], list[Path]]:
         """(rw, ro, rw if present, ro if present)."""
         p, pkg = self.paths, self.pkg
-        rw = [p.data(pkg), self.home, p.data_home / "keyrings"]
-        rw += [p.data(m) / f"{m}.apk_" for m in SERVICES if m != pkg and (p.data(pkg) / f"{m}.apk_").is_symlink()]
+        rw = [p.data(pkg), self.home]
         ro = [p.apps_dir(), p.cache_home / "art"]
+        ro += [p.data(m) / f"{m}.apk_/lib" for m in SERVICES if m != pkg and (p.data(pkg) / f"{m}.apk_/lib").is_symlink()]
         home = Path(self.env.get("HOME", "/"))
         dirs = user_dirs(Path(self.env.get("XDG_CONFIG_HOME") or home / ".config"), home)
         rw_try = [dirs[n] for n, read_only in USER_DIRS if not read_only and n in dirs]
@@ -290,7 +303,7 @@ class Sandbox:
         if len(argv) == 2 and argv[0] in ("--uninstall-request", "--details") and PACKAGE_RE.fullmatch(argv[1]):
             return subprocess.run([program, *argv], env=env, stdin=subprocess.DEVNULL, stdout=out,
                                   stderr=err).returncode
-        if len(argv) == 2 and argv[0] in ("--allow-files", "--allow-microphone") and argv[1].partition("@")[0] == self.pkg:
+        if len(argv) == 2 and argv[0] in OPTIONS and argv[1].partition("@")[0] == self.pkg:
             with self._asking:                                  # out here, where the app cannot answer for the user
                 return subprocess.run([program, *argv], env=dict(self.env), stdin=subprocess.DEVNULL, stdout=out,
                                       stderr=err).returncode

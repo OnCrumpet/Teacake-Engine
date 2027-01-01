@@ -1029,6 +1029,24 @@ msgstr "{app} のアンインストールをキャンセルしました"
 
 #: src/apk_starter/install_request.py
 #, python-brace-format
+msgid "Allow {app} to use your location?"
+msgstr "{app} に位置情報の使用を許可しますか？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then see where this computer is whenever it is open."
+msgstr "アプリを開いている間、このコンピューターの場所を知ることができます。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use the camera?"
+msgstr "{app} にカメラの使用を許可しますか？"
+
+#: src/apk_starter/install_request.py
+msgid "It can then take pictures and videos whenever it is open."
+msgstr "アプリを開いている間、写真や動画を撮影できます。"
+
+#: src/apk_starter/install_request.py
+#, python-brace-format
 msgid "Allow {app} to use the microphone?"
 msgstr "{app} にマイクの使用を許可しますか？"
 

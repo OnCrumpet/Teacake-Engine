@@ -230,10 +230,10 @@ def run_uninstall(paths: Paths, env: Mapping[str, str], pkg: str) -> int:
 
 
 def allow(paths: Paths, env: Mapping[str, str], key: str, request: str) -> int:
-    """The app wants the user's files or the microphone (`key`, permissions.py). Exit status 0: allowed, 3: not. As on Android, a second
+    """The app wants something that the user has to allow (`key`, permissions.py). Exit status 0: allowed, 3: not. As on Android, a second
     «no» is final; the window of APK Starter has the switch."""
     from .cli import cached_apk_info, lang_from_env, read_apk_info
-    from .permissions import MICROPHONE, is_open
+    from .permissions import CAMERA, LOCATION, MICROPHONE, is_open
     from .settings import load_settings, save_settings
     pkg, _at, window = request.partition("@")       # the package, and the app's window to stay above
     if not PACKAGE_RE.fullmatch(pkg) or not paths.meta(pkg).is_file():
@@ -244,7 +244,11 @@ def allow(paths: Paths, env: Mapping[str, str], key: str, request: str) -> int:
         return STATUS_SUCCESS
     if not is_open(key, info.permissions, app.allowed, app.denied):
         return STATUS_ABORTED
-    if key == MICROPHONE:
+    if key == LOCATION:
+        question = _("Allow {app} to use your location?"), _("It can then see where this computer is whenever it is open.")
+    elif key == CAMERA:
+        question = _("Allow {app} to use the camera?"), _("It can then take pictures and videos whenever it is open.")
+    elif key == MICROPHONE:
         question = _("Allow {app} to use the microphone?"), _("It can then record sound whenever it is open.")
     else:
         question = (_("Allow {app} to use your files?"),
