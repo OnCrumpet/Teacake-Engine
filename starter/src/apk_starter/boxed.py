@@ -21,6 +21,7 @@ from functools import cache
 from pathlib import Path
 
 from . import confine, isolation, webproc
+from .dbus import Bus
 from .paths import Paths
 from .webproc import OBJECT, PORTAL
 
@@ -31,15 +32,11 @@ SYSTEM_BUS = Path("/run/dbus/system_bus_socket")
 @cache
 def _portal_version(address: str) -> int:
     """0 where nobody answers: not every system has Flatpak's own portal."""
-    from gi.repository import Gio, GLib
     try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        answer = bus.call_sync(PORTAL, OBJECT, "org.freedesktop.DBus.Properties", "Get",
-                               GLib.Variant("(ss)", (PORTAL, "version")), GLib.VariantType("(v)"),
-                               Gio.DBusCallFlags.NONE, 5000, None)
-        return answer.unpack()[0]
-    except GLib.Error as e:
-        print(f"apk-starter: no sandbox for each app: {e.message}", file=sys.stderr, flush=True)
+        with Bus(address, timeout=5) as bus:
+            return bus.call(PORTAL, OBJECT, "org.freedesktop.DBus.Properties", "Get", "ss", (PORTAL, "version"))[1][0]
+    except OSError as e:
+        print(f"apk-starter: no sandbox for each app: {e}", file=sys.stderr, flush=True)
         return 0
 
 

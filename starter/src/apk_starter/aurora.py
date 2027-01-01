@@ -1,9 +1,7 @@
 """«Set up Aurora Store»: the official Aurora Store APK from F-Droid, checked against Aurora's signing certificate,
 installed like any app. Aurora Store is not part of the Flatpak (Spec 15)."""
-import http.client
 import json
 import urllib.error
-import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -28,6 +26,8 @@ class IncompleteDownload(ConnectionError):
 
 
 def _get(url: str, limit: int, sink) -> None:
+    import http.client                                  # only here: they would take long at the start of each app
+    import urllib.request
     req = urllib.request.Request(url, headers={"User-Agent": "apk-starter"})
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         total = 0
