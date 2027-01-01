@@ -3,6 +3,7 @@
 #include <gio/gunixinputstream.h>
 #include <gtk/gtk.h>
 #include <libportal/portal.h>
+#include <fcntl.h>
 #include <math.h>
 #include <string.h>
 #ifdef XDP_TYPE_INPUT_CAPTURE_SESSION // libportal >= 0.8
@@ -296,6 +297,30 @@ JNIEXPORT void JNICALL Java_android_content_Context_nativeOpenFile(JNIEnv *env, 
 	g_object_unref(fd_list);
 	g_object_unref(openuri);
 	g_object_unref(connection);
+}
+
+/* the desktop's file manager with the directory that this file is in */
+JNIEXPORT void JNICALL Java_android_content_Context_nativeShowInFolder(JNIEnv *env, jclass class, jstring path_jstr)
+{
+	const char *path = (*env)->GetStringUTFChars(env, path_jstr, NULL);
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+	(*env)->ReleaseStringUTFChars(env, path_jstr, path);
+	if (fd < 0)
+		return;
+	GError *error = NULL;
+	GDBusConnection *connection = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	OpenURI *openuri = connection ? open_uri_proxy_new_sync(connection, 0, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop", NULL, NULL) : NULL;
+	GUnixFDList *fd_list = g_unix_fd_list_new_from_array(&fd, 1); // it closes the descriptor
+	if (openuri) {
+		GVariantBuilder opt_builder;
+		g_variant_builder_init(&opt_builder, G_VARIANT_TYPE_VARDICT);
+		if (!open_uri_call_open_directory_sync(openuri, "", g_variant_new("h", 0), g_variant_builder_end(&opt_builder), fd_list, NULL, NULL, NULL, &error))
+			fprintf(stderr, "nativeShowInFolder: %s\n", error->message);
+		g_clear_error(&error);
+		g_object_unref(openuri);
+	}
+	g_object_unref(fd_list);
+	g_clear_object(&connection);
 }
 
 /* the desktop's choice of applications for a shared file (fd) or link: OpenURI with «ask» (the dialog of the

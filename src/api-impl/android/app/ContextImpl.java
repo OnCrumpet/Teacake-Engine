@@ -524,6 +524,17 @@ public final class ContextImpl extends Context {
 		if (Intent.ACTION_CALL.equals(intent.getAction()) && checkSelfPermission(android.Manifest.permission.CALL_PHONE) != android.content.pm.PackageManager.PERMISSION_GRANTED)
 			throw new SecurityException("Permission Denial: starting " + intent + " from " + getPackageName()
 			                            + " requires android.permission.CALL_PHONE");
+		if (intent.getComponent() == null) {
+			File folder = android.atl.ATLAppFolder.find(this, intent);
+			if (folder != null) {
+				/* the portal shows the directory that a file is in, with the file selected */
+				String[] names = folder.list();
+				File shown = names != null && names.length > 0 ? new File(folder, names[0]) : folder;
+				Slog.i(TAG, "startActivity: the file manager shows " + folder);
+				nativeShowInFolder(shown.getPath());
+				return;
+			}
+		}
 		String className = null;
 		if (intent.getComponent() != null) {
 			if (ATLLoadedAppManager.startInstalledApp(this.atl_loaded_app.pkg.packageName, intent.getComponent().getPackageName()))

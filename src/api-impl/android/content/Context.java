@@ -339,6 +339,7 @@ public abstract class Context {
 	/** the size of the Display alone, from the window */
 	public static native void native_updateDisplaySize(long window);
 	protected static native void nativeOpenFile(int fd);
+	protected static native void nativeShowInFolder(String path);
 	/* appLabels/appIcons: other installed apps that take what is shared (ATLLoadedAppManager.shareTargets()); when
 	 * the user picks one, the sheet calls runShareAppTarget() with its index */
 	protected static native void nativeShareFile(String text, int fd, String[] labels, String[] appLabels, String[] appIcons);
