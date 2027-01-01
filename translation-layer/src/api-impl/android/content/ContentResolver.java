@@ -567,10 +567,14 @@ public class ContentResolver {
 
 	public String getType(Uri uri) {
 		ContentProvider provider = providerFor(uri.getAuthority());
-		if (provider != null)
-			return provider.getType(uri);
-		else
+		if (provider == null)
 			return null;
+		try {
+			return provider.getType(uri);
+		} catch (Exception e) { // AOSP only logs it too
+			Log.w("ContentResolver", "Failed to get type for: " + uri + " (" + e.getMessage() + ")");
+			return null;
+		}
 	}
 
 	public final int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
