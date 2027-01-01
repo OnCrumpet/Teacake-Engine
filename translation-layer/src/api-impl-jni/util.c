@@ -710,6 +710,24 @@ PangoContext *atl_pango_context(void)
 
 static GPrivate thread_hinted_pango_context = G_PRIVATE_INIT(g_object_unref);
 
+/* The description on top of the context's, as a PangoLayout takes it. pango_context_load_font() and
+ * pango_context_get_metrics() don't do that: for a description without a family, which is Android's default font, they
+ * answered for the desktop's (DejaVu Sans) and not for Roboto. */
+PangoFontDescription *atl_full_font_description(PangoContext *context, const PangoFontDescription *desc)
+{
+	PangoFontDescription *full = pango_font_description_copy(pango_context_get_font_description(context));
+	pango_font_description_merge(full, desc, TRUE);
+	return full;
+}
+
+PangoFont *atl_load_font(PangoContext *context, const PangoFontDescription *desc)
+{
+	PangoFontDescription *full = atl_full_font_description(context, desc);
+	PangoFont *font = pango_context_load_font(context, full);
+	pango_font_description_free(full);
+	return font;
+}
+
 /* Like atl_pango_context(), with the same font map, resolution and font options, but slight hinting: for the text of
  * a Paint with HINTING_ON in a font that hints itself (android_paint_pango_context()). With full or medium hinting
  * GTK 4.24 puts each glyph at whole pixels and cuts the right edge of some (the n of "Home screen" in Josefin Sans,

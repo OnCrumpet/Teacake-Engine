@@ -500,7 +500,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawGlyphs(JNIEnv *e
 	}
 	pango_font_description_set_weight(desc, CLAMP(weight, 100, 1000));
 	pango_font_description_set_style(desc, slant ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
-	PangoFont *font = pango_context_load_font(android_paint_pango_context(paint, desc), desc);
+	PangoFont *font = atl_load_font(android_paint_pango_context(paint, desc), desc);
 	pango_font_description_free(desc);
 	if (!font)
 		return;

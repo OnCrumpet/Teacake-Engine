@@ -1911,11 +1911,28 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			updateMarquee();
 	}
 
+	private int mLastWidthSpec, mLastHeightSpec;
+
+	/* whether the view took its size from its text, with room to spare */
+	private static boolean isOwnSize(int size, int spec) {
+		int mode = MeasureSpec.getMode(spec);
+		return mode == MeasureSpec.UNSPECIFIED || (mode == MeasureSpec.AT_MOST && size < MeasureSpec.getSize(spec));
+	}
+
 	private void autoSizeText() {
 		int width = mHorizontallyScrolling ? 1024 * 1024 : getMeasuredWidth() - getTotalPaddingLeft() - getTotalPaddingRight();
 		int height = getMeasuredHeight() - getExtendedPaddingBottom() - getExtendedPaddingTop();
 		if (getMeasuredWidth() <= 0 || width <= 0 || height <= 0)
 			return;
+		/* A view that took its size from the text has room for the text as it is. The label can measure a pixel less than
+		 * the StaticLayout, with which the text got smaller at every layout (the title of Material's date picker). */
+		if (isOwnSize(getMeasuredWidth(), mLastWidthSpec)) {
+			int own = (int)Math.ceil(Layout.getDesiredWidth(mTransformed, getPaint()));
+			if (own <= width + 2)
+				width = Math.max(width, own);
+		}
+		if (isOwnSize(getMeasuredHeight(), mLastHeightSpec))
+			height = Math.max(height, autoSizeLayout(getPaint(), width).getHeight());
 		int low = 1, high = mAutoSizeTextSizesInPx.length - 1, best = 0;
 		TextPaint paint = new TextPaint(getPaint());
 		while (low <= high) {
@@ -1934,16 +1951,20 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		post(this::requestLayout); // GTK forgets a widget that asks for a new size while it is being placed
 	}
 
-	/* AOSP suggestedSizeFitsInSpace() */
-	private boolean textFits(TextPaint paint, int width, int height) {
-		int maxLines = getMaxLines();
-		Layout layout = StaticLayout.Builder.obtain(mTransformed, 0, mTransformed.length(), paint, width)
+	private Layout autoSizeLayout(TextPaint paint, int width) {
+		return StaticLayout.Builder.obtain(mTransformed, 0, mTransformed.length(), paint, width)
 		                    .setLineSpacing(getLineSpacingExtra(), getLineSpacingMultiplier())
 		                    .setIncludePad(getIncludeFontPadding())
 		                    .setBreakStrategy(getBreakStrategy())
 		                    .setHyphenationFrequency(getHyphenationFrequency())
 		                    .setTextDirection(getTextDirectionHeuristic())
 		                    .build();
+	}
+
+	/* AOSP suggestedSizeFitsInSpace() */
+	private boolean textFits(TextPaint paint, int width, int height) {
+		int maxLines = getMaxLines();
+		Layout layout = autoSizeLayout(paint, width);
 		return (maxLines == -1 || layout.getLineCount() <= maxLines) && layout.getHeight() <= height;
 	}
 
@@ -2058,6 +2079,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	/* the font padding depends on the font, which may have changed since the last measure */
 	@Override
 	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		mLastWidthSpec = widthMeasureSpec;
+		mLastHeightSpec = heightMeasureSpec;
 		if (mParagraphText) {
 			measureParagraphs(widthMeasureSpec, heightMeasureSpec);
 			return;

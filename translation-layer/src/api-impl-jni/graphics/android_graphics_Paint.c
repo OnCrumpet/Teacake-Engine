@@ -485,7 +485,7 @@ void atl_font_padding(PangoFont *font, float *top, float *bottom)
 static void paint_font_padding(PangoContext *context, struct AndroidPaint *paint, float *top, float *bottom)
 {
 	*top = *bottom = 0;
-	g_autoptr(PangoFont) font = pango_context_load_font(context, paint->font);
+	g_autoptr(PangoFont) font = atl_load_font(context, paint->font);
 	if (font)
 		atl_font_padding(font, top, bottom);
 }
@@ -496,7 +496,9 @@ static struct text_entry *paint_font_metrics(struct AndroidPaint *paint)
 	bool found;
 	struct text_entry *entry = text_cache_get(&(struct text_entry){.kind = TEXT_METRICS, .context = context, .font = paint->font, .text = (const jchar[1]){0}}, &found);
 	if (!found) {
-		PangoFontMetrics *font_metrics = pango_context_get_metrics(context, paint->font, NULL);
+		PangoFontDescription *font = atl_full_font_description(context, paint->font);
+		PangoFontMetrics *font_metrics = pango_context_get_metrics(context, font, NULL);
+		pango_font_description_free(font);
 		entry->height = (float)pango_font_metrics_get_height(font_metrics) / PANGO_SCALE;
 		entry->ascent = (float)pango_font_metrics_get_ascent(font_metrics) / PANGO_SCALE;
 		entry->descent = (float)pango_font_metrics_get_descent(font_metrics) / PANGO_SCALE;
@@ -588,10 +590,7 @@ PangoContext *android_paint_pango_context(struct AndroidPaint *paint, const Pang
 	if (!paint->hinting)
 		return context;
 	if (!paint->hinted_font || !pango_font_description_equal(paint->hinted_font, desc)) {
-		PangoFontDescription *full = pango_font_description_copy(pango_context_get_font_description(context));
-		pango_font_description_merge(full, desc, TRUE);
-		PangoFont *font = pango_context_load_font(context, full);
-		pango_font_description_free(full);
+		PangoFont *font = atl_load_font(context, desc);
 		paint->font_hinted = font && font_has_own_hinting(font);
 		if (font)
 			g_object_unref(font);
