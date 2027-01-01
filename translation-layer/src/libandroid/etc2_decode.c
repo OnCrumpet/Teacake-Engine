@@ -1,5 +1,5 @@
 /*
- * Decoder for ETC2 and EAC textures, for the graphics cards of PCs, which can't read them (vulkan_etc2.c).
+ * Decoder for ETC2 and EAC textures, for the graphics cards of PCs, which can't read them (vulkan_textures.c).
  * Written from the format's description: OpenGL ES 3.0, appendix C / Khronos Data Format Specification 1.3, chapters
  * 21 and 22. Pixels of a block are numbered column by column.
  */
