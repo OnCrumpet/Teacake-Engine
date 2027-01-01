@@ -1126,8 +1126,8 @@ public abstract class Layout {
                         // variation selectors within emoji sequences, they should not affect
                         // highlighting due to their zero-width nature.
                         int codePoint = Character.codePointAt(mText, index);
-                        boolean isEmoji = Character.isEmojiComponent(codePoint)
-                                || Character.isExtendedPictographic(codePoint);
+                        boolean isEmoji = android.icu.lang.UCharacter.hasBinaryProperty(codePoint, android.icu.lang.UProperty.EMOJI_COMPONENT)
+                                || android.icu.lang.UCharacter.hasBinaryProperty(codePoint, android.icu.lang.UProperty.EXTENDED_PICTOGRAPHIC);
                         if (isEmoji && !isStandardNumber(index)) {
                             mNumCharactersToSkip = Character.charCount(codePoint) - 1;
                             return;

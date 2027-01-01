@@ -85,10 +85,18 @@ extern "C" {
 #define android_atl_ATLMediaContentProvider_DOWNLOADS_ID 801L
 /*
  * Class:     android_atl_ATLMediaContentProvider
- * Method:    native_user_dirs
- * Signature: ()[Ljava/lang/String;
+ * Method:    native_update_links
+ * Signature: ()V
  */
-JNIEXPORT jobjectArray JNICALL Java_android_atl_ATLMediaContentProvider_native_1user_1dirs
+JNIEXPORT void JNICALL Java_android_atl_ATLMediaContentProvider_native_1update_1links
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_atl_ATLMediaContentProvider
+ * Method:    native_system_dir
+ * Signature: ()Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_android_atl_ATLMediaContentProvider_native_1system_1dir
   (JNIEnv *, jclass);
 
 #ifdef __cplusplus

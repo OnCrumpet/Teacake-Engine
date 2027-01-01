@@ -41,6 +41,8 @@ extern "C" {
 #define android_media_MediaCodec_VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING 2L
 #undef android_media_MediaCodec_BUFFER_FLAG_END_OF_STREAM
 #define android_media_MediaCodec_BUFFER_FLAG_END_OF_STREAM 4L
+#undef android_media_MediaCodec_ENCODER
+#define android_media_MediaCodec_ENCODER -1LL
 #undef android_media_MediaCodec_AVERROR_EAGAIN
 #define android_media_MediaCodec_AVERROR_EAGAIN -11L
 #undef android_media_MediaCodec_CONFIGURE_FLAG_DETACHED_SURFACE
@@ -52,6 +54,118 @@ extern "C" {
  */
 JNIEXPORT jlong JNICALL Java_android_media_MediaCodec_native_1constructor
   (JNIEnv *, jobject, jstring, jboolean);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoders
+ * Signature: ()[Ljava/lang/String;
+ */
+JNIEXPORT jobjectArray JNICALL Java_android_media_MediaCodec_native_1encoders
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderOpen
+ * Signature: (Ljava/lang/String;IIIIIF)J
+ */
+JNIEXPORT jlong JNICALL Java_android_media_MediaCodec_native_1encoderOpen
+  (JNIEnv *, jclass, jstring, jint, jint, jint, jint, jint, jfloat);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderExtradata
+ * Signature: (J)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_media_MediaCodec_native_1encoderExtradata
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderSendBuffer
+ * Signature: (JLjava/nio/ByteBuffer;IIIIIJ)I
+ */
+JNIEXPORT jint JNICALL Java_android_media_MediaCodec_native_1encoderSendBuffer
+  (JNIEnv *, jclass, jlong, jobject, jint, jint, jint, jint, jint, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderSendImage
+ * Signature: (JJ[Ljava/nio/ByteBuffer;[I[IIIJ)I
+ */
+JNIEXPORT jint JNICALL Java_android_media_MediaCodec_native_1encoderSendImage
+  (JNIEnv *, jclass, jlong, jlong, jobjectArray, jintArray, jintArray, jint, jint, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderReceive
+ * Signature: (JLjava/nio/ByteBuffer;Landroid/media/MediaCodec/BufferInfo;)I
+ */
+JNIEXPORT jint JNICALL Java_android_media_MediaCodec_native_1encoderReceive
+  (JNIEnv *, jclass, jlong, jobject, jobject);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderRequestSyncFrame
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_media_MediaCodec_native_1encoderRequestSyncFrame
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_encoderFree
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_media_MediaCodec_native_1encoderFree
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoders
+ * Signature: ()[Ljava/lang/String;
+ */
+JNIEXPORT jobjectArray JNICALL Java_android_media_MediaCodec_native_1audioEncoders
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoderOpen
+ * Signature: (Ljava/lang/String;IIIZ)J
+ */
+JNIEXPORT jlong JNICALL Java_android_media_MediaCodec_native_1audioEncoderOpen
+  (JNIEnv *, jclass, jstring, jint, jint, jint, jboolean);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoderExtradata
+ * Signature: (J)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_media_MediaCodec_native_1audioEncoderExtradata
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoderSend
+ * Signature: (JLjava/nio/ByteBuffer;IIJ)I
+ */
+JNIEXPORT jint JNICALL Java_android_media_MediaCodec_native_1audioEncoderSend
+  (JNIEnv *, jclass, jlong, jobject, jint, jint, jlong);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoderReceive
+ * Signature: (JLjava/nio/ByteBuffer;Landroid/media/MediaCodec/BufferInfo;)I
+ */
+JNIEXPORT jint JNICALL Java_android_media_MediaCodec_native_1audioEncoderReceive
+  (JNIEnv *, jclass, jlong, jobject, jobject);
+
+/*
+ * Class:     android_media_MediaCodec
+ * Method:    native_audioEncoderFree
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_media_MediaCodec_native_1audioEncoderFree
+  (JNIEnv *, jclass, jlong);
 
 /*
  * Class:     android_media_MediaCodec

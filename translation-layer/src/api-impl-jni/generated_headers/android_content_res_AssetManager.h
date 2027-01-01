@@ -53,22 +53,6 @@ JNIEXPORT jint JNICALL Java_android_content_res_AssetManager_addAssetPathNative
 
 /*
  * Class:     android_content_res_AssetManager
- * Method:    isUpToDate
- * Signature: ()Z
- */
-JNIEXPORT jboolean JNICALL Java_android_content_res_AssetManager_isUpToDate
-  (JNIEnv *, jobject);
-
-/*
- * Class:     android_content_res_AssetManager
- * Method:    setLocale
- * Signature: (Ljava/lang/String;)V
- */
-JNIEXPORT void JNICALL Java_android_content_res_AssetManager_setLocale
-  (JNIEnv *, jobject, jstring);
-
-/*
- * Class:     android_content_res_AssetManager
  * Method:    getLocales
  * Signature: ()[Ljava/lang/String;
  */

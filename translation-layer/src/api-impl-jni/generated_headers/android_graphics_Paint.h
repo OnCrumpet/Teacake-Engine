@@ -7,6 +7,42 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_graphics_Paint_BIDI_LTR
+#define android_graphics_Paint_BIDI_LTR 0L
+#undef android_graphics_Paint_BIDI_RTL
+#define android_graphics_Paint_BIDI_RTL 1L
+#undef android_graphics_Paint_BIDI_DEFAULT_LTR
+#define android_graphics_Paint_BIDI_DEFAULT_LTR 2L
+#undef android_graphics_Paint_BIDI_DEFAULT_RTL
+#define android_graphics_Paint_BIDI_DEFAULT_RTL 3L
+#undef android_graphics_Paint_BIDI_FORCE_LTR
+#define android_graphics_Paint_BIDI_FORCE_LTR 4L
+#undef android_graphics_Paint_BIDI_FORCE_RTL
+#define android_graphics_Paint_BIDI_FORCE_RTL 5L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_INSERT_ARMENIAN_HYPHEN
+#define android_graphics_Paint_END_HYPHEN_EDIT_INSERT_ARMENIAN_HYPHEN 3L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_INSERT_HYPHEN
+#define android_graphics_Paint_END_HYPHEN_EDIT_INSERT_HYPHEN 2L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_INSERT_MAQAF
+#define android_graphics_Paint_END_HYPHEN_EDIT_INSERT_MAQAF 4L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_INSERT_UCAS_HYPHEN
+#define android_graphics_Paint_END_HYPHEN_EDIT_INSERT_UCAS_HYPHEN 5L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_INSERT_ZWJ_AND_HYPHEN
+#define android_graphics_Paint_END_HYPHEN_EDIT_INSERT_ZWJ_AND_HYPHEN 6L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_NO_EDIT
+#define android_graphics_Paint_END_HYPHEN_EDIT_NO_EDIT 0L
+#undef android_graphics_Paint_END_HYPHEN_EDIT_REPLACE_WITH_HYPHEN
+#define android_graphics_Paint_END_HYPHEN_EDIT_REPLACE_WITH_HYPHEN 1L
+#undef android_graphics_Paint_START_HYPHEN_EDIT_INSERT_HYPHEN
+#define android_graphics_Paint_START_HYPHEN_EDIT_INSERT_HYPHEN 1L
+#undef android_graphics_Paint_START_HYPHEN_EDIT_INSERT_ZWJ
+#define android_graphics_Paint_START_HYPHEN_EDIT_INSERT_ZWJ 2L
+#undef android_graphics_Paint_START_HYPHEN_EDIT_NO_EDIT
+#define android_graphics_Paint_START_HYPHEN_EDIT_NO_EDIT 0L
+#undef android_graphics_Paint_TEXT_RUN_FLAG_LEFT_EDGE
+#define android_graphics_Paint_TEXT_RUN_FLAG_LEFT_EDGE 8192L
+#undef android_graphics_Paint_TEXT_RUN_FLAG_RIGHT_EDGE
+#define android_graphics_Paint_TEXT_RUN_FLAG_RIGHT_EDGE 16384L
 #undef android_graphics_Paint_ANTI_ALIAS_FLAG
 #define android_graphics_Paint_ANTI_ALIAS_FLAG 1L
 #undef android_graphics_Paint_FILTER_BITMAP_FLAG
@@ -188,10 +224,10 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1text_1size
 /*
  * Class:     android_graphics_Paint
  * Method:    native_set_typeface
- * Signature: (JLjava/lang/String;IZ)V
+ * Signature: (JLjava/lang/String;IZLjava/lang/String;)V
  */
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1typeface
-  (JNIEnv *, jclass, jlong, jstring, jint, jboolean);
+  (JNIEnv *, jclass, jlong, jstring, jint, jboolean, jstring);
 
 /*
  * Class:     android_graphics_Paint
@@ -208,6 +244,22 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1text_1size
  */
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1letter_1spacing
   (JNIEnv *, jclass, jlong, jfloat);
+
+/*
+ * Class:     android_graphics_Paint
+ * Method:    native_set_word_spacing
+ * Signature: (JF)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1word_1spacing
+  (JNIEnv *, jclass, jlong, jfloat);
+
+/*
+ * Class:     android_graphics_Paint
+ * Method:    native_set_hyphen_edits
+ * Signature: (JII)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1hyphen_1edits
+  (JNIEnv *, jclass, jlong, jint, jint);
 
 /*
  * Class:     android_graphics_Paint
@@ -296,6 +348,14 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1text_1skew_1x
  */
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1shadow_1layer
   (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jint);
+
+/*
+ * Class:     android_graphics_Paint
+ * Method:    native_get_run_extent
+ * Signature: (J[CIIIIZ)J
+ */
+JNIEXPORT jlong JNICALL Java_android_graphics_Paint_native_1get_1run_1extent
+  (JNIEnv *, jclass, jlong, jcharArray, jint, jint, jint, jint, jboolean);
 
 /*
  * Class:     android_graphics_Paint

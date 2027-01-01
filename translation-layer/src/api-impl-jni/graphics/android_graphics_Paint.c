@@ -199,6 +199,19 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1letter_1spacin
 	return paint->letter_spacing;
 }
 
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1word_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloat spacing)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	paint->word_spacing = spacing;
+}
+
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1hyphen_1edits(JNIEnv *env, jclass clazz, jlong paint_ptr, jint start, jint end)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	paint->start_hyphen_edit = start;
+	paint->end_hyphen_edit = end;
+}
+
 /* the filter as the 4x5 matrix of an android.graphics.ColorMatrix (ColorFilter.toMatrix()), NULL for none */
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1color_1filter(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloatArray matrix_ref)
 {

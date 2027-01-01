@@ -7,6 +7,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_os_Process_INVALID_PID
+#define android_os_Process_INVALID_PID -1L
+#undef android_os_Process_INVALID_UID
+#define android_os_Process_INVALID_UID -1L
+#undef android_os_Process_ROOT_UID
+#define android_os_Process_ROOT_UID 0L
+#undef android_os_Process_THREAD_PRIORITY_VIDEO
+#define android_os_Process_THREAD_PRIORITY_VIDEO -10L
 #undef android_os_Process_SYSTEM_UID
 #define android_os_Process_SYSTEM_UID 1000L
 #undef android_os_Process_PHONE_UID
@@ -290,22 +298,6 @@ JNIEXPORT void JNICALL Java_android_os_Process_readProcLines
  */
 JNIEXPORT jintArray JNICALL Java_android_os_Process_getPids
   (JNIEnv *, jclass, jstring, jintArray);
-
-/*
- * Class:     android_os_Process
- * Method:    parseProcLine
- * Signature: ([BII[I[Ljava/lang/String;[J[F)Z
- */
-JNIEXPORT jboolean JNICALL Java_android_os_Process_parseProcLine
-  (JNIEnv *, jclass, jbyteArray, jint, jint, jintArray, jobjectArray, jlongArray, jfloatArray);
-
-/*
- * Class:     android_os_Process
- * Method:    getPidsForCommands
- * Signature: ([Ljava/lang/String;)[I
- */
-JNIEXPORT jintArray JNICALL Java_android_os_Process_getPidsForCommands
-  (JNIEnv *, jclass, jobjectArray);
 
 /*
  * Class:     android_os_Process

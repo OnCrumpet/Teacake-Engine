@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_widget_TextView_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_widget_TextView_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL
+#define android_widget_TextView_DRAG_FLAG_GLOBAL 256L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_widget_TextView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_widget_TextView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_widget_TextView_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL_URI_READ
+#define android_widget_TextView_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_widget_TextView_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_widget_TextView_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_widget_TextView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_widget_TextView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_widget_TextView_DRAG_FLAG_OPAQUE
+#define android_widget_TextView_DRAG_FLAG_OPAQUE 512L
+#undef android_widget_TextView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_widget_TextView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_widget_TextView_SCROLLBAR_POSITION_DEFAULT
+#define android_widget_TextView_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_widget_TextView_SCROLLBAR_POSITION_LEFT
+#define android_widget_TextView_SCROLLBAR_POSITION_LEFT 1L
+#undef android_widget_TextView_SCROLLBAR_POSITION_RIGHT
+#define android_widget_TextView_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_widget_TextView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_widget_TextView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_widget_TextView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_widget_TextView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_widget_TextView_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_widget_TextView_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_widget_TextView_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_widget_TextView_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_widget_TextView_NO_ID
 #define android_widget_TextView_NO_ID -1L
 #undef android_widget_TextView_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_widget_TextView_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_widget_TextView_PFLAG_SAVE_STATE_CALLED
 #define android_widget_TextView_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_widget_TextView_POINTER_EVENTS_AUTO
+#define android_widget_TextView_POINTER_EVENTS_AUTO 0L
+#undef android_widget_TextView_POINTER_EVENTS_NONE
+#define android_widget_TextView_POINTER_EVENTS_NONE 1L
+#undef android_widget_TextView_POINTER_EVENTS_BOX_NONE
+#define android_widget_TextView_POINTER_EVENTS_BOX_NONE 2L
+#undef android_widget_TextView_POINTER_EVENTS_BOX_ONLY
+#define android_widget_TextView_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_widget_TextView_SCROLL_CAPTURE_HINT_AUTO
 #define android_widget_TextView_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_widget_TextView_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_widget_TextView_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_widget_TextView_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_widget_TextView_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_widget_TextView_SCREEN_STATE_OFF
+#define android_widget_TextView_SCREEN_STATE_OFF 0L
+#undef android_widget_TextView_SCREEN_STATE_ON
+#define android_widget_TextView_SCREEN_STATE_ON 1L
 #undef android_widget_TextView_AUTOFILL_TYPE_NONE
 #define android_widget_TextView_AUTOFILL_TYPE_NONE 0L
 #undef android_widget_TextView_AUTOFILL_TYPE_TEXT
@@ -379,6 +425,8 @@ extern "C" {
 #define android_widget_TextView_IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS 8L
 #undef android_widget_TextView_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
 #define android_widget_TextView_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS 1L
+#undef android_widget_TextView_FOCUSED_SEARCH_RESULT_INDEX_NONE
+#define android_widget_TextView_FOCUSED_SEARCH_RESULT_INDEX_NONE -1L
 #undef android_widget_TextView_LINES
 #define android_widget_TextView_LINES 1L
 #undef android_widget_TextView_EMS
@@ -407,6 +455,8 @@ extern "C" {
 #define android_widget_TextView_MONOSPACE 3L
 #undef android_widget_TextView_DEFAULT_TYPEFACE
 #define android_widget_TextView_DEFAULT_TYPEFACE -1L
+#undef android_widget_TextView_JUSTIFIED
+#define android_widget_TextView_JUSTIFIED 2.0f
 #undef android_widget_TextView_AUTO_SIZE_TEXT_TYPE_NONE
 #define android_widget_TextView_AUTO_SIZE_TEXT_TYPE_NONE 0L
 #undef android_widget_TextView_AUTO_SIZE_TEXT_TYPE_UNIFORM
@@ -426,6 +476,14 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor
  */
 JNIEXPORT jboolean JNICALL Java_android_widget_TextView_native_1getPlaceholderPosition
   (JNIEnv *, jobject, jlong, jint, jfloatArray);
+
+/*
+ * Class:     android_widget_TextView
+ * Method:    native_setFontFeatures
+ * Signature: (JLjava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setFontFeatures
+  (JNIEnv *, jobject, jlong, jstring);
 
 /*
  * Class:     android_widget_TextView
@@ -510,10 +568,10 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawableP
 /*
  * Class:     android_widget_TextView
  * Method:    native_setTypeface
- * Signature: (JLandroid/graphics/Typeface;)V
+ * Signature: (JLandroid/graphics/Typeface;Z)V
  */
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTypeface
-  (JNIEnv *, jobject, jlong, jobject);
+  (JNIEnv *, jobject, jlong, jobject, jboolean);
 
 /*
  * Class:     android_widget_TextView
@@ -541,19 +599,19 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setFontPadding
 
 /*
  * Class:     android_widget_TextView
- * Method:    native_setLetterSpacing
- * Signature: (JF)V
- */
-JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing
-  (JNIEnv *, jobject, jlong, jfloat);
-
-/*
- * Class:     android_widget_TextView
  * Method:    native_setLabelOpacity
  * Signature: (F)V
  */
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLabelOpacity
   (JNIEnv *, jobject, jfloat);
+
+/*
+ * Class:     android_widget_TextView
+ * Method:    native_setLetterSpacing
+ * Signature: (JF)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setLetterSpacing
+  (JNIEnv *, jobject, jlong, jfloat);
 
 #ifdef __cplusplus
 }

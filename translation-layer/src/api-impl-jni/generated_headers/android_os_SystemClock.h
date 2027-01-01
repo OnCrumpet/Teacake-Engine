@@ -55,22 +55,6 @@ JNIEXPORT jlong JNICALL Java_android_os_SystemClock_elapsedRealtimeNanos
 JNIEXPORT jlong JNICALL Java_android_os_SystemClock_currentThreadTimeMillis
   (JNIEnv *, jclass);
 
-/*
- * Class:     android_os_SystemClock
- * Method:    currentThreadTimeMicro
- * Signature: ()J
- */
-JNIEXPORT jlong JNICALL Java_android_os_SystemClock_currentThreadTimeMicro
-  (JNIEnv *, jclass);
-
-/*
- * Class:     android_os_SystemClock
- * Method:    currentTimeMicro
- * Signature: ()J
- */
-JNIEXPORT jlong JNICALL Java_android_os_SystemClock_currentTimeMicro
-  (JNIEnv *, jclass);
-
 #ifdef __cplusplus
 }
 #endif

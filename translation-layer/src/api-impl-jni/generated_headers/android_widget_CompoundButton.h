@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_widget_CompoundButton_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_widget_CompoundButton_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL 256L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL_URI_READ
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_widget_CompoundButton_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_widget_CompoundButton_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_widget_CompoundButton_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_widget_CompoundButton_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_widget_CompoundButton_DRAG_FLAG_OPAQUE
+#define android_widget_CompoundButton_DRAG_FLAG_OPAQUE 512L
+#undef android_widget_CompoundButton_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_widget_CompoundButton_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_widget_CompoundButton_SCROLLBAR_POSITION_DEFAULT
+#define android_widget_CompoundButton_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_widget_CompoundButton_SCROLLBAR_POSITION_LEFT
+#define android_widget_CompoundButton_SCROLLBAR_POSITION_LEFT 1L
+#undef android_widget_CompoundButton_SCROLLBAR_POSITION_RIGHT
+#define android_widget_CompoundButton_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_widget_CompoundButton_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_widget_CompoundButton_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_widget_CompoundButton_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_widget_CompoundButton_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_widget_CompoundButton_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_widget_CompoundButton_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_widget_CompoundButton_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_widget_CompoundButton_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_widget_CompoundButton_NO_ID
 #define android_widget_CompoundButton_NO_ID -1L
 #undef android_widget_CompoundButton_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_widget_CompoundButton_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_widget_CompoundButton_PFLAG_SAVE_STATE_CALLED
 #define android_widget_CompoundButton_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_widget_CompoundButton_POINTER_EVENTS_AUTO
+#define android_widget_CompoundButton_POINTER_EVENTS_AUTO 0L
+#undef android_widget_CompoundButton_POINTER_EVENTS_NONE
+#define android_widget_CompoundButton_POINTER_EVENTS_NONE 1L
+#undef android_widget_CompoundButton_POINTER_EVENTS_BOX_NONE
+#define android_widget_CompoundButton_POINTER_EVENTS_BOX_NONE 2L
+#undef android_widget_CompoundButton_POINTER_EVENTS_BOX_ONLY
+#define android_widget_CompoundButton_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_widget_CompoundButton_SCROLL_CAPTURE_HINT_AUTO
 #define android_widget_CompoundButton_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_widget_CompoundButton_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_widget_CompoundButton_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_widget_CompoundButton_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_widget_CompoundButton_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_widget_CompoundButton_SCREEN_STATE_OFF
+#define android_widget_CompoundButton_SCREEN_STATE_OFF 0L
+#undef android_widget_CompoundButton_SCREEN_STATE_ON
+#define android_widget_CompoundButton_SCREEN_STATE_ON 1L
 #undef android_widget_CompoundButton_AUTOFILL_TYPE_NONE
 #define android_widget_CompoundButton_AUTOFILL_TYPE_NONE 0L
 #undef android_widget_CompoundButton_AUTOFILL_TYPE_TEXT
@@ -379,6 +425,8 @@ extern "C" {
 #define android_widget_CompoundButton_IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS 8L
 #undef android_widget_CompoundButton_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
 #define android_widget_CompoundButton_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS 1L
+#undef android_widget_CompoundButton_FOCUSED_SEARCH_RESULT_INDEX_NONE
+#define android_widget_CompoundButton_FOCUSED_SEARCH_RESULT_INDEX_NONE -1L
 #undef android_widget_CompoundButton_LINES
 #define android_widget_CompoundButton_LINES 1L
 #undef android_widget_CompoundButton_EMS
@@ -407,26 +455,12 @@ extern "C" {
 #define android_widget_CompoundButton_MONOSPACE 3L
 #undef android_widget_CompoundButton_DEFAULT_TYPEFACE
 #define android_widget_CompoundButton_DEFAULT_TYPEFACE -1L
+#undef android_widget_CompoundButton_JUSTIFIED
+#define android_widget_CompoundButton_JUSTIFIED 2.0f
 #undef android_widget_CompoundButton_AUTO_SIZE_TEXT_TYPE_NONE
 #define android_widget_CompoundButton_AUTO_SIZE_TEXT_TYPE_NONE 0L
 #undef android_widget_CompoundButton_AUTO_SIZE_TEXT_TYPE_UNIFORM
 #define android_widget_CompoundButton_AUTO_SIZE_TEXT_TYPE_UNIFORM 1L
-/*
- * Class:     android_widget_CompoundButton
- * Method:    native_hideSwitch
- * Signature: (J)Z
- */
-JNIEXPORT jboolean JNICALL Java_android_widget_CompoundButton_native_1hideSwitch
-  (JNIEnv *, jobject, jlong);
-
-/*
- * Class:     android_widget_CompoundButton
- * Method:    native_setSwitchColors
- * Signature: (JIIII)V
- */
-JNIEXPORT void JNICALL Java_android_widget_CompoundButton_native_1setSwitchColors
-  (JNIEnv *, jobject, jlong, jint, jint, jint, jint);
-
 /*
  * Class:     android_widget_CompoundButton
  * Method:    native_constructor
@@ -434,30 +468,6 @@ JNIEXPORT void JNICALL Java_android_widget_CompoundButton_native_1setSwitchColor
  */
 JNIEXPORT jlong JNICALL Java_android_widget_CompoundButton_native_1constructor
   (JNIEnv *, jobject, jobject, jobject);
-
-/*
- * Class:     android_widget_CompoundButton
- * Method:    native_setText
- * Signature: (JLjava/lang/String;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_CompoundButton_native_1setText
-  (JNIEnv *, jobject, jlong, jstring);
-
-/*
- * Class:     android_widget_CompoundButton
- * Method:    native_setChecked
- * Signature: (Z)V
- */
-JNIEXPORT void JNICALL Java_android_widget_CompoundButton_native_1setChecked
-  (JNIEnv *, jobject, jboolean);
-
-/*
- * Class:     android_widget_CompoundButton
- * Method:    native_isChecked
- * Signature: ()Z
- */
-JNIEXPORT jboolean JNICALL Java_android_widget_CompoundButton_native_1isChecked
-  (JNIEnv *, jobject);
 
 #ifdef __cplusplus
 }

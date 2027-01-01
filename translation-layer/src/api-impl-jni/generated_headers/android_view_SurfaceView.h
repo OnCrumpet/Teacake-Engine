@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_view_SurfaceView_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_view_SurfaceView_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL 256L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL_URI_READ
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_view_SurfaceView_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_view_SurfaceView_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_view_SurfaceView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_view_SurfaceView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_view_SurfaceView_DRAG_FLAG_OPAQUE
+#define android_view_SurfaceView_DRAG_FLAG_OPAQUE 512L
+#undef android_view_SurfaceView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_view_SurfaceView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_view_SurfaceView_SCROLLBAR_POSITION_DEFAULT
+#define android_view_SurfaceView_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_view_SurfaceView_SCROLLBAR_POSITION_LEFT
+#define android_view_SurfaceView_SCROLLBAR_POSITION_LEFT 1L
+#undef android_view_SurfaceView_SCROLLBAR_POSITION_RIGHT
+#define android_view_SurfaceView_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_view_SurfaceView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_view_SurfaceView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_view_SurfaceView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_view_SurfaceView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_view_SurfaceView_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_view_SurfaceView_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_view_SurfaceView_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_view_SurfaceView_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_view_SurfaceView_NO_ID
 #define android_view_SurfaceView_NO_ID -1L
 #undef android_view_SurfaceView_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_view_SurfaceView_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_view_SurfaceView_PFLAG_SAVE_STATE_CALLED
 #define android_view_SurfaceView_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_view_SurfaceView_POINTER_EVENTS_AUTO
+#define android_view_SurfaceView_POINTER_EVENTS_AUTO 0L
+#undef android_view_SurfaceView_POINTER_EVENTS_NONE
+#define android_view_SurfaceView_POINTER_EVENTS_NONE 1L
+#undef android_view_SurfaceView_POINTER_EVENTS_BOX_NONE
+#define android_view_SurfaceView_POINTER_EVENTS_BOX_NONE 2L
+#undef android_view_SurfaceView_POINTER_EVENTS_BOX_ONLY
+#define android_view_SurfaceView_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_view_SurfaceView_SCROLL_CAPTURE_HINT_AUTO
 #define android_view_SurfaceView_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_view_SurfaceView_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_view_SurfaceView_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_view_SurfaceView_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_view_SurfaceView_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_view_SurfaceView_SCREEN_STATE_OFF
+#define android_view_SurfaceView_SCREEN_STATE_OFF 0L
+#undef android_view_SurfaceView_SCREEN_STATE_ON
+#define android_view_SurfaceView_SCREEN_STATE_ON 1L
 #undef android_view_SurfaceView_AUTOFILL_TYPE_NONE
 #define android_view_SurfaceView_AUTOFILL_TYPE_NONE 0L
 #undef android_view_SurfaceView_AUTOFILL_TYPE_TEXT
@@ -406,6 +452,14 @@ JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1constructor
  */
 JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize
   (JNIEnv *, jclass, jlong, jint, jint);
+
+/*
+ * Class:     android_view_SurfaceView
+ * Method:    native_setTranslucent
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setTranslucent
+  (JNIEnv *, jclass, jlong, jboolean);
 
 /*
  * Class:     android_view_SurfaceView

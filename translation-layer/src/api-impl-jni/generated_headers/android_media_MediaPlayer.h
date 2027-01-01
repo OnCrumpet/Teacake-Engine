@@ -7,6 +7,38 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_media_MediaPlayer_MEDIA_ERROR_NOT_VALID_FOR_PROGRESSIVE_PLAYBACK
+#define android_media_MediaPlayer_MEDIA_ERROR_NOT_VALID_FOR_PROGRESSIVE_PLAYBACK 200L
+#undef android_media_MediaPlayer_MEDIA_INFO_AUDIO_NOT_PLAYING
+#define android_media_MediaPlayer_MEDIA_INFO_AUDIO_NOT_PLAYING 804L
+#undef android_media_MediaPlayer_MEDIA_INFO_BAD_INTERLEAVING
+#define android_media_MediaPlayer_MEDIA_INFO_BAD_INTERLEAVING 800L
+#undef android_media_MediaPlayer_MEDIA_INFO_BUFFERING_END
+#define android_media_MediaPlayer_MEDIA_INFO_BUFFERING_END 702L
+#undef android_media_MediaPlayer_MEDIA_INFO_BUFFERING_START
+#define android_media_MediaPlayer_MEDIA_INFO_BUFFERING_START 701L
+#undef android_media_MediaPlayer_MEDIA_INFO_METADATA_UPDATE
+#define android_media_MediaPlayer_MEDIA_INFO_METADATA_UPDATE 802L
+#undef android_media_MediaPlayer_MEDIA_INFO_NOT_SEEKABLE
+#define android_media_MediaPlayer_MEDIA_INFO_NOT_SEEKABLE 801L
+#undef android_media_MediaPlayer_MEDIA_INFO_SUBTITLE_TIMED_OUT
+#define android_media_MediaPlayer_MEDIA_INFO_SUBTITLE_TIMED_OUT 902L
+#undef android_media_MediaPlayer_MEDIA_INFO_UNKNOWN
+#define android_media_MediaPlayer_MEDIA_INFO_UNKNOWN 1L
+#undef android_media_MediaPlayer_MEDIA_INFO_UNSUPPORTED_SUBTITLE
+#define android_media_MediaPlayer_MEDIA_INFO_UNSUPPORTED_SUBTITLE 901L
+#undef android_media_MediaPlayer_MEDIA_INFO_VIDEO_NOT_PLAYING
+#define android_media_MediaPlayer_MEDIA_INFO_VIDEO_NOT_PLAYING 805L
+#undef android_media_MediaPlayer_MEDIA_INFO_VIDEO_TRACK_LAGGING
+#define android_media_MediaPlayer_MEDIA_INFO_VIDEO_TRACK_LAGGING 700L
+#undef android_media_MediaPlayer_SEEK_CLOSEST
+#define android_media_MediaPlayer_SEEK_CLOSEST 3L
+#undef android_media_MediaPlayer_SEEK_CLOSEST_SYNC
+#define android_media_MediaPlayer_SEEK_CLOSEST_SYNC 2L
+#undef android_media_MediaPlayer_SEEK_NEXT_SYNC
+#define android_media_MediaPlayer_SEEK_NEXT_SYNC 1L
+#undef android_media_MediaPlayer_SEEK_PREVIOUS_SYNC
+#define android_media_MediaPlayer_SEEK_PREVIOUS_SYNC 0L
 #undef android_media_MediaPlayer_MEDIA_ERROR_UNKNOWN
 #define android_media_MediaPlayer_MEDIA_ERROR_UNKNOWN 1L
 #undef android_media_MediaPlayer_MEDIA_ERROR_SERVER_DIED
@@ -68,10 +100,10 @@ JNIEXPORT jint JNICALL Java_android_media_MediaPlayer_native_1getDuration
 /*
  * Class:     android_media_MediaPlayer
  * Method:    native_step
- * Signature: (JFFZ)I
+ * Signature: (JFFZI)I
  */
 JNIEXPORT jint JNICALL Java_android_media_MediaPlayer_native_1step
-  (JNIEnv *, jclass, jlong, jfloat, jfloat, jboolean);
+  (JNIEnv *, jclass, jlong, jfloat, jfloat, jboolean, jint);
 
 /*
  * Class:     android_media_MediaPlayer

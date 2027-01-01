@@ -143,7 +143,7 @@ struct Glyph {
 /* The common case without Pango's choice of fonts: the whole text in the first font, one script. False when the font lacks
  * a character of it. */
 bool shape_simple(FontCollection &fonts, const std::vector<uint16_t> &text, size_t start, size_t count, bool is_rtl,
-                  std::vector<Glyph> *out)
+                  bool ligatures, std::vector<Glyph> *out)
 {
 	for (uint16_t c : text) {
 		if (c < 0x20 || (c >= 0x7f && c < 0xa0) || c == 0xa9 || c == 0xad || c == 0xae || c >= 0x250)
@@ -162,6 +162,10 @@ bool shape_simple(FontCollection &fonts, const std::vector<uint16_t> &text, size
 	hb_feature_t features[32];
 	guint n_features = 0;
 	pango_font_get_features(font->pango(), features, G_N_ELEMENTS(features), &n_features);
+	if (!ligatures && n_features + 2 <= G_N_ELEMENTS(features)) { /* as in Android and CSS: no ligatures between letters set apart */
+		features[n_features++] = {HB_TAG('l', 'i', 'g', 'a'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END};
+		features[n_features++] = {HB_TAG('c', 'l', 'i', 'g'), 0, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END};
+	}
 	hb_shape(pango_font_get_hb_font(font->pango()), buffer.get(), features, n_features);
 	unsigned int n;
 	hb_glyph_info_t *info = hb_buffer_get_glyph_infos(buffer.get(), &n);
@@ -178,7 +182,7 @@ bool shape_simple(FontCollection &fonts, const std::vector<uint16_t> &text, size
 
 /* any text, with the fonts that Pango chooses; the glyphs in visual order */
 void shape_any(FontCollection &fonts, const std::vector<uint16_t> &text, size_t start, size_t count, bool is_rtl,
-               std::vector<Glyph> *out)
+               bool ligatures, std::vector<Glyph> *out)
 {
 	GString *utf8 = g_string_sized_new(text.size() * 3);
 	std::vector<int> index_at; /* the UTF-16 index for each byte of the UTF-8 text */
@@ -199,6 +203,8 @@ void shape_any(FontCollection &fonts, const std::vector<uint16_t> &text, size_t 
 	}
 	PangoAttrList *attrs = pango_attr_list_new();
 	pango_attr_list_insert(attrs, pango_attr_font_desc_new(fonts.description()));
+	if (!ligatures)
+		pango_attr_list_insert(attrs, pango_attr_font_features_new("liga=0, clig=0"));
 	GList *items = pango_itemize_with_base_dir(fonts.context(), is_rtl ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR, utf8->str,
 	                                           first_byte, last_byte - first_byte, attrs, nullptr);
 	pango_attr_list_unref(attrs);
@@ -270,9 +276,10 @@ LayoutPiece::LayoutPiece(const U16StringPiece &textBuf, const Range &range, bool
 	}
 
 	std::vector<Glyph> glyphs;
-	if (!shape_simple(*paint.font, text, start, end - start, isRtl, &glyphs)) {
+	const bool ligatures = paint.letterSpacing == 0;
+	if (!shape_simple(*paint.font, text, start, end - start, isRtl, ligatures, &glyphs)) {
 		glyphs.clear();
-		shape_any(*paint.font, text, start, end - start, isRtl, &glyphs);
+		shape_any(*paint.font, text, start, end - start, isRtl, ligatures, &glyphs);
 	}
 
 	const float spacing = paint.letterSpacing * paint.size * paint.scaleX;
@@ -341,6 +348,7 @@ MinikinPaint atl_minikin_paint(struct AndroidPaint *paint)
 	out.size = px(pango_font_description_get_size(paint->font));
 	out.scaleX = 1;
 	out.letterSpacing = paint->letter_spacing;
+	out.wordSpacing = paint->word_spacing;
 	return out;
 }
 
@@ -353,8 +361,8 @@ float atl_minikin_shape(struct AndroidPaint *paint, const jchar *text, int len, 
 	const Range range(start, end);
 	const MinikinPaint minikin_paint = atl_minikin_paint(paint);
 	if (!glyphs)
-		return Layout::measureText(buf, range, (Bidi)bidi, minikin_paint, StartHyphenEdit::NO_EDIT, EndHyphenEdit::NO_EDIT, advances);
-	const Layout layout(buf, range, (Bidi)bidi, minikin_paint, StartHyphenEdit::NO_EDIT, EndHyphenEdit::NO_EDIT);
+		return Layout::measureText(buf, range, (Bidi)bidi, minikin_paint, (StartHyphenEdit)paint->start_hyphen_edit, (EndHyphenEdit)paint->end_hyphen_edit, advances);
+	const Layout layout(buf, range, (Bidi)bidi, minikin_paint, (StartHyphenEdit)paint->start_hyphen_edit, (EndHyphenEdit)paint->end_hyphen_edit);
 	if (advances)
 		std::copy(layout.getAdvances().begin(), layout.getAdvances().end(), advances);
 	for (size_t i = 0; i < layout.nGlyphs(); i++) {
@@ -386,7 +394,7 @@ void atl_minikin_draw(GtkSnapshot *snapshot, cairo_t *cr, struct AndroidPaint *p
 	if (start >= end)
 		return;
 	const MinikinPaint minikin_paint = atl_minikin_paint(paint);
-	const Layout layout(U16StringPiece(text, len), Range(start, end), (Bidi)bidi, minikin_paint, StartHyphenEdit::NO_EDIT, EndHyphenEdit::NO_EDIT);
+	const Layout layout(U16StringPiece(text, len), Range(start, end), (Bidi)bidi, minikin_paint, (StartHyphenEdit)paint->start_hyphen_edit, (EndHyphenEdit)paint->end_hyphen_edit);
 	if (paint->alignment == PANGO_ALIGN_CENTER)
 		x -= layout.getAdvance() / 2;
 	else if (paint->alignment == PANGO_ALIGN_RIGHT)

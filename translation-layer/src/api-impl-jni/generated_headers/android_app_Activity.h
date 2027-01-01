@@ -7,6 +7,44 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_app_Activity_BIND_ABOVE_CLIENT
+#define android_app_Activity_BIND_ABOVE_CLIENT 8L
+#undef android_app_Activity_BIND_ADJUST_WITH_ACTIVITY
+#define android_app_Activity_BIND_ADJUST_WITH_ACTIVITY 128L
+#undef android_app_Activity_BIND_ALLOW_ACTIVITY_STARTS
+#define android_app_Activity_BIND_ALLOW_ACTIVITY_STARTS 512L
+#undef android_app_Activity_BIND_ALLOW_OOM_MANAGEMENT
+#define android_app_Activity_BIND_ALLOW_OOM_MANAGEMENT 16L
+#undef android_app_Activity_BIND_DEBUG_UNBIND
+#define android_app_Activity_BIND_DEBUG_UNBIND 2L
+#undef android_app_Activity_BIND_EXTERNAL_SERVICE
+#define android_app_Activity_BIND_EXTERNAL_SERVICE -2147483648L
+#undef android_app_Activity_BIND_EXTERNAL_SERVICE_LONG
+#define android_app_Activity_BIND_EXTERNAL_SERVICE_LONG 4611686018427387904LL
+#undef android_app_Activity_BIND_IMPORTANT
+#define android_app_Activity_BIND_IMPORTANT 64L
+#undef android_app_Activity_BIND_NOT_FOREGROUND
+#define android_app_Activity_BIND_NOT_FOREGROUND 4L
+#undef android_app_Activity_BIND_NOT_PERCEPTIBLE
+#define android_app_Activity_BIND_NOT_PERCEPTIBLE 256L
+#undef android_app_Activity_BIND_PACKAGE_ISOLATED_PROCESS
+#define android_app_Activity_BIND_PACKAGE_ISOLATED_PROCESS 16384L
+#undef android_app_Activity_BIND_SHARED_ISOLATED_PROCESS
+#define android_app_Activity_BIND_SHARED_ISOLATED_PROCESS 8192L
+#undef android_app_Activity_BIND_WAIVE_PRIORITY
+#define android_app_Activity_BIND_WAIVE_PRIORITY 32L
+#undef android_app_Activity_MODE_MULTI_PROCESS
+#define android_app_Activity_MODE_MULTI_PROCESS 4L
+#undef android_app_Activity_MODE_WORLD_READABLE
+#define android_app_Activity_MODE_WORLD_READABLE 1L
+#undef android_app_Activity_MODE_WORLD_WRITEABLE
+#define android_app_Activity_MODE_WORLD_WRITEABLE 2L
+#undef android_app_Activity_RECEIVER_EXPORTED
+#define android_app_Activity_RECEIVER_EXPORTED 2L
+#undef android_app_Activity_RECEIVER_NOT_EXPORTED
+#define android_app_Activity_RECEIVER_NOT_EXPORTED 4L
+#undef android_app_Activity_RECEIVER_VISIBLE_TO_INSTANT_APPS
+#define android_app_Activity_RECEIVER_VISIBLE_TO_INSTANT_APPS 1L
 #undef android_app_Activity_MODE_PRIVATE
 #define android_app_Activity_MODE_PRIVATE 0L
 #undef android_app_Activity_MODE_APPEND
@@ -29,6 +67,12 @@ extern "C" {
 #define android_app_Activity_MODE_ENABLE_WRITE_AHEAD_LOGGING 8L
 #undef android_app_Activity_MODE_NO_LOCALIZED_COLLATORS
 #define android_app_Activity_MODE_NO_LOCALIZED_COLLATORS 16L
+#undef android_app_Activity_FULLSCREEN_MODE_REQUEST_ENTER
+#define android_app_Activity_FULLSCREEN_MODE_REQUEST_ENTER 1L
+#undef android_app_Activity_FULLSCREEN_MODE_REQUEST_EXIT
+#define android_app_Activity_FULLSCREEN_MODE_REQUEST_EXIT 0L
+#undef android_app_Activity_RESULT_FIRST_USER
+#define android_app_Activity_RESULT_FIRST_USER 1L
 #undef android_app_Activity_RESULT_CANCELED
 #define android_app_Activity_RESULT_CANCELED 0L
 #undef android_app_Activity_RESULT_OK
@@ -53,6 +97,14 @@ extern "C" {
 #define android_app_Activity_OVERRIDE_TRANSITION_OPEN 0L
 #undef android_app_Activity_OVERRIDE_TRANSITION_CLOSE
 #define android_app_Activity_OVERRIDE_TRANSITION_CLOSE 1L
+/*
+ * Class:     android_app_Activity
+ * Method:    nativeEnsureConfiguration
+ * Signature: ()V
+ */
+JNIEXPORT void JNICALL Java_android_app_Activity_nativeEnsureConfiguration
+  (JNIEnv *, jclass);
+
 /*
  * Class:     android_app_Activity
  * Method:    isTaskRoot
@@ -95,6 +147,14 @@ JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeWaitWindowHandle
 
 /*
  * Class:     android_app_Activity
+ * Method:    nativeWindowXid
+ * Signature: ()J
+ */
+JNIEXPORT jlong JNICALL Java_android_app_Activity_nativeWindowXid
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_app_Activity
  * Method:    nativeShowWindowFor
  * Signature: (Ljava/lang/String;Ljava/lang/String;)V
  */
@@ -108,6 +168,22 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeShowWindowFor
  */
 JNIEXPORT jint JNICALL Java_android_app_Activity_nativeActivityCount
   (JNIEnv *, jclass);
+
+/*
+ * Class:     android_app_Activity
+ * Method:    nativeCurrentActivity
+ * Signature: ()Landroid/app/Activity;
+ */
+JNIEXPORT jobject JNICALL Java_android_app_Activity_nativeCurrentActivity
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_app_Activity
+ * Method:    nativeUserFolder
+ * Signature: (Ljava/lang/String;)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeUserFolder
+  (JNIEnv *, jclass, jstring);
 
 /*
  * Class:     android_app_Activity
@@ -140,6 +216,14 @@ JNIEXPORT jobject JNICALL Java_android_app_Activity_nativeCoverCurrentActivity
  */
 JNIEXPORT void JNICALL Java_android_app_Activity_nativeResumeCurrentActivity
   (JNIEnv *, jclass);
+
+/*
+ * Class:     android_app_Activity
+ * Method:    nativeIsTopActivity
+ * Signature: (Ljava/lang/Class;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsTopActivity
+  (JNIEnv *, jclass, jclass);
 
 /*
  * Class:     android_app_Activity
@@ -231,19 +315,19 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeMoveTaskToBack
 
 /*
  * Class:     android_app_Activity
+ * Method:    nativeIsWindowClosed
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsWindowClosed
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_app_Activity
  * Method:    nativeBackInvoked
  * Signature: ()V
  */
 JNIEXPORT void JNICALL Java_android_app_Activity_nativeBackInvoked
   (JNIEnv *, jobject);
-
-/*
- * Class:     android_app_Activity
- * Method:    nativeEnsureConfiguration
- * Signature: ()V
- */
-JNIEXPORT void JNICALL Java_android_app_Activity_nativeEnsureConfiguration
-  (JNIEnv *, jclass);
 
 #ifdef __cplusplus
 }

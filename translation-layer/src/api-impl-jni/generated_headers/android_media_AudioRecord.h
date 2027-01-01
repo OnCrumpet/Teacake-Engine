@@ -7,6 +7,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_media_AudioRecord_ERROR_DEAD_OBJECT
+#define android_media_AudioRecord_ERROR_DEAD_OBJECT -6L
+#undef android_media_AudioRecord_STATE_INITIALIZED
+#define android_media_AudioRecord_STATE_INITIALIZED 1L
+#undef android_media_AudioRecord_STATE_UNINITIALIZED
+#define android_media_AudioRecord_STATE_UNINITIALIZED 0L
 #undef android_media_AudioRecord_RECORDSTATE_STOPPED
 #define android_media_AudioRecord_RECORDSTATE_STOPPED 1L
 #undef android_media_AudioRecord_RECORDSTATE_RECORDING
@@ -50,10 +56,10 @@ JNIEXPORT void JNICALL Java_android_media_AudioRecord_native_1stop
 /*
  * Class:     android_media_AudioRecord
  * Method:    native_read
- * Signature: (J[SII)I
+ * Signature: (J[SIIZ)I
  */
 JNIEXPORT jint JNICALL Java_android_media_AudioRecord_native_1read
-  (JNIEnv *, jobject, jlong, jshortArray, jint, jint);
+  (JNIEnv *, jobject, jlong, jshortArray, jint, jint, jboolean);
 
 /*
  * Class:     android_media_AudioRecord

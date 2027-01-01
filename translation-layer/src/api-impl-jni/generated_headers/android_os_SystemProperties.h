@@ -7,6 +7,10 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_os_SystemProperties_PROP_NAME_MAX
+#define android_os_SystemProperties_PROP_NAME_MAX 2147483647L
+#undef android_os_SystemProperties_PROP_VALUE_MAX
+#define android_os_SystemProperties_PROP_VALUE_MAX 91L
 /*
  * Class:     android_os_SystemProperties
  * Method:    publishToNative

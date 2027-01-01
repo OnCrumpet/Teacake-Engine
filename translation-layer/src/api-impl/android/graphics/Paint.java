@@ -743,14 +743,19 @@ public class Paint {
 		return (1.0f / 18.0f) * getTextSize();
 	}
 
-	/* AOSP Paint.get/setStartHyphenEdit(), get/setEndHyphenEdit(): kept in the native paint (hyphen edit bits),
-	 * ATL keeps the values in fields. */
+	/* AOSP Paint.get/setStartHyphenEdit(), get/setEndHyphenEdit(): for a break inside of a word. */
 	private int start_hyphen_edit;
 	private int end_hyphen_edit;
 	public int getStartHyphenEdit() { return start_hyphen_edit; }
 	public int getEndHyphenEdit() { return end_hyphen_edit; }
-	public void setStartHyphenEdit(int startHyphen) { start_hyphen_edit = startHyphen; }
-	public void setEndHyphenEdit(int endHyphen) { end_hyphen_edit = endHyphen; }
+	public void setStartHyphenEdit(int startHyphen) {
+		if (start_hyphen_edit != startHyphen)
+			native_set_hyphen_edits(paint, start_hyphen_edit = startHyphen, end_hyphen_edit);
+	}
+	public void setEndHyphenEdit(int endHyphen) {
+		if (end_hyphen_edit != endHyphen)
+			native_set_hyphen_edits(paint, start_hyphen_edit, end_hyphen_edit = endHyphen);
+	}
 
 	/* AOSP Paint.setFontVariationOverride(): the string is kept (mFontVariationOverride), same string = no-op */
 	private String font_variation_override;
@@ -1201,12 +1206,12 @@ public class Paint {
 		elegant_text_height = elegant;
 	}
 
-	/* AOSP Paint.setWordSpacing()/getWordSpacing(): extra advance added at each space; kept, not applied by
-	 * the Pango text path */
+	/* AOSP Paint.setWordSpacing()/getWordSpacing(): extra advance added at each space */
 	private float mWordSpacing;
 
 	public void setWordSpacing(float wordSpacing) {
-		mWordSpacing = wordSpacing;
+		if (mWordSpacing != wordSpacing)
+			native_set_word_spacing(paint, mWordSpacing = wordSpacing);
 	}
 
 	public float getWordSpacing() {
@@ -1315,6 +1320,8 @@ public class Paint {
 	private static native void native_set_typeface(long paint, String family, int weight, boolean italic, String variations);
 	private static native float native_get_text_size(long paint);
 	private static native void native_set_letter_spacing(long paint, float spacing);
+	private static native void native_set_word_spacing(long paint, float spacing);
+	private static native void native_set_hyphen_edits(long paint, int start, int end);
 	private static native float native_get_letter_spacing(long paint);
 	private static native void native_set_color_filter(long paint, float[] matrix);
 	private static native void native_get_text_bounds(long paint, String text, Rect bounds);

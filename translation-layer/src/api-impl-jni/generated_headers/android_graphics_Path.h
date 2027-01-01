@@ -9,6 +9,22 @@ extern "C" {
 #endif
 /*
  * Class:     android_graphics_Path
+ * Method:    native_conic_to
+ * Signature: (JFFFFF)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1conic_1to
+  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
+
+/*
+ * Class:     android_graphics_Path
+ * Method:    native_rel_conic_to
+ * Signature: (JFFFFF)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1conic_1to
+  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
+
+/*
+ * Class:     android_graphics_Path
  * Method:    native_create_builder
  * Signature: (JJ)J
  */
@@ -65,6 +81,14 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1line_1to
 
 /*
  * Class:     android_graphics_Path
+ * Method:    native_is_empty
+ * Signature: (J)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_graphics_Path_native_1is_1empty
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_graphics_Path
  * Method:    native_cubic_to
  * Signature: (JFFFFFF)V
  */
@@ -110,22 +134,6 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1line_1to
  */
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1cubic_1to
   (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat);
-
-/*
- * Class:     android_graphics_Path
- * Method:    native_conic_to
- * Signature: (JFFFFF)V
- */
-JNIEXPORT void JNICALL Java_android_graphics_Path_native_1conic_1to
-  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
-
-/*
- * Class:     android_graphics_Path
- * Method:    native_rel_conic_to
- * Signature: (JFFFFF)V
- */
-JNIEXPORT void JNICALL Java_android_graphics_Path_native_1rel_1conic_1to
-  (JNIEnv *, jclass, jlong, jfloat, jfloat, jfloat, jfloat, jfloat);
 
 /*
  * Class:     android_graphics_Path
@@ -206,6 +214,14 @@ JNIEXPORT jfloatArray JNICALL Java_android_graphics_Path_native_1get_1segments
  */
 JNIEXPORT jboolean JNICALL Java_android_graphics_Path_native_1is_1convex
   (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_graphics_Path
+ * Method:    native_op
+ * Signature: (JIJII)J
+ */
+JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1op
+  (JNIEnv *, jclass, jlong, jint, jlong, jint, jint);
 
 /*
  * Class:     android_graphics_Path

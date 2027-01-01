@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_webkit_WebView_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_webkit_WebView_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL 256L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL_URI_READ
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_webkit_WebView_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_webkit_WebView_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_webkit_WebView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_webkit_WebView_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_webkit_WebView_DRAG_FLAG_OPAQUE
+#define android_webkit_WebView_DRAG_FLAG_OPAQUE 512L
+#undef android_webkit_WebView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_webkit_WebView_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_webkit_WebView_SCROLLBAR_POSITION_DEFAULT
+#define android_webkit_WebView_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_webkit_WebView_SCROLLBAR_POSITION_LEFT
+#define android_webkit_WebView_SCROLLBAR_POSITION_LEFT 1L
+#undef android_webkit_WebView_SCROLLBAR_POSITION_RIGHT
+#define android_webkit_WebView_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_webkit_WebView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_webkit_WebView_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_webkit_WebView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_webkit_WebView_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_webkit_WebView_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_webkit_WebView_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_webkit_WebView_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_webkit_WebView_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_webkit_WebView_NO_ID
 #define android_webkit_WebView_NO_ID -1L
 #undef android_webkit_WebView_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_webkit_WebView_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_webkit_WebView_PFLAG_SAVE_STATE_CALLED
 #define android_webkit_WebView_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_webkit_WebView_POINTER_EVENTS_AUTO
+#define android_webkit_WebView_POINTER_EVENTS_AUTO 0L
+#undef android_webkit_WebView_POINTER_EVENTS_NONE
+#define android_webkit_WebView_POINTER_EVENTS_NONE 1L
+#undef android_webkit_WebView_POINTER_EVENTS_BOX_NONE
+#define android_webkit_WebView_POINTER_EVENTS_BOX_NONE 2L
+#undef android_webkit_WebView_POINTER_EVENTS_BOX_ONLY
+#define android_webkit_WebView_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_webkit_WebView_SCROLL_CAPTURE_HINT_AUTO
 #define android_webkit_WebView_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_webkit_WebView_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_webkit_WebView_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_webkit_WebView_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_webkit_WebView_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_webkit_WebView_SCREEN_STATE_OFF
+#define android_webkit_WebView_SCREEN_STATE_OFF 0L
+#undef android_webkit_WebView_SCREEN_STATE_ON
+#define android_webkit_WebView_SCREEN_STATE_ON 1L
 #undef android_webkit_WebView_AUTOFILL_TYPE_NONE
 #define android_webkit_WebView_AUTOFILL_TYPE_NONE 0L
 #undef android_webkit_WebView_AUTOFILL_TYPE_TEXT
@@ -379,6 +425,8 @@ extern "C" {
 #define android_webkit_WebView_IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS 8L
 #undef android_webkit_WebView_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
 #define android_webkit_WebView_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS 1L
+#undef android_webkit_WebView_CLIP_TO_PADDING_MASK
+#define android_webkit_WebView_CLIP_TO_PADDING_MASK 34L
 #undef android_webkit_WebView_FLAG_CLIP_CHILDREN
 #define android_webkit_WebView_FLAG_CLIP_CHILDREN 1L
 #undef android_webkit_WebView_FLAG_INVALIDATE_REQUIRED
@@ -433,6 +481,10 @@ extern "C" {
 #define android_webkit_WebView_RENDERER_PRIORITY_BOUND 1L
 #undef android_webkit_WebView_RENDERER_PRIORITY_IMPORTANT
 #define android_webkit_WebView_RENDERER_PRIORITY_IMPORTANT 2L
+#undef android_webkit_WebView_MIN_ZOOM
+#define android_webkit_WebView_MIN_ZOOM 0.25f
+#undef android_webkit_WebView_MAX_ZOOM
+#define android_webkit_WebView_MAX_ZOOM 5.0f
 #undef android_webkit_WebView_PAGE_SCROLL_OVERLAP
 #define android_webkit_WebView_PAGE_SCROLL_OVERLAP 24L
 /*
@@ -458,6 +510,54 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setBooleanSetting
  */
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setStringSetting
   (JNIEnv *, jobject, jlong, jstring, jstring);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_saveState
+ * Signature: (J)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_webkit_WebView_native_1saveState
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_restoreState
+ * Signature: (J[B)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1restoreState
+  (JNIEnv *, jobject, jlong, jbyteArray);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_setZoom
+ * Signature: (JFF)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setZoom
+  (JNIEnv *, jobject, jlong, jfloat, jfloat);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_watchResources
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1watchResources
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_allowCertificate
+ * Signature: (JLjava/lang/String;Ljava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1allowCertificate
+  (JNIEnv *, jobject, jlong, jstring, jstring);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_authenticate
+ * Signature: (JLjava/lang/String;Ljava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1authenticate
+  (JNIEnv *, jclass, jlong, jstring, jstring);
 
 /*
  * Class:     android_webkit_WebView
@@ -501,6 +601,14 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1loadUrl
 
 /*
  * Class:     android_webkit_WebView
+ * Method:    native_windowCreated
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1windowCreated
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_webkit_WebView
  * Method:    native_enterFullscreen
  * Signature: (JJ)J
  */
@@ -522,6 +630,14 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1exitFullscreen
  */
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1finishFileChooser
   (JNIEnv *, jclass, jlong, jobjectArray);
+
+/*
+ * Class:     android_webkit_WebView
+ * Method:    native_finishScriptDialog
+ * Signature: (JZLjava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1finishScriptDialog
+  (JNIEnv *, jclass, jlong, jboolean, jstring);
 
 /*
  * Class:     android_webkit_WebView
@@ -786,46 +902,6 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1clearCache
  */
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setBackgroundColor
   (JNIEnv *, jobject, jlong, jint);
-
-/*
- * Class:     android_webkit_WebView
- * Method:    native_setZoom
- * Signature: (JFF)V
- */
-JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1setZoom
-  (JNIEnv *, jobject, jlong, jfloat, jfloat);
-
-/*
- * Class:     android_webkit_WebView
- * Method:    native_allowCertificate
- * Signature: (JLjava/lang/String;Ljava/lang/String;)V
- */
-JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1allowCertificate
-  (JNIEnv *, jobject, jlong, jstring, jstring);
-
-/*
- * Class:     android_webkit_WebView
- * Method:    native_authenticate
- * Signature: (JLjava/lang/String;Ljava/lang/String;)V
- */
-JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1authenticate
-  (JNIEnv *, jclass, jlong, jstring, jstring);
-
-/*
- * Class:     android_webkit_WebView
- * Method:    native_watchResources
- * Signature: (JZ)V
- */
-JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1watchResources
-  (JNIEnv *, jobject, jlong, jboolean);
-
-/*
- * Class:     android_webkit_WebView
- * Method:    native_windowCreated
- * Signature: (J)V
- */
-JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1windowCreated
-  (JNIEnv *, jclass, jlong);
 
 #ifdef __cplusplus
 }

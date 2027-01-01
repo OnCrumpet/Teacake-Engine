@@ -11,6 +11,14 @@ extern "C" {
 #define android_graphics_Bitmap_DENSITY_NONE 0L
 /*
  * Class:     android_graphics_Bitmap
+ * Method:    native_wrap_hardware_buffer
+ * Signature: (Landroid/hardware/HardwareBuffer;)J
+ */
+JNIEXPORT jlong JNICALL Java_android_graphics_Bitmap_native_1wrap_1hardware_1buffer
+  (JNIEnv *, jclass, jobject);
+
+/*
+ * Class:     android_graphics_Bitmap
  * Method:    native_create_surface
  * Signature: (JIII)J
  */
@@ -64,6 +72,14 @@ JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1erase_1color
  */
 JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1recycle
   (JNIEnv *, jclass, jlong, jlong);
+
+/*
+ * Class:     android_graphics_Bitmap
+ * Method:    native_free_pixels
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1free_1pixels
+  (JNIEnv *, jclass, jlong);
 
 /*
  * Class:     android_graphics_Bitmap

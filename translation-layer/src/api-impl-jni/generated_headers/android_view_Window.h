@@ -7,6 +7,14 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_view_Window_DECOR_CAPTION_SHADE_AUTO
+#define android_view_Window_DECOR_CAPTION_SHADE_AUTO 0L
+#undef android_view_Window_DECOR_CAPTION_SHADE_DARK
+#define android_view_Window_DECOR_CAPTION_SHADE_DARK 2L
+#undef android_view_Window_DECOR_CAPTION_SHADE_LIGHT
+#define android_view_Window_DECOR_CAPTION_SHADE_LIGHT 1L
+#undef android_view_Window_ID_ANDROID_CONTENT
+#define android_view_Window_ID_ANDROID_CONTENT 16908290L
 #undef android_view_Window_FEATURE_OPTIONS_PANEL
 #define android_view_Window_FEATURE_OPTIONS_PANEL 0L
 #undef android_view_Window_FEATURE_NO_TITLE
@@ -37,10 +45,28 @@ extern "C" {
 #define android_view_Window_FEATURE_ACTIVITY_TRANSITIONS 13L
 #undef android_view_Window_FEATURE_MAX
 #define android_view_Window_FEATURE_MAX 13L
+#undef android_view_Window_PROGRESS_VISIBILITY_ON
+#define android_view_Window_PROGRESS_VISIBILITY_ON -1L
+#undef android_view_Window_PROGRESS_VISIBILITY_OFF
+#define android_view_Window_PROGRESS_VISIBILITY_OFF -2L
+#undef android_view_Window_PROGRESS_INDETERMINATE_ON
+#define android_view_Window_PROGRESS_INDETERMINATE_ON -3L
+#undef android_view_Window_PROGRESS_INDETERMINATE_OFF
+#define android_view_Window_PROGRESS_INDETERMINATE_OFF -4L
+#undef android_view_Window_PROGRESS_START
+#define android_view_Window_PROGRESS_START 0L
+#undef android_view_Window_PROGRESS_END
+#define android_view_Window_PROGRESS_END 10000L
+#undef android_view_Window_PROGRESS_SECONDARY_START
+#define android_view_Window_PROGRESS_SECONDARY_START 20000L
+#undef android_view_Window_PROGRESS_SECONDARY_END
+#define android_view_Window_PROGRESS_SECONDARY_END 30000L
 #undef android_view_Window_DEFAULT_FEATURES
 #define android_view_Window_DEFAULT_FEATURES 65L
 #undef android_view_Window_CUSTOM_TITLE_COMPATIBLE_FEATURES
 #define android_view_Window_CUSTOM_TITLE_COMPATIBLE_FEATURES 13505L
+#undef android_view_Window_ANIMATION_DURATION_UNSYNC_IME_MS
+#define android_view_Window_ANIMATION_DURATION_UNSYNC_IME_MS 200L
 #undef android_view_Window_FLAG_RESOURCE_SET_ICON
 #define android_view_Window_FLAG_RESOURCE_SET_ICON 1L
 #undef android_view_Window_FLAG_RESOURCE_SET_LOGO
@@ -57,14 +83,6 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1title
 
 /*
  * Class:     android_view_Window
- * Method:    take_input_queue
- * Signature: (JLandroid/view/InputQueue/Callback;Landroid/view/InputQueue;)V
- */
-JNIEXPORT void JNICALL Java_android_view_Window_take_1input_1queue
-  (JNIEnv *, jobject, jlong, jobject, jobject);
-
-/*
- * Class:     android_view_Window
  * Method:    set_layout
  * Signature: (JII)V
  */
@@ -78,6 +96,14 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1layout
  */
 JNIEXPORT void JNICALL Java_android_view_Window_set_1jobject
   (JNIEnv *, jclass, jlong, jobject);
+
+/*
+ * Class:     android_view_Window
+ * Method:    native_set_embedded
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1embedded
+  (JNIEnv *, jclass, jlong);
 
 /*
  * Class:     android_view_Window
@@ -102,6 +128,22 @@ JNIEXPORT void JNICALL Java_android_view_Window_set_1screen_1brightness
  */
 JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1drop_1target
   (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_view_Window
+ * Method:    native_capture_pointer
+ * Signature: (J)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_view_Window_native_1capture_1pointer
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_view_Window
+ * Method:    native_release_pointer
+ * Signature: ()V
+ */
+JNIEXPORT void JNICALL Java_android_view_Window_native_1release_1pointer
+  (JNIEnv *, jclass);
 
 #ifdef __cplusplus
 }

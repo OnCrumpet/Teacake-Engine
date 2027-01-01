@@ -23,21 +23,57 @@ extern "C" {
 #define android_atl_GskCanvas_CLIP_OUT_EXTENT 1000000.0f
 #undef android_atl_GskCanvas_MAXIMUM_BITMAP_SIZE
 #define android_atl_GskCanvas_MAXIMUM_BITMAP_SIZE 32766L
+#undef android_atl_GskCanvas_MAX_MASK_EXTENT
+#define android_atl_GskCanvas_MAX_MASK_EXTENT 16000.0f
+#undef android_atl_GskCanvas_SHADER_PICTURE_SIZE
+#define android_atl_GskCanvas_SHADER_PICTURE_SIZE 4096.0f
 /*
  * Class:     android_atl_GskCanvas
- * Method:    native_drawBitmap
- * Signature: (JJIIIIJ)V
+ * Method:    native_wants_bitmap_scale
+ * Signature: ()Z
  */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIJ
-  (JNIEnv *, jobject, jlong, jlong, jint, jint, jint, jint, jlong);
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1wants_1bitmap_1scale
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_set_bitmap_nearest
+ * Signature: ()V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1set_1bitmap_1nearest
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_set_bitmap_scale
+ * Signature: (FF)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1set_1bitmap_1scale
+  (JNIEnv *, jclass, jfloat, jfloat);
 
 /*
  * Class:     android_atl_GskCanvas
  * Method:    native_drawBitmap
- * Signature: (JJIIIIIIIIJ)V
+ * Signature: (JJFFFFJ)V
  */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJIIIIIIIIJ
-  (JNIEnv *, jobject, jlong, jlong, jint, jint, jint, jint, jint, jint, jint, jint, jlong);
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFJ
+  (JNIEnv *, jobject, jlong, jlong, jfloat, jfloat, jfloat, jfloat, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_drawBitmap
+ * Signature: (JJFFFFIIIIJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawBitmap__JJFFFFIIIIJ
+  (JNIEnv *, jobject, jlong, jlong, jfloat, jfloat, jfloat, jfloat, jint, jint, jint, jint, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_strokeRect
+ * Signature: (JFFFFJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1strokeRect
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jlong);
 
 /*
  * Class:     android_atl_GskCanvas
@@ -70,6 +106,46 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1fillBitmapShader
  */
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLinearGradient
   (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jint, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_drawRadialGradient
+ * Signature: (JFFFFFFFFFF[I[FIJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRadialGradient
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jint, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_drawSweepGradient
+ * Signature: (JFFFFFF[I[FJ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawSweepGradient
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jlong);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_pushMask
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushMask
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_pushBlur
+ * Signature: (JF)V
+ */
+JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushBlur
+  (JNIEnv *, jobject, jlong, jfloat);
+
+/*
+ * Class:     android_atl_GskCanvas
+ * Method:    native_pushBlend
+ * Signature: (JI)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushBlend
+  (JNIEnv *, jclass, jlong, jint);
 
 /*
  * Class:     android_atl_GskCanvas
@@ -122,10 +198,10 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawLines
 /*
  * Class:     android_atl_GskCanvas
  * Method:    native_drawText
- * Signature: (JLjava/lang/String;FFJ)V
+ * Signature: (J[CIIIIIFFJ)V
  */
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawText
-  (JNIEnv *, jobject, jlong, jstring, jfloat, jfloat, jlong);
+  (JNIEnv *, jobject, jlong, jcharArray, jint, jint, jint, jint, jint, jfloat, jfloat, jlong);
 
 /*
  * Class:     android_atl_GskCanvas
@@ -170,10 +246,10 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipRect
 /*
  * Class:     android_atl_GskCanvas
  * Method:    native_clipPath
- * Signature: (JJIZ)V
+ * Signature: (JJIZZFFFF)V
  */
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath
-  (JNIEnv *, jobject, jlong, jlong, jint, jboolean);
+  (JNIEnv *, jobject, jlong, jlong, jint, jboolean, jboolean, jfloat, jfloat, jfloat, jfloat);
 
 /*
  * Class:     android_atl_GskCanvas
@@ -230,46 +306,6 @@ JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushComposite
  */
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRenderNode
   (JNIEnv *, jobject, jlong, jlong);
-
-/*
- * Class:     android_atl_GskCanvas
- * Method:    native_drawRadialGradient
- * Signature: (JFFFFFFFFFF[I[FIJ)V
- */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRadialGradient
-  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jint, jlong);
-
-/*
- * Class:     android_atl_GskCanvas
- * Method:    native_drawSweepGradient
- * Signature: (JFFFFFF[I[FJ)V
- */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawSweepGradient
-  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat, jfloat, jfloat, jfloat, jintArray, jfloatArray, jlong);
-
-/*
- * Class:     android_atl_GskCanvas
- * Method:    native_pushMask
- * Signature: (JZ)V
- */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushMask
-  (JNIEnv *, jobject, jlong, jboolean);
-
-/*
- * Class:     android_atl_GskCanvas
- * Method:    native_pushBlur
- * Signature: (JF)V
- */
-JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1pushBlur
-  (JNIEnv *, jobject, jlong, jfloat);
-
-/*
- * Class:     android_atl_GskCanvas
- * Method:    native_pushBlend
- * Signature: (JI)Z
- */
-JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushBlend
-  (JNIEnv *, jclass, jlong, jint);
 
 #ifdef __cplusplus
 }

@@ -25,10 +25,20 @@ extern "C" {
 #define android_atl_crypto_NativeCrypto_CBC 1L
 #undef android_atl_crypto_NativeCrypto_CTR
 #define android_atl_crypto_NativeCrypto_CTR 2L
+#undef android_atl_crypto_NativeCrypto_CHACHA20
+#define android_atl_crypto_NativeCrypto_CHACHA20 3L
 #undef android_atl_crypto_NativeCrypto_AES_GCM
 #define android_atl_crypto_NativeCrypto_AES_GCM 0L
 #undef android_atl_crypto_NativeCrypto_CHACHA20_POLY1305
 #define android_atl_crypto_NativeCrypto_CHACHA20_POLY1305 1L
+#undef android_atl_crypto_NativeCrypto_AES_GCM_SIV
+#define android_atl_crypto_NativeCrypto_AES_GCM_SIV 2L
+#undef android_atl_crypto_NativeCrypto_RSA_PKCS1_PADDING
+#define android_atl_crypto_NativeCrypto_RSA_PKCS1_PADDING 0L
+#undef android_atl_crypto_NativeCrypto_RSA_NO_PADDING
+#define android_atl_crypto_NativeCrypto_RSA_NO_PADDING 1L
+#undef android_atl_crypto_NativeCrypto_RSA_OAEP_PADDING
+#define android_atl_crypto_NativeCrypto_RSA_OAEP_PADDING 2L
 /*
  * Class:     android_atl_crypto_NativeCrypto
  * Method:    EVP_MD_CTX_create
@@ -84,6 +94,14 @@ JNIEXPORT void JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1MD_1CTX_1free
  */
 JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_HMAC_1create
   (JNIEnv *, jclass, jint, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    CMAC_create
+ * Signature: ([B)J
+ */
+JNIEXPORT jlong JNICALL Java_android_atl_crypto_NativeCrypto_CMAC_1create
+  (JNIEnv *, jclass, jbyteArray);
 
 /*
  * Class:     android_atl_crypto_NativeCrypto
@@ -172,6 +190,102 @@ JNIEXPORT jint JNICALL Java_android_atl_crypto_NativeCrypto_AEAD_1seal
  */
 JNIEXPORT jint JNICALL Java_android_atl_crypto_NativeCrypto_AEAD_1open
   (JNIEnv *, jclass, jint, jbyteArray, jint, jbyteArray, jint, jbyteArray, jbyteArray, jint, jint, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    EVP_PKEY_public_from_private
+ * Signature: (Z[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1public_1from_1private
+  (JNIEnv *, jclass, jboolean, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    X25519
+ * Signature: ([B[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_X25519
+  (JNIEnv *, jclass, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    ED25519_sign
+ * Signature: ([B[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_ED25519_1sign
+  (JNIEnv *, jclass, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    ED25519_verify
+ * Signature: ([B[B[B)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_ED25519_1verify
+  (JNIEnv *, jclass, jbyteArray, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    RSA_generate_key
+ * Signature: (I[B)[[B
+ */
+JNIEXPORT jobjectArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1generate_1key
+  (JNIEnv *, jclass, jint, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    EC_generate_key
+ * Signature: (Ljava/lang/String;)[[B
+ */
+JNIEXPORT jobjectArray JNICALL Java_android_atl_crypto_NativeCrypto_EC_1generate_1key
+  (JNIEnv *, jclass, jstring);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    EC_curve_exists
+ * Signature: (Ljava/lang/String;)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_EC_1curve_1exists
+  (JNIEnv *, jclass, jstring);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    ECDH
+ * Signature: ([B[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_ECDH
+  (JNIEnv *, jclass, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    EVP_PKEY_sign
+ * Signature: ([BIZII[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1sign
+  (JNIEnv *, jclass, jbyteArray, jint, jboolean, jint, jint, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    EVP_PKEY_verify
+ * Signature: ([BIZII[B[B)Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_atl_crypto_NativeCrypto_EVP_1PKEY_1verify
+  (JNIEnv *, jclass, jbyteArray, jint, jboolean, jint, jint, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    RSA_crypt
+ * Signature: ([BZZIII[B[B)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_RSA_1crypt
+  (JNIEnv *, jclass, jbyteArray, jboolean, jboolean, jint, jint, jint, jbyteArray, jbyteArray);
+
+/*
+ * Class:     android_atl_crypto_NativeCrypto
+ * Method:    Scrypt_generate_key
+ * Signature: ([B[BIIII)[B
+ */
+JNIEXPORT jbyteArray JNICALL Java_android_atl_crypto_NativeCrypto_Scrypt_1generate_1key
+  (JNIEnv *, jclass, jbyteArray, jbyteArray, jint, jint, jint, jint);
 
 /*
  * Class:     android_atl_crypto_NativeCrypto

@@ -283,14 +283,6 @@ JNIEXPORT jboolean JNICALL Java_android_graphics_Matrix_native_1setRectToRect
 
 /*
  * Class:     android_graphics_Matrix
- * Method:    native_setPolyToPoly
- * Signature: (J[FI[FII)Z
- */
-JNIEXPORT jboolean JNICALL Java_android_graphics_Matrix_native_1setPolyToPoly
-  (JNIEnv *, jclass, jlong, jfloatArray, jint, jfloatArray, jint, jint);
-
-/*
- * Class:     android_graphics_Matrix
  * Method:    native_invert
  * Signature: (JJ)Z
  */

@@ -7,6 +7,44 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_content_Context_BIND_ABOVE_CLIENT
+#define android_content_Context_BIND_ABOVE_CLIENT 8L
+#undef android_content_Context_BIND_ADJUST_WITH_ACTIVITY
+#define android_content_Context_BIND_ADJUST_WITH_ACTIVITY 128L
+#undef android_content_Context_BIND_ALLOW_ACTIVITY_STARTS
+#define android_content_Context_BIND_ALLOW_ACTIVITY_STARTS 512L
+#undef android_content_Context_BIND_ALLOW_OOM_MANAGEMENT
+#define android_content_Context_BIND_ALLOW_OOM_MANAGEMENT 16L
+#undef android_content_Context_BIND_DEBUG_UNBIND
+#define android_content_Context_BIND_DEBUG_UNBIND 2L
+#undef android_content_Context_BIND_EXTERNAL_SERVICE
+#define android_content_Context_BIND_EXTERNAL_SERVICE -2147483648L
+#undef android_content_Context_BIND_EXTERNAL_SERVICE_LONG
+#define android_content_Context_BIND_EXTERNAL_SERVICE_LONG 4611686018427387904LL
+#undef android_content_Context_BIND_IMPORTANT
+#define android_content_Context_BIND_IMPORTANT 64L
+#undef android_content_Context_BIND_NOT_FOREGROUND
+#define android_content_Context_BIND_NOT_FOREGROUND 4L
+#undef android_content_Context_BIND_NOT_PERCEPTIBLE
+#define android_content_Context_BIND_NOT_PERCEPTIBLE 256L
+#undef android_content_Context_BIND_PACKAGE_ISOLATED_PROCESS
+#define android_content_Context_BIND_PACKAGE_ISOLATED_PROCESS 16384L
+#undef android_content_Context_BIND_SHARED_ISOLATED_PROCESS
+#define android_content_Context_BIND_SHARED_ISOLATED_PROCESS 8192L
+#undef android_content_Context_BIND_WAIVE_PRIORITY
+#define android_content_Context_BIND_WAIVE_PRIORITY 32L
+#undef android_content_Context_MODE_MULTI_PROCESS
+#define android_content_Context_MODE_MULTI_PROCESS 4L
+#undef android_content_Context_MODE_WORLD_READABLE
+#define android_content_Context_MODE_WORLD_READABLE 1L
+#undef android_content_Context_MODE_WORLD_WRITEABLE
+#define android_content_Context_MODE_WORLD_WRITEABLE 2L
+#undef android_content_Context_RECEIVER_EXPORTED
+#define android_content_Context_RECEIVER_EXPORTED 2L
+#undef android_content_Context_RECEIVER_NOT_EXPORTED
+#define android_content_Context_RECEIVER_NOT_EXPORTED 4L
+#undef android_content_Context_RECEIVER_VISIBLE_TO_INSTANT_APPS
+#define android_content_Context_RECEIVER_VISIBLE_TO_INSTANT_APPS 1L
 #undef android_content_Context_MODE_PRIVATE
 #define android_content_Context_MODE_PRIVATE 0L
 #undef android_content_Context_MODE_APPEND
@@ -55,11 +93,27 @@ JNIEXPORT void JNICALL Java_android_content_Context_native_1updateConfigFromWind
 
 /*
  * Class:     android_content_Context
+ * Method:    native_updateDisplaySize
+ * Signature: (J)V
+ */
+JNIEXPORT void JNICALL Java_android_content_Context_native_1updateDisplaySize
+  (JNIEnv *, jclass, jlong);
+
+/*
+ * Class:     android_content_Context
  * Method:    nativeOpenFile
  * Signature: (I)V
  */
 JNIEXPORT void JNICALL Java_android_content_Context_nativeOpenFile
   (JNIEnv *, jclass, jint);
+
+/*
+ * Class:     android_content_Context
+ * Method:    nativeShowInFolder
+ * Signature: (Ljava/lang/String;)V
+ */
+JNIEXPORT void JNICALL Java_android_content_Context_nativeShowInFolder
+  (JNIEnv *, jclass, jstring);
 
 /*
  * Class:     android_content_Context

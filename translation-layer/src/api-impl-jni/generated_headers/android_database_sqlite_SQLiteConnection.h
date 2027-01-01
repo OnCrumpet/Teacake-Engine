@@ -211,14 +211,6 @@ JNIEXPORT jint JNICALL Java_android_database_sqlite_SQLiteConnection_nativeExecu
 
 /*
  * Class:     android_database_sqlite_SQLiteConnection
- * Method:    nativeExecuteForBlobFileDescriptor
- * Signature: (JJ)I
- */
-JNIEXPORT jint JNICALL Java_android_database_sqlite_SQLiteConnection_nativeExecuteForBlobFileDescriptor
-  (JNIEnv *, jclass, jlong, jlong);
-
-/*
- * Class:     android_database_sqlite_SQLiteConnection
  * Method:    nativeExecuteForChangedRowCount
  * Signature: (JJ)I
  */

@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_view_View_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_view_View_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_view_View_DRAG_FLAG_GLOBAL
+#define android_view_View_DRAG_FLAG_GLOBAL 256L
+#undef android_view_View_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_view_View_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_view_View_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_view_View_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_view_View_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_view_View_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_view_View_DRAG_FLAG_GLOBAL_URI_READ
+#define android_view_View_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_view_View_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_view_View_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_view_View_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_view_View_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_view_View_DRAG_FLAG_OPAQUE
+#define android_view_View_DRAG_FLAG_OPAQUE 512L
+#undef android_view_View_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_view_View_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_view_View_SCROLLBAR_POSITION_DEFAULT
+#define android_view_View_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_view_View_SCROLLBAR_POSITION_LEFT
+#define android_view_View_SCROLLBAR_POSITION_LEFT 1L
+#undef android_view_View_SCROLLBAR_POSITION_RIGHT
+#define android_view_View_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_view_View_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_view_View_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_view_View_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_view_View_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_view_View_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_view_View_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_view_View_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_view_View_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_view_View_NO_ID
 #define android_view_View_NO_ID -1L
 #undef android_view_View_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_view_View_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_view_View_PFLAG_SAVE_STATE_CALLED
 #define android_view_View_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_view_View_POINTER_EVENTS_AUTO
+#define android_view_View_POINTER_EVENTS_AUTO 0L
+#undef android_view_View_POINTER_EVENTS_NONE
+#define android_view_View_POINTER_EVENTS_NONE 1L
+#undef android_view_View_POINTER_EVENTS_BOX_NONE
+#define android_view_View_POINTER_EVENTS_BOX_NONE 2L
+#undef android_view_View_POINTER_EVENTS_BOX_ONLY
+#define android_view_View_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_view_View_SCROLL_CAPTURE_HINT_AUTO
 #define android_view_View_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_view_View_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_view_View_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_view_View_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_view_View_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_view_View_SCREEN_STATE_OFF
+#define android_view_View_SCREEN_STATE_OFF 0L
+#undef android_view_View_SCREEN_STATE_ON
+#define android_view_View_SCREEN_STATE_ON 1L
 #undef android_view_View_AUTOFILL_TYPE_NONE
 #define android_view_View_AUTOFILL_TYPE_NONE 0L
 #undef android_view_View_AUTOFILL_TYPE_TEXT
@@ -533,6 +579,14 @@ JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventPropagation
 
 /*
  * Class:     android_view_View
+ * Method:    native_gtkEventReaches
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkEventReaches
+  (JNIEnv *, jobject);
+
+/*
+ * Class:     android_view_View
  * Method:    native_gtkScrollTarget
  * Signature: (J)Z
  */
@@ -546,6 +600,14 @@ JNIEXPORT jboolean JNICALL Java_android_view_View_native_1gtkScrollTarget
  */
 JNIEXPORT void JNICALL Java_android_view_View_native_1registerTouchEventPropagation
   (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_view_View
+ * Method:    native_setAccessibleName
+ * Signature: (JLjava/lang/String;ZZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1setAccessibleName
+  (JNIEnv *, jobject, jlong, jstring, jboolean, jboolean);
 
 /*
  * Class:     android_view_View
@@ -741,14 +803,6 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1getWindowVisibleDisplayFra
 
 /*
  * Class:     android_view_View
- * Method:    native_setAccessibleName
- * Signature: (JLjava/lang/String;ZZ)V
- */
-JNIEXPORT void JNICALL Java_android_view_View_native_1setAccessibleName
-  (JNIEnv *, jobject, jlong, jstring, jboolean, jboolean);
-
-/*
- * Class:     android_view_View
  * Method:    native_setTooltipText
  * Signature: (JLjava/lang/String;)V
  */
@@ -757,19 +811,27 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1setTooltipText
 
 /*
  * Class:     android_view_View
- * Method:    native_setFadingEdges
- * Signature: (JZ)V
- */
-JNIEXPORT void JNICALL Java_android_view_View_native_1setFadingEdges
-  (JNIEnv *, jobject, jlong, jboolean);
-
-/*
- * Class:     android_view_View
  * Method:    native_setClipBounds
  * Signature: (JZIIII)V
  */
 JNIEXPORT void JNICALL Java_android_view_View_native_1setClipBounds
   (JNIEnv *, jobject, jlong, jboolean, jint, jint, jint, jint);
+
+/*
+ * Class:     android_view_View
+ * Method:    native_setRenderEffect
+ * Signature: (JFFF)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1setRenderEffect
+  (JNIEnv *, jobject, jlong, jfloat, jfloat, jfloat);
+
+/*
+ * Class:     android_view_View
+ * Method:    native_setFadingEdges
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_View_native_1setFadingEdges
+  (JNIEnv *, jobject, jlong, jboolean);
 
 #ifdef __cplusplus
 }

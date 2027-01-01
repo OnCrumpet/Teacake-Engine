@@ -28,6 +28,9 @@ struct AndroidPaint {
 	graphene_matrix_t color_matrix;
 	graphene_vec4_t color_offset;
 	float letter_spacing; /* in em, Paint.setLetterSpacing */
+	float word_spacing; /* in pixels, Paint.setWordSpacing */
+	uint8_t start_hyphen_edit; /* Paint.setStartHyphenEdit, minikin::StartHyphenEdit */
+	uint8_t end_hyphen_edit; /* Paint.setEndHyphenEdit, minikin::EndHyphenEdit */
 	float text_skew_x; /* Paint.setTextSkewX */
 	float shadow_radius; /* Paint.setShadowLayer, no shadow for <= 0 */
 	float shadow_dx;

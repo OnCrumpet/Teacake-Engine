@@ -9,11 +9,19 @@ extern "C" {
 #endif
 /*
  * Class:     android_view_WindowManagerImpl
+ * Method:    native_isAppVisible
+ * Signature: ()Z
+ */
+JNIEXPORT jboolean JNICALL Java_android_view_WindowManagerImpl_native_1isAppVisible
+  (JNIEnv *, jclass);
+
+/*
+ * Class:     android_view_WindowManagerImpl
  * Method:    native_addView
- * Signature: (JLandroid/view/View;IZIIIII)V
+ * Signature: (JLandroid/view/View;IZZIIIII)V
  */
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView
-  (JNIEnv *, jclass, jlong, jobject, jint, jboolean, jint, jint, jint, jint, jint);
+  (JNIEnv *, jclass, jlong, jobject, jint, jboolean, jboolean, jint, jint, jint, jint, jint);
 
 /*
  * Class:     android_view_WindowManagerImpl
@@ -22,6 +30,14 @@ JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView
  */
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1updateViewLayout
   (JNIEnv *, jclass, jlong, jint, jint, jint, jint, jint);
+
+/*
+ * Class:     android_view_WindowManagerImpl
+ * Method:    native_setLook
+ * Signature: (JFZ)V
+ */
+JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1setLook
+  (JNIEnv *, jclass, jlong, jfloat, jboolean);
 
 /*
  * Class:     android_view_WindowManagerImpl

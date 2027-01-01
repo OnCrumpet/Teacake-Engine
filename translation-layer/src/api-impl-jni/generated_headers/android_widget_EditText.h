@@ -7,6 +7,40 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_widget_EditText_DRAG_FLAG_ACCESSIBILITY_ACTION
+#define android_widget_EditText_DRAG_FLAG_ACCESSIBILITY_ACTION 1024L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL
+#define android_widget_EditText_DRAG_FLAG_GLOBAL 256L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION
+#define android_widget_EditText_DRAG_FLAG_GLOBAL_PERSISTABLE_URI_PERMISSION 64L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION
+#define android_widget_EditText_DRAG_FLAG_GLOBAL_PREFIX_URI_PERMISSION 128L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL_SAME_APPLICATION
+#define android_widget_EditText_DRAG_FLAG_GLOBAL_SAME_APPLICATION 4096L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL_URI_READ
+#define android_widget_EditText_DRAG_FLAG_GLOBAL_URI_READ 1L
+#undef android_widget_EditText_DRAG_FLAG_GLOBAL_URI_WRITE
+#define android_widget_EditText_DRAG_FLAG_GLOBAL_URI_WRITE 2L
+#undef android_widget_EditText_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START
+#define android_widget_EditText_DRAG_FLAG_HIDE_CALLING_TASK_ON_DRAG_START 16384L
+#undef android_widget_EditText_DRAG_FLAG_OPAQUE
+#define android_widget_EditText_DRAG_FLAG_OPAQUE 512L
+#undef android_widget_EditText_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG
+#define android_widget_EditText_DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG 8192L
+#undef android_widget_EditText_SCROLLBAR_POSITION_DEFAULT
+#define android_widget_EditText_SCROLLBAR_POSITION_DEFAULT 0L
+#undef android_widget_EditText_SCROLLBAR_POSITION_LEFT
+#define android_widget_EditText_SCROLLBAR_POSITION_LEFT 1L
+#undef android_widget_EditText_SCROLLBAR_POSITION_RIGHT
+#define android_widget_EditText_SCROLLBAR_POSITION_RIGHT 2L
+#undef android_widget_EditText_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+#define android_widget_EditText_SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 16L
+#undef android_widget_EditText_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+#define android_widget_EditText_SYSTEM_UI_FLAG_LIGHT_STATUS_BAR 8192L
+#undef android_widget_EditText_TEXT_DIRECTION_FIRST_STRONG_LTR
+#define android_widget_EditText_TEXT_DIRECTION_FIRST_STRONG_LTR 6L
+#undef android_widget_EditText_TEXT_DIRECTION_FIRST_STRONG_RTL
+#define android_widget_EditText_TEXT_DIRECTION_FIRST_STRONG_RTL 7L
 #undef android_widget_EditText_NO_ID
 #define android_widget_EditText_NO_ID -1L
 #undef android_widget_EditText_NOT_FOCUSABLE
@@ -265,6 +299,14 @@ extern "C" {
 #define android_widget_EditText_SYSTEM_UI_CLEARABLE_FLAGS 7L
 #undef android_widget_EditText_PFLAG_SAVE_STATE_CALLED
 #define android_widget_EditText_PFLAG_SAVE_STATE_CALLED 131072L
+#undef android_widget_EditText_POINTER_EVENTS_AUTO
+#define android_widget_EditText_POINTER_EVENTS_AUTO 0L
+#undef android_widget_EditText_POINTER_EVENTS_NONE
+#define android_widget_EditText_POINTER_EVENTS_NONE 1L
+#undef android_widget_EditText_POINTER_EVENTS_BOX_NONE
+#define android_widget_EditText_POINTER_EVENTS_BOX_NONE 2L
+#undef android_widget_EditText_POINTER_EVENTS_BOX_ONLY
+#define android_widget_EditText_POINTER_EVENTS_BOX_ONLY 3L
 #undef android_widget_EditText_SCROLL_CAPTURE_HINT_AUTO
 #define android_widget_EditText_SCROLL_CAPTURE_HINT_AUTO 0L
 #undef android_widget_EditText_SCROLL_CAPTURE_HINT_EXCLUDE
@@ -357,6 +399,10 @@ extern "C" {
 #define android_widget_EditText_REQUESTED_FRAME_RATE_CATEGORY_NORMAL -3.0f
 #undef android_widget_EditText_REQUESTED_FRAME_RATE_CATEGORY_HIGH
 #define android_widget_EditText_REQUESTED_FRAME_RATE_CATEGORY_HIGH -4.0f
+#undef android_widget_EditText_SCREEN_STATE_OFF
+#define android_widget_EditText_SCREEN_STATE_OFF 0L
+#undef android_widget_EditText_SCREEN_STATE_ON
+#define android_widget_EditText_SCREEN_STATE_ON 1L
 #undef android_widget_EditText_AUTOFILL_TYPE_NONE
 #define android_widget_EditText_AUTOFILL_TYPE_NONE 0L
 #undef android_widget_EditText_AUTOFILL_TYPE_TEXT
@@ -379,6 +425,8 @@ extern "C" {
 #define android_widget_EditText_IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS 8L
 #undef android_widget_EditText_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
 #define android_widget_EditText_AUTOFILL_FLAG_INCLUDE_NOT_IMPORTANT_VIEWS 1L
+#undef android_widget_EditText_FOCUSED_SEARCH_RESULT_INDEX_NONE
+#define android_widget_EditText_FOCUSED_SEARCH_RESULT_INDEX_NONE -1L
 #undef android_widget_EditText_LINES
 #define android_widget_EditText_LINES 1L
 #undef android_widget_EditText_EMS
@@ -407,10 +455,28 @@ extern "C" {
 #define android_widget_EditText_MONOSPACE 3L
 #undef android_widget_EditText_DEFAULT_TYPEFACE
 #define android_widget_EditText_DEFAULT_TYPEFACE -1L
+#undef android_widget_EditText_JUSTIFIED
+#define android_widget_EditText_JUSTIFIED 2.0f
 #undef android_widget_EditText_AUTO_SIZE_TEXT_TYPE_NONE
 #define android_widget_EditText_AUTO_SIZE_TEXT_TYPE_NONE 0L
 #undef android_widget_EditText_AUTO_SIZE_TEXT_TYPE_UNIFORM
 #define android_widget_EditText_AUTO_SIZE_TEXT_TYPE_UNIFORM 1L
+#undef android_widget_EditText_STYLE_FOREGROUND
+#define android_widget_EditText_STYLE_FOREGROUND 0L
+#undef android_widget_EditText_STYLE_BACKGROUND
+#define android_widget_EditText_STYLE_BACKGROUND 1L
+#undef android_widget_EditText_STYLE_WEIGHT
+#define android_widget_EditText_STYLE_WEIGHT 2L
+#undef android_widget_EditText_STYLE_ITALIC
+#define android_widget_EditText_STYLE_ITALIC 3L
+#undef android_widget_EditText_STYLE_UNDERLINE
+#define android_widget_EditText_STYLE_UNDERLINE 4L
+#undef android_widget_EditText_STYLE_STRIKETHROUGH
+#define android_widget_EditText_STYLE_STRIKETHROUGH 5L
+#undef android_widget_EditText_STYLE_SCALE
+#define android_widget_EditText_STYLE_SCALE 6L
+#undef android_widget_EditText_STYLE_MONOSPACE
+#define android_widget_EditText_STYLE_MONOSPACE 7L
 /*
  * Class:     android_widget_EditText
  * Method:    native_constructor
@@ -426,14 +492,6 @@ JNIEXPORT jlong JNICALL Java_android_widget_EditText_native_1constructor
  */
 JNIEXPORT jstring JNICALL Java_android_widget_EditText_native_1getText
   (JNIEnv *, jobject, jlong);
-
-/*
- * Class:     android_widget_EditText
- * Method:    native_addTextChangedListener
- * Signature: (JLandroid/text/TextWatcher;)V
- */
-JNIEXPORT void JNICALL Java_android_widget_EditText_native_1addTextChangedListener
-  (JNIEnv *, jobject, jlong, jobject);
 
 /*
  * Class:     android_widget_EditText
@@ -458,6 +516,62 @@ JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setHint
  */
 JNIEXPORT jobject JNICALL Java_android_widget_EditText_native_1getHint
   (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_setMultiline
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setMultiline
+  (JNIEnv *, jobject, jlong, jboolean);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_setEditAlignment
+ * Signature: (JFF)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setEditAlignment
+  (JNIEnv *, jobject, jlong, jfloat, jfloat);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_setLineLimits
+ * Signature: (JII)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setLineLimits
+  (JNIEnv *, jobject, jlong, jint, jint);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_getContentHeight
+ * Signature: (JI)I
+ */
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getContentHeight
+  (JNIEnv *, jobject, jlong, jint);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_getCursor
+ * Signature: (J)[I
+ */
+JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getCursor
+  (JNIEnv *, jobject, jlong);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_setSpans
+ * Signature: (J[I)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSpans
+  (JNIEnv *, jobject, jlong, jintArray);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_setEditable
+ * Signature: (JZ)V
+ */
+JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setEditable
+  (JNIEnv *, jobject, jlong, jboolean);
 
 /*
  * Class:     android_widget_EditText
@@ -506,6 +620,14 @@ JNIEXPORT jintArray JNICALL Java_android_widget_EditText_native_1getSelectionBou
  */
 JNIEXPORT void JNICALL Java_android_widget_EditText_native_1setSelectionBounds
   (JNIEnv *, jobject, jlong, jint, jint);
+
+/*
+ * Class:     android_widget_EditText
+ * Method:    native_getOffsetAt
+ * Signature: (JFF)I
+ */
+JNIEXPORT jint JNICALL Java_android_widget_EditText_native_1getOffsetAt
+  (JNIEnv *, jobject, jlong, jfloat, jfloat);
 
 /*
  * Class:     android_widget_EditText

@@ -7,6 +7,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#undef android_net_ConnectivityManager_DEFAULT_NETWORK_PREFERENCE
+#define android_net_ConnectivityManager_DEFAULT_NETWORK_PREFERENCE 1L
 #undef android_net_ConnectivityManager_TYPE_MOBILE
 #define android_net_ConnectivityManager_TYPE_MOBILE 0L
 #undef android_net_ConnectivityManager_TYPE_WIFI
