@@ -174,7 +174,7 @@ public class Canvas {
 	 * @param paint The paint used for the text (e.g. color, size, style)
 	 */
 	public void drawText(String text, int start, int end, float x, float y, Paint paint) {
-		drawText(text.substring(start, end), x, y, paint);
+		drawText((CharSequence)text, start, end, x, y, paint);
 	}
 
 	/**
@@ -192,25 +192,18 @@ public class Canvas {
 	 */
 	@Export
 	public void drawText(CharSequence text, int start, int end, float x, float y, Paint paint) {
-		drawText(text.toString().substring(start, end), x, y, paint);
-		/*if (text instanceof String || text instanceof SpannedString
-		      || text instanceof SpannableString) {
-		    native_drawText(mNativeCanvas, text.toString(), start, end, x, y,
-			    paint.mBidiFlags, paint.mNativePaint);
-		} else if (text instanceof GraphicsOperations) {
-		    ((GraphicsOperations) text).drawText(this, start, end, x, y,
-			    paint);
-		} else {
-		    char[] buf = TemporaryBuffer.obtain(end - start);
-		    TextUtils.getChars(text, start, end, buf, 0);
-		    native_drawText(mNativeCanvas, buf, 0, end - start, x, y,
-			    paint.mBidiFlags, paint.mNativePaint);
-		    TemporaryBuffer.recycle(buf);
-		}*/
+		if ((start | end | (end - start) | (text.length() - end)) < 0)
+			throw new IndexOutOfBoundsException();
+		char[] buf = TemporaryBuffer.obtain(end - start);
+		android.text.TextUtils.getChars(text, start, end, buf, 0);
+		drawChars(buf, 0, end - start, 0, end - start, Paint.BIDI_DEFAULT_LTR, x, y, paint);
+		TemporaryBuffer.recycle(buf);
 	}
 
 	public void drawText(char[] text, int index, int count, float x, float y, Paint paint) {
-		drawText(new String(text, index, count), x, y, paint);
+		if ((index | count | (index + count) | (text.length - index - count)) < 0)
+			throw new IndexOutOfBoundsException();
+		drawChars(text, index, count, index, count, Paint.BIDI_DEFAULT_LTR, x, y, paint);
 	}
 
 	/**
@@ -307,8 +300,7 @@ public class Canvas {
 	}
 
 	/**
-	 * Draw a run of text, all in one direction. The context is what shapes the run's ends (Pango takes it from the
-	 * text itself), the direction comes from the text, isRtl is not applied.
+	 * Draw a run of text, all in one direction, shaped in its context.
 	 */
 	public void drawTextRun(CharSequence text, int start, int end, int contextStart, int contextEnd, float x, float y, boolean isRtl, Paint paint) {
 		if (text == null)
@@ -317,7 +309,11 @@ public class Canvas {
 			throw new NullPointerException("paint is null");
 		if ((start | end | (end - start) | (text.length() - end) | contextStart | contextEnd | (start - contextStart) | (contextEnd - end) | (text.length() - contextEnd)) < 0)
 			throw new IndexOutOfBoundsException();
-		drawText(text, start, end, x, y, paint);
+		int length = contextEnd - contextStart;
+		char[] buf = TemporaryBuffer.obtain(length);
+		android.text.TextUtils.getChars(text, contextStart, contextEnd, buf, 0);
+		drawChars(buf, start - contextStart, end - start, 0, length, isRtl ? Paint.BIDI_FORCE_RTL : Paint.BIDI_FORCE_LTR, x, y, paint);
+		TemporaryBuffer.recycle(buf);
 	}
 
 	/** Draw a run of the measured text: the characters of the range, with the paint */
@@ -329,7 +325,7 @@ public class Canvas {
 		char[] chars = text.getChars();
 		if ((start | end | (end - start) | (chars.length - end) | contextStart | contextEnd | (start - contextStart) | (contextEnd - end) | (chars.length - contextEnd)) < 0)
 			throw new IndexOutOfBoundsException();
-		drawText(chars, start, end - start, x, y, paint);
+		drawChars(chars, start, end - start, contextStart, contextEnd - contextStart, isRtl ? Paint.BIDI_FORCE_RTL : Paint.BIDI_FORCE_LTR, x, y, paint);
 	}
 
 	public void drawTextRun(char[] text, int index, int count, int contextIndex, int contextCount, float x, float y, boolean isRtl, Paint paint) {
@@ -339,7 +335,20 @@ public class Canvas {
 			throw new NullPointerException("paint is null");
 		if ((index | count | text.length - index - count | contextIndex | contextCount | index - contextIndex | (contextIndex + contextCount) - (index + count) | text.length - (contextIndex + contextCount)) < 0)
 			throw new IndexOutOfBoundsException();
-		drawText(text, index, count, x, y, paint);
+		drawChars(text, index, count, contextIndex, contextCount, isRtl ? Paint.BIDI_FORCE_RTL : Paint.BIDI_FORCE_LTR, x, y, paint);
+	}
+
+	/** @hide */
+	public boolean isHighContrastTextEnabled() {
+		return false;
+	}
+
+	/** @hide ATL: what all methods for text end in: the characters [start, start + count) in their context, with a Paint.BIDI_* */
+	public void drawChars(char[] text, int start, int count, int contextStart, int contextCount, int bidi, float x, float y, Paint paint) {
+		synchronized (bitmap) {
+			bind();
+			gsk_canvas.drawChars(text, start, count, contextStart, contextCount, bidi, x, y, paint);
+		}
 	}
 
 	// ---

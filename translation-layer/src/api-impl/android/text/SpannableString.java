@@ -22,33 +22,49 @@ package android.text;
  * For mutable text, see {@link SpannableStringBuilder}.
  */
 public class SpannableString
-    extends SpannableStringInternal
-    implements CharSequence, GetChars, Spannable {
-	public SpannableString(CharSequence source) {
-		super(source, 0, source.length());
-	}
+extends SpannableStringInternal
+implements CharSequence, GetChars, Spannable
+{
+    /**
+     * @param source source object to copy from
+     * @param ignoreNoCopySpan whether to copy NoCopySpans in the {@code source}
+     * @hide
+     */
+    public SpannableString(CharSequence source, boolean ignoreNoCopySpan) {
+        super(source, 0, source.length(), ignoreNoCopySpan);
+    }
 
-	private SpannableString(CharSequence source, int start, int end) {
-		super(source, start, end);
-	}
+    /**
+     * For the backward compatibility reasons, this constructor copies all spans including {@link
+     * android.text.NoCopySpan}.
+     * @param source source text
+     */
+    public SpannableString(CharSequence source) {
+        this(source, false /* ignoreNoCopySpan */);  // preserve existing NoCopySpan behavior
+    }
 
-	public static SpannableString valueOf(CharSequence source) {
-		if (source instanceof SpannableString) {
-			return (SpannableString)source;
-		} else {
-			return new SpannableString(source);
-		}
-	}
+    private SpannableString(CharSequence source, int start, int end) {
+        // preserve existing NoCopySpan behavior
+        super(source, start, end, false /* ignoreNoCopySpan */);
+    }
 
-	public void setSpan(Object what, int start, int end, int flags) {
-		super.setSpan(what, start, end, flags);
-	}
+    public static SpannableString valueOf(CharSequence source) {
+        if (source instanceof SpannableString) {
+            return (SpannableString) source;
+        } else {
+            return new SpannableString(source);
+        }
+    }
 
-	public void removeSpan(Object what) {
-		super.removeSpan(what);
-	}
+    public void setSpan(Object what, int start, int end, int flags) {
+        super.setSpan(what, start, end, flags);
+    }
 
-	public final CharSequence subSequence(int start, int end) {
-		return new SpannableString(this, start, end);
-	}
+    public void removeSpan(Object what) {
+        super.removeSpan(what);
+    }
+
+    public final CharSequence subSequence(int start, int end) {
+        return new SpannableString(this, start, end);
+    }
 }

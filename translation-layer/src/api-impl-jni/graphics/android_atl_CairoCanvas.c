@@ -10,6 +10,7 @@
 #include "../defines.h"
 #include "../util.h"
 #include "AndroidPaint.h"
+#include "../text/minikin_pango.h"
 
 #include "../generated_headers/android_atl_CairoCanvas.h"
 
@@ -464,25 +465,19 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawLines(JNIEnv *en
 
 /* ---- text ---- */
 
-JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawText(JNIEnv *env, jobject this, jlong canvas_ptr, jstring text, jfloat x, jfloat y, jlong paint_ptr)
+JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawText(JNIEnv *env, jobject this, jlong canvas_ptr, jcharArray text_arr, jint start, jint count, jint context_start, jint context_count, jint bidi, jfloat x, jfloat y, jlong paint_ptr)
 {
 	struct canvas *c = _PTR(canvas_ptr);
 	struct AndroidPaint *paint = _PTR(paint_ptr);
-	PangoLayout *layout = android_paint_text_layout(paint, android_paint_pango_context(paint, paint->font), env, text, true);
-	PangoRectangle rect;
-	pango_layout_get_pixel_extents(layout, NULL, &rect);
-	y -= (float)pango_layout_get_baseline(layout) / PANGO_SCALE;
-	if (paint->alignment == PANGO_ALIGN_CENTER)
-		x -= rect.width / 2.f;
-	else if (paint->alignment == PANGO_ALIGN_RIGHT)
-		x -= rect.width;
+	if (count <= 0)
+		return;
+	jchar small[256], *text = context_count <= 256 ? small : g_new(jchar, context_count);
+	(*env)->GetCharArrayRegion(env, text_arr, context_start, context_count, text);
 	bool group = begin_draw(c, paint, true);
-	cairo_save(c->cr);
-	cairo_translate(c->cr, x, y);
-	android_paint_draw_layout_cairo(c->cr, layout, paint);
-	cairo_restore(c->cr);
+	atl_minikin_draw(NULL, c->cr, paint, text, context_count, start - context_start, start - context_start + count, bidi, x, y);
 	end_draw(c, paint, group, true);
-	g_object_unref(layout);
+	if (text != small)
+		g_free(text);
 }
 
 /* Canvas.drawGlyphs(), as GskCanvas */

@@ -852,14 +852,19 @@ public class GskCanvas extends DisplayListCanvas {
 			new Exception("drawText: text is null; stack trace:").printStackTrace();
 			return;
 		}
-		if (drawComposited(paint, p -> drawText(text, x, y, p), p -> drawText(text, x, y, p)))
+		drawChars(text.toCharArray(), 0, text.length(), 0, text.length(), Paint.BIDI_DEFAULT_LTR, x, y, paint);
+	}
+
+	@Override
+	public void drawChars(char[] text, int start, int count, int contextStart, int contextCount, int bidi, float x, float y, Paint paint) {
+		if (drawComposited(paint, p -> drawChars(text, start, count, contextStart, contextCount, bidi, x, y, p), p -> drawChars(text, start, count, contextStart, contextCount, bidi, x, y, p)))
 			return;
 		if (paint != null && paint.getShader() != null) {
-			float margin = paint.getTextSize() * 2, width = paint.measureText(text);
-			if (drawShaded(paint, new RectF(x - width - margin, y - margin, x + width + margin, y + margin), p -> drawText(text, x, y, p)))
+			float margin = paint.getTextSize() * 2, width = paint.measureText(text, start, count);
+			if (drawShaded(paint, new RectF(x - width - margin, y - margin, x + width + margin, y + margin), p -> drawChars(text, start, count, contextStart, contextCount, bidi, x, y, p)))
 				return;
 		}
-		native_drawText(snapshot, text, x, y, paint != null ? paint.paint : default_paint.paint);
+		native_drawText(snapshot, text, start, count, contextStart, contextCount, bidi, x, y, paint != null ? paint.paint : default_paint.paint);
 	}
 
 	@Override
@@ -1031,7 +1036,7 @@ public class GskCanvas extends DisplayListCanvas {
 	protected native void native_restore(long snapshot);
 	protected native void native_drawLine(long snapshot, float startX, float startY, float stopX, float stopY, long paint);
 	protected native void native_drawLines(long snapshot, float[] points, int offset, int count, long paint);
-	protected native void native_drawText(long snapshot, String text, float x, float y, long paint);
+	protected native void native_drawText(long snapshot, char[] text, int start, int count, int contextStart, int contextCount, int bidi, float x, float y, long paint);
 	protected native void native_drawGlyphs(long snapshot, int[] glyphIds, int glyphIdOffset, float[] positions, int positionOffset, int glyphCount, String family, int weight, int slant, long paint);
 	protected native void native_drawRoundRect(long snapshot, float left, float top, float right, float bottom, float rx, float ry, long paint);
 	protected native void native_scale(long snapshot, float sx, float sy);

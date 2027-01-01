@@ -232,6 +232,33 @@ native_bridge = get_option('native_bridge')
 if native_bridge.startswith(get_option('prefix') + '/')
 	native_bridge = fs.relative_to(native_bridge, natives_dir)
 endif
+# Android's text measuring and line breaking, see external/minikin/README.md
+minikin = static_library('minikin', [
+	'external/minikin/libs/minikin/BidiUtils.cpp',
+	'external/minikin/libs/minikin/Emoji.cpp',
+	'external/minikin/libs/minikin/GraphemeBreak.cpp',
+	'external/minikin/libs/minikin/GreedyLineBreaker.cpp',
+	'external/minikin/libs/minikin/Hyphenator.cpp',
+	'external/minikin/libs/minikin/HyphenatorMap.cpp',
+	'external/minikin/libs/minikin/Layout.cpp',
+	'external/minikin/libs/minikin/LayoutUtils.cpp',
+	'external/minikin/libs/minikin/LineBreaker.cpp',
+	'external/minikin/libs/minikin/LineBreakerUtil.cpp',
+	'external/minikin/libs/minikin/Locale.cpp',
+	'external/minikin/libs/minikin/LocaleListCache.cpp',
+	'external/minikin/libs/minikin/MeasuredText.cpp',
+	'external/minikin/libs/minikin/Measurement.cpp',
+	'external/minikin/libs/minikin/MinikinInternal.cpp',
+	'external/minikin/libs/minikin/OptimalLineBreaker.cpp',
+	'external/minikin/libs/minikin/U16StringPiece.cpp',
+	'external/minikin/libs/minikin/WordBreaker.cpp',
+	'src/api-impl-jni/text/minikin_jni.cpp',
+	'src/api-impl-jni/text/minikin_pango.cpp',
+], include_directories: include_directories('external/minikin/shim', 'external/minikin/include', 'external/minikin/libs/minikin'),
+   cpp_args: ['-include', meson.current_source_dir() / 'external/minikin/shim/prefix.h', '-Wno-sign-compare'],
+   dependencies: [dependency('gtk4'), dependency('jni'), dependency('icu-uc'), dependency('harfbuzz')],
+   pic: true)
+
 libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/android_app_NativeActivity.c',
                                                                   	'src/api-impl-jni/android_atl_ATLLoadedAppManager.c',
@@ -327,7 +354,6 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                   	'src/api-impl-jni/security/android_atl_crypto_NativeCrypto.c',
                                                                   	'src/api-impl-jni/security/android_security_keystore_AndroidKeyStore.c',
                                                                   	'src/api-impl-jni/sensors/android_hardware_SensorManager.c',
-                                                                  	'src/api-impl-jni/text/android_text_Layout.c',
                                                                   	'src/api-impl-jni/util.c',
                                                                   	'src/api-impl-jni/android_runtime_AndroidRuntime.c',
                                                                   	'src/api-impl-jni/handle_cache.c',
@@ -380,6 +406,7 @@ libtranslationlayer_so = shared_library('translation_layer_main', [
                                                                         libart_dep, libc_bio_dep, wayland_protos_dep, upcalls_header
                                                                   ],
                                                                   link_with: [ libandroid_so ],
+                                                                  link_whole: [ minikin ], # Java finds its functions by their names
                                                                   link_args: [
                                                                   	'-lasound'
                                                                   ],

@@ -1,3 +1,4 @@
+#pragma once
 #include "pango/pango-layout.h"
 #include <gdk/gdk.h>
 #include <gsk/gsk.h>
@@ -68,7 +69,7 @@ struct android_shaped_glyph {
 	PangoFont *font;
 };
 /* shapes text[0, len) (the context) and lays out the chars [start, end) of it in visual order: the advance of every
- * char of the context into advances (len floats, may be NULL), the glyphs of [start, end) into glyphs_out (may be
+ * char of [start, end) into advances (may be NULL), the glyphs of [start, end) into glyphs_out (may be
  * NULL), the total advance of [start, end) into total */
 void android_paint_shape_run(struct AndroidPaint *paint, const jchar *text, int len, int start, int end, bool rtl,
                              float *advances, GArray *glyphs_out, float *total);

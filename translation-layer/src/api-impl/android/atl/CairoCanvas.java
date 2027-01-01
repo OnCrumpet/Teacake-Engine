@@ -95,7 +95,7 @@ public class CairoCanvas extends GskCanvas {
 	@Override protected native void native_restore(long canvas);
 	@Override protected native void native_drawLine(long canvas, float startX, float startY, float stopX, float stopY, long paint);
 	@Override protected native void native_drawLines(long canvas, float[] points, int offset, int count, long paint);
-	@Override protected native void native_drawText(long canvas, String text, float x, float y, long paint);
+	@Override protected native void native_drawText(long canvas, char[] text, int start, int count, int contextStart, int contextCount, int bidi, float x, float y, long paint);
 	@Override protected native void native_drawGlyphs(long canvas, int[] glyphIds, int glyphIdOffset, float[] positions, int positionOffset, int glyphCount, String family, int weight, int slant, long paint);
 	@Override protected native void native_drawRoundRect(long canvas, float left, float top, float right, float bottom, float rx, float ry, long paint);
 	@Override protected native void native_scale(long canvas, float sx, float sy);

@@ -149,6 +149,6 @@ jobject intent_deserialize(JNIEnv *env, GVariant *variant);
  * slot (a name for g_object_set_data()). NULL for none. */
 void atl_widget_set_css(GtkWidget *widget, const char *slot, const char *css);
 
-int atl_text_slack(void); // android_text_Layout.c
+int atl_text_slack(void); // android_graphics_Paint.c
 
 #endif

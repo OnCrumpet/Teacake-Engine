@@ -5,6 +5,25 @@ import android.os.LocaleList;
 import java.util.Locale;
 
 public class Paint {
+	/* the direction of a text: of its paragraph, of its first strong character (or else left to right, or right to
+	 * left), or of every character (minikin's Bidi) */
+	static final int BIDI_LTR = 0;
+	static final int BIDI_RTL = 1;
+	public static final int BIDI_DEFAULT_LTR = 2;
+	static final int BIDI_DEFAULT_RTL = 3;
+	static final int BIDI_FORCE_LTR = 4;
+	static final int BIDI_FORCE_RTL = 5;
+
+	/** @hide */
+	@android.annotation.IntDef(prefix = {"START_HYPHEN_EDIT_"}, value = {START_HYPHEN_EDIT_NO_EDIT, START_HYPHEN_EDIT_INSERT_HYPHEN, START_HYPHEN_EDIT_INSERT_ZWJ})
+	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.SOURCE)
+	public @interface StartHyphenEdit {}
+
+	/** @hide */
+	@android.annotation.IntDef(prefix = {"END_HYPHEN_EDIT_"}, value = {END_HYPHEN_EDIT_NO_EDIT, END_HYPHEN_EDIT_REPLACE_WITH_HYPHEN, END_HYPHEN_EDIT_INSERT_HYPHEN, END_HYPHEN_EDIT_INSERT_ARMENIAN_HYPHEN, END_HYPHEN_EDIT_INSERT_MAQAF, END_HYPHEN_EDIT_INSERT_UCAS_HYPHEN, END_HYPHEN_EDIT_INSERT_ZWJ_AND_HYPHEN})
+	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.SOURCE)
+	public @interface EndHyphenEdit {}
+
 	// constants of API 36 that native code and reflection look up by name
 	public static final int END_HYPHEN_EDIT_INSERT_ARMENIAN_HYPHEN = 3;
 	public static final int END_HYPHEN_EDIT_INSERT_HYPHEN = 2;
@@ -34,6 +53,11 @@ public class Paint {
 	public static final int VERTICAL_TEXT_FLAG = (1 << 12);
 
 	public long paint; // native paint
+
+	/** @hide */
+	public long getNativeInstance() {
+		return paint;
+	}
 	private Xfermode xfermode;
 	private Shader shader;
 	private Align align = Align.CENTER;
@@ -742,15 +766,18 @@ public class Paint {
 	public void getFontMetricsForLocale(FontMetrics metrics) { getFontMetrics(metrics); }
 	public void getFontMetricsIntForLocale(FontMetricsInt metrics) { getFontMetricsInt(metrics); }
 
-	/* AOSP Paint.getFontMetricsInt(CharSequence/char[], ...): argument checks, then the metrics of the run; the
-	 * native side widens them by the fallback fonts used for the run, ATL has no per-run fonts. */
+	/* AOSP Paint.getFontMetricsInt(CharSequence/char[], ...): the metrics of the fonts that the run is
+	 * drawn with, the fallback fonts included */
 	public void getFontMetricsInt(CharSequence text, int start, int count, int contextStart, int contextCount,
 	                              boolean isRtl, FontMetricsInt outMetrics) {
 		if (text == null) {
 			throw new IllegalArgumentException("text must not be null");
 		}
 		check_font_metrics_args(text.length(), start, count, contextStart, contextCount, outMetrics);
-		getFontMetricsInt(outMetrics);
+		char[] buf = TemporaryBuffer.obtain(contextCount);
+		android.text.TextUtils.getChars(text, contextStart, contextStart + contextCount, buf, 0);
+		getRunMetrics(buf, start - contextStart, count, 0, contextCount, isRtl, outMetrics);
+		TemporaryBuffer.recycle(buf);
 	}
 
 	public void getFontMetricsInt(char[] text, int start, int count, int contextStart, int contextCount,
@@ -759,7 +786,18 @@ public class Paint {
 			throw new IllegalArgumentException("text must not be null");
 		}
 		check_font_metrics_args(text.length, start, count, contextStart, contextCount, outMetrics);
+		getRunMetrics(text, start, count, contextStart, contextCount, isRtl, outMetrics);
+	}
+
+	private void getRunMetrics(char[] text, int start, int count, int contextStart, int contextCount, boolean isRtl, FontMetricsInt outMetrics) {
 		getFontMetricsInt(outMetrics);
+		if (count == 0)
+			return;
+		long extent = native_get_run_extent(paint, text, start, count, contextStart, contextCount, isRtl);
+		outMetrics.ascent = (int)(extent >> 32);
+		outMetrics.descent = (int)extent;
+		outMetrics.top = Math.min(outMetrics.ascent, outMetrics.top);
+		outMetrics.bottom = Math.max(outMetrics.descent, outMetrics.bottom);
 	}
 
 	private static void check_font_metrics_args(int length, int start, int count, int contextStart, int contextCount,
@@ -1288,6 +1326,7 @@ public class Paint {
 	private static native void native_set_hinting(long paint, int mode);
 	private static native void native_set_text_skew_x(long paint, float skewX);
 	private static native void native_set_shadow_layer(long paint, float radius, float dx, float dy, int color);
+	private static native long native_get_run_extent(long paint, char[] text, int start, int count, int contextStart, int contextCount, boolean isRtl);
 	private static native float native_get_text_advances(long paint, char[] text, int index, int count, int contextIndex, int contextCount, boolean isRtl, float[] advances, int advancesIndex);
 	private static native void native_get_text_path(long paint, char[] text, int index, int count, float x, float y, long builder);
 

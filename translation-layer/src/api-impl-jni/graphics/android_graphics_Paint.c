@@ -8,6 +8,7 @@
 #include "../defines.h"
 #include "../util.h"
 #include "AndroidPaint.h"
+#include "../text/minikin_pango.h"
 #include "pango/pango-font.h"
 #include <pango/pangocairo.h>
 
@@ -237,7 +238,7 @@ static gunichar2 *utf16_sanitized(const jchar *text, int len)
  * metrics each time, for which Pango shapes sample texts. Like Minikin's LayoutCache on Android this keeps the last
  * results. Each thread has its own, as Pango's objects belong to a thread. There are two generations: a text that is
  * found in the older one moves to the younger, and when that is full the older one is dropped. */
-enum text_result { TEXT_LAYOUT, TEXT_ADVANCES, TEXT_METRICS };
+enum text_result { TEXT_LAYOUT, TEXT_METRICS };
 
 struct text_entry {
 	/* the key */
@@ -916,84 +917,27 @@ void android_paint_draw_glyphs_cairo(cairo_t *cr, PangoFont *font, PangoGlyphStr
 	cairo_restore(cr);
 }
 
-/* ---- text shaping for the measuring methods, TextRunShaper and getTextPath ----
- *
- * AOSP shapes with minikin (Layout over the context, BIDI_FORCE_LTR/RTL for a run); here Pango itemizes and
- * shapes with HarfBuzz. A forced direction overrides the bidi level of every item, as minikin lays out the
- * whole run in that direction. Advances follow Paint.getTextRunAdvances(): the advance of a cluster belongs to
- * its first char, the other chars of the cluster get 0. Letter spacing is added per cluster, half of it before
- * and half after the cluster (minikin's Layout does the same for Paint.setLetterSpacing). */
+/* Up to Android 10 text had whole widths, so apps that round the place of a text on both sides (React Native, which
+ * rounds widths up from Android 11 on) made it up to a pixel too narrow without a line break: an app that is told
+ * such a version gets that pixel (Easy Ear's "Repeat"). */
+int atl_text_slack(void)
+{
+	static int slack = -1;
+	if (slack == -1) {
+		JNIEnv *env = get_jni_env();
+		jclass version = (*env)->FindClass(env, "android/os/Build$VERSION");
+		slack = (*env)->GetStaticIntField(env, version, _STATIC_FIELD_ID(version, "SDK_INT", "I")) < 30;
+		(*env)->DeleteLocalRef(env, version);
+	}
+	return slack;
+}
+
+/* ---- text shaping for the measuring methods, TextRunShaper and getTextPath: Android's own, see minikin_pango.h ---- */
 
 void android_paint_shape_run(struct AndroidPaint *paint, const jchar *text, int len, int start, int end, bool rtl,
                              float *advances, GArray *glyphs_out, float *total)
 {
-	*total = 0;
-	if (advances)
-		memset(advances, 0, sizeof(float) * len);
-	if (len <= 0 || start >= end)
-		return;
-	gunichar2 *buf = utf16_sanitized(text, len);
-	glong bytes = 0;
-	gchar *utf8 = g_utf16_to_utf8(buf, len, NULL, &bytes, NULL);
-	g_free(buf);
-	if (!utf8)
-		return;
-	/* the UTF-16 index of every UTF-8 byte offset */
-	int *u16_at = g_new0(int, bytes + 1);
-	int u16 = 0;
-	for (const gchar *p = utf8; *p; p = g_utf8_next_char(p)) {
-		const gchar *next = g_utf8_next_char(p);
-		for (const gchar *q = p; q < next; q++)
-			u16_at[q - utf8] = u16;
-		u16 += g_utf8_get_char(p) >= 0x10000 ? 2 : 1;
-	}
-	u16_at[bytes] = u16;
-
-	float spacing = paint->letter_spacing * pango_font_description_get_size(paint->font) / PANGO_SCALE;
-	PangoAttrList *attrs = pango_attr_list_new();
-	pango_attr_list_insert(attrs, pango_attr_font_desc_new(paint->font));
-	GList *items = pango_itemize_with_base_dir(atl_pango_context(), rtl ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR,
-	                                           utf8, 0, bytes, attrs, NULL);
-	pango_attr_list_unref(attrs);
-	if (rtl) /* forced RTL: the items (in logical order) are laid out from right to left */
-		items = g_list_reverse(items);
-
-	float pen = 0;
-	PangoGlyphString *glyphs = pango_glyph_string_new();
-	for (GList *l = items; l; l = l->next) {
-		PangoItem *item = l->data;
-		item->analysis.level = rtl ? 1 : 0;
-		pango_shape_item(item, utf8, bytes, NULL, glyphs, PANGO_SHAPE_NONE);
-		for (int i = 0; i < glyphs->num_glyphs; i++) {
-			PangoGlyphInfo *info = &glyphs->glyphs[i];
-			int index = u16_at[item->offset + glyphs->log_clusters[i]];
-			bool cluster_start = info->attr.is_cluster_start;
-			float width = (float)info->geometry.width / PANGO_SCALE;
-			if (advances)
-				advances[index] += width + (cluster_start ? spacing : 0);
-			if (index < start || index >= end)
-				continue;
-			if (cluster_start)
-				pen += spacing / 2;
-			if (glyphs_out && info->glyph != PANGO_GLYPH_EMPTY) {
-				struct android_shaped_glyph g = {
-					.id = (info->glyph & PANGO_GLYPH_UNKNOWN_FLAG) ? 0 : info->glyph,
-					.x = pen + (float)info->geometry.x_offset / PANGO_SCALE,
-					.y = (float)info->geometry.y_offset / PANGO_SCALE,
-					.font = g_object_ref(item->analysis.font),
-				};
-				g_array_append_val(glyphs_out, g);
-			}
-			pen += width;
-			if (cluster_start)
-				pen += spacing / 2;
-		}
-	}
-	pango_glyph_string_free(glyphs);
-	g_list_free_full(items, (GDestroyNotify)pango_item_free);
-	g_free(u16_at);
-	g_free(utf8);
-	*total = pen;
+	*total = atl_minikin_shape(paint, text, len, start, end, rtl ? ATL_BIDI_FORCE_RTL : ATL_BIDI_FORCE_LTR, advances, glyphs_out);
 }
 
 /* Paint.nGetTextAdvances(): the total advance of text[index, index + count) shaped in its context, the advance
@@ -1003,36 +947,18 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1text_1advances
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	if (count <= 0 || context_count <= 0)
 		return 0;
-	jchar small[TEXT_CACHE_MAX_LEN];
-	bool cached = context_count <= TEXT_CACHE_MAX_LEN;
-	jchar *text = cached ? small : g_new(jchar, context_count);
+	jchar small_text[256], *text = context_count <= 256 ? small_text : g_new(jchar, context_count);
+	float small_advances[256], *advances = count <= 256 ? small_advances : g_new(float, count);
 	(*env)->GetCharArrayRegion(env, text_arr, context_index, context_count, text);
 	int start = index - context_index;
-	float *advances = NULL;
 	float total;
-	bool found = false;
-	struct text_entry *entry = NULL;
-	if (cached) {
-		entry = text_cache_get(&(struct text_entry){
-			.kind = TEXT_ADVANCES, .context = atl_pango_context(), .font = paint->font, .letter_spacing = paint->letter_spacing,
-			.rtl = is_rtl, .start = start, .end = start + count, .len = context_count, .text = text}, &found);
-		advances = entry->advances;
-		total = entry->total;
-	}
-	if (!found) {
-		advances = g_new(float, context_count);
-		android_paint_shape_run(paint, text, context_count, start, start + count, is_rtl, advances, NULL, &total);
-		if (cached) {
-			entry->advances = advances;
-			entry->total = total;
-		}
-	}
+	android_paint_shape_run(paint, text, context_count, start, start + count, is_rtl, advances, NULL, &total);
 	if (advances_arr)
-		(*env)->SetFloatArrayRegion(env, advances_arr, advances_index, count, advances + start);
-	if (!cached) {
-		g_free(advances);
+		(*env)->SetFloatArrayRegion(env, advances_arr, advances_index, count, advances);
+	if (text != small_text)
 		g_free(text);
-	}
+	if (advances != small_advances)
+		g_free(advances);
 	return total;
 }
 
