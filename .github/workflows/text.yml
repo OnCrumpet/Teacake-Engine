@@ -61,7 +61,7 @@ jobs:
         run: |
           python3 -c "import yaml" || dnf install -y -q python3-pyyaml
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          ./build.py work engine.flatpak > build.log 2>&1 || { tail -150 build.log; exit 1; }
+          python3 build.py work engine.flatpak > build.log 2>&1 || { tail -150 build.log; exit 1; }
           ls -l engine.flatpak
       - uses: actions/upload-artifact@v7
         with:
