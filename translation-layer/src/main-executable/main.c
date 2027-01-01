@@ -261,6 +261,11 @@ static void link_download_dir(void)
 	if (!target || !strcmp(target, g_get_home_dir()))
 		return;
 	char *link = g_strdup_printf("%s/Download", app_data_dir);
+	/* it leads somewhere else since the last start once the user lets the app have all of Downloads, or no more */
+	char *before = g_file_read_link(link, NULL);
+	if (before && strcmp(before, target))
+		unlink(link);
+	g_free(before);
 	if (g_file_test(target, G_FILE_TEST_IS_DIR) && !g_file_test(link, G_FILE_TEST_EXISTS) && symlink(target, link))
 		fprintf(stderr, "can't link %s to %s (%s)\n", link, target, strerror(errno));
 	g_free(link);
