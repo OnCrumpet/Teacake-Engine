@@ -222,11 +222,16 @@ public class MediaStore {
 		throw new IllegalArgumentException("Missing volume name: " + uri);
 	}
 
-	/* AOSP: the app op of MANAGE_MEDIA, which ATL does not have: its default, the permission */
+	/* On a phone the settings have a switch for this, and some galleries show nothing before it is on (MJ Gallery).
+	 * There is none here: what an app can change is settled when it is given the files, and it still has to ask before
+	 * it deletes one (ATLMediaContentProvider.createRequest()). */
 	public static boolean canManageMedia(Context context) {
-		return context.checkPermission("android.permission.MANAGE_MEDIA", android.os.Process.myPid(),
-		                               context.getApplicationInfo().uid)
-		    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+		try {
+			String[] requested = context.getPackageManager().getPackageInfo(context.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+			return requested != null && java.util.Arrays.asList(requested).contains("android.permission.MANAGE_MEDIA");
+		} catch (android.content.pm.PackageManager.NameNotFoundException e) {
+			return false;
+		}
 	}
 
 	/* ATL has one external volume, the user's folders (ATLMediaContentProvider) */
