@@ -552,7 +552,7 @@ public final class SystemServiceRegistry {
                 new CachedServiceFetcher<RestrictionsManager>() {
             @Override
             public RestrictionsManager createService(ContextImpl ctx) {
-                return new RestrictionsManager();
+                return new RestrictionsManager(ctx);
             }});
 
         registerService(Context.PRINT_SERVICE, PrintManager.class,
