@@ -36,6 +36,7 @@ import android.text.TextWatcher;
 import android.text.method.DialerKeyListener;
 import android.text.method.DigitsKeyListener;
 import android.text.method.KeyListener;
+import android.text.method.TextKeyListener;
 import android.text.method.LinkMovementMethod;
 import android.text.method.MovementMethod;
 import android.text.method.PasswordTransformationMethod;
@@ -185,9 +186,10 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				singleLine |= inputType != EditorInfo.TYPE_NULL && !isMultilineInputType(inputType);
 			} else if (inputType != EditorInfo.TYPE_NULL) {
 				setRawInputType(inputType);
-				setKeyFilter(keyFilterFor(inputType));
+				useInputType(inputType);
 				singleLine = !isMultilineInputType(inputType);
 			} else if (a.getBoolean(com.android.internal.R.styleable.TextView_editable, getDefaultEditable())) {
+				mKeyListener = TextKeyListener.getInstance();
 				setRawInputType(EditorInfo.TYPE_CLASS_TEXT);
 			}
 			setImeOptions(a.getInt(com.android.internal.R.styleable.TextView_imeOptions, mImeOptions));
@@ -1035,7 +1037,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		final boolean wasPassword = isPasswordInputType(getInputType());
 		final boolean wasVisiblePassword = isVisiblePasswordInputType(getInputType());
 		setRawInputType(type);
-		setKeyFilter(keyFilterFor(type));
+		useInputType(type);
 		final boolean isPassword = isPasswordInputType(type);
 		boolean forceUpdate = false;
 		if (isPassword) {
@@ -4248,8 +4250,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	private void applyKeyListener(KeyListener input) {
 		mKeyListener = input;
-		if (input != null)
-			setRawInputType(input.getInputType());
+		if (input != null) {
+			int type = input.getInputType();
+			/* AOSP setInputTypeSingleLine() */
+			if ((type & EditorInfo.TYPE_MASK_CLASS) == EditorInfo.TYPE_CLASS_TEXT)
+				type = mSingleLine ? type & ~EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE : type | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE;
+			setRawInputType(type);
+		}
 		setKeyFilter(input instanceof InputFilter ? (InputFilter)input : null);
 		onEditableChanged(input != null);
 	}
@@ -4267,6 +4274,23 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	void onEditableChanged(boolean editable) {}
+
+	/* AOSP setInputType(type, direct): every input type has its key listener. Apps take it with getKeyListener(), set
+	 * none so that the text cannot be edited, and give it back later (NotallyX). */
+	private void useInputType(int type) {
+		InputFilter filter = keyFilterFor(type);
+		if (filter != null)
+			mKeyListener = (KeyListener)filter;
+		else if ((type & EditorInfo.TYPE_MASK_CLASS) == EditorInfo.TYPE_CLASS_TEXT)
+			mKeyListener = TextKeyListener.getInstance((type & EditorInfo.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0,
+			                                           (type & EditorInfo.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0 ? TextKeyListener.Capitalize.CHARACTERS
+			                                           : (type & EditorInfo.TYPE_TEXT_FLAG_CAP_WORDS) != 0 ? TextKeyListener.Capitalize.WORDS
+			                                           : (type & EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 ? TextKeyListener.Capitalize.SENTENCES
+			                                                                                                   : TextKeyListener.Capitalize.NONE);
+		else
+			mKeyListener = TextKeyListener.getInstance();
+		setKeyFilter(filter);
+	}
 
 	/* AOSP setInputType(type, direct): numbers and phone numbers take only their own characters. A desktop's keyboard
 	 * has the others too, and apps parse such a field without checking it. */

@@ -3284,6 +3284,14 @@ public class PackageManager {
 		info.exported = true;
 		info.applicationInfo = new ApplicationInfo();
 		info.applicationInfo.packageName = info.packageName;
+		/* the name that apps show on a button */
+		if (info.name.equals("atl.browser"))
+			info.nonLocalizedLabel = "Browser";
+		else if (info.name.equals("atl.home"))
+			info.nonLocalizedLabel = "Home";
+		else if (info.name.equals("atl.desktop"))
+			info.nonLocalizedLabel = "Desktop app";
+		info.applicationInfo.nonLocalizedLabel = info.nonLocalizedLabel;
 		return info;
 	}
 

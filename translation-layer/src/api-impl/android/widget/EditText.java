@@ -559,6 +559,21 @@ public class EditText extends TextView {
 	/* the text is being set by the app, not typed (InputTrace) */
 	private boolean programmatic_text;
 
+	/* how many UTF-16 units at the start (and at the end, at most max) the texts share, without a half character */
+	private static int samePrefix(String a, String b) {
+		int max = Math.min(a.length(), b.length()), n = 0;
+		while (n < max && a.charAt(n) == b.charAt(n))
+			n++;
+		return n > 0 && n < Math.max(a.length(), b.length()) && Character.isHighSurrogate(a.charAt(n - 1)) ? n - 1 : n;
+	}
+
+	private static int sameSuffix(String a, String b, int max) {
+		int n = 0;
+		while (n < max && a.charAt(a.length() - 1 - n) == b.charAt(b.length() - 1 - n))
+			n++;
+		return n > 0 && Character.isLowSurrogate(a.charAt(a.length() - n)) ? n - 1 : n;
+	}
+
 	/* called from native code when the text changed */
 	@Export
 	private void sendTextChanged(String text) {
@@ -576,11 +591,16 @@ public class EditText extends TextView {
 		mErrorWasChanged = false;
 		ArrayList<TextWatcher> watchers = listeners == null ? new ArrayList<TextWatcher>() : new ArrayList<TextWatcher>(listeners);
 		SpannableStringBuilder old = new SpannableStringBuilder(previous);
+		/* setText() changes the whole text; what is typed only the place where the texts differ. NotallyX takes a
+		 * line break that comes with other letters for a pasted list. */
+		int same = programmatic_text ? 0 : samePrefix(previous, text);
+		int sameEnd = programmatic_text ? 0 : sameSuffix(previous, text, Math.min(previous.length(), text.length()) - same);
+		int start = same, before = old.length() - same - sameEnd, count = s.length() - same - sameEnd;
 		for (TextWatcher watcher : watchers)
-			watcher.beforeTextChanged(old, 0, old.length(), s.length());
+			watcher.beforeTextChanged(old, start, before, count);
 		for (TextWatcher watcher : watchers)
-			watcher.onTextChanged(s, 0, old.length(), s.length());
-		onTextChanged(s, 0, old.length(), s.length());
+			watcher.onTextChanged(s, start, before, count);
+		onTextChanged(s, start, before, count);
 		for (TextWatcher watcher : watchers)
 			watcher.afterTextChanged(s);
 		if (!programmatic_text)
@@ -663,6 +683,16 @@ public class EditText extends TextView {
 		return action;
 	}
 
+	/* Several lines whose input type says one line (setRawInputType()) and that name an action: the Enter of a screen
+	 * keyboard is that action, as the next item of a list in NotallyX. TextView.onCreateInputConnection() */
+	private boolean isActionOnEnter() {
+		int type = getInputType(), options = getImeOptions(), action = options & EditorInfo.IME_MASK_ACTION;
+		return !isSingleLine() && (type & EditorInfo.TYPE_MASK_CLASS) == EditorInfo.TYPE_CLASS_TEXT
+		    && (type & (EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE | EditorInfo.TYPE_TEXT_FLAG_IME_MULTI_LINE)) == 0
+		    && (options & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
+		    && action != EditorInfo.IME_ACTION_UNSPECIFIED && action != EditorInfo.IME_ACTION_NONE;
+	}
+
 	/* A single line tells its listener of Enter once, as the screen keyboard of every phone does. Android calls it for
 	 * a real keyboard's key going down and again for it going up; most apps never saw that and do things twice
 	 * (AntennaPod opens a podcast in two pages, which then get in each other's way). AOSP TextView.onEditorAction(): an
@@ -685,7 +715,7 @@ public class EditText extends TextView {
 		if (!isEnter(keyCode) || !isEnabled())
 			return super.onKeyDown(keyCode, event);
 		if (event.hasNoModifiers()) {
-			if (mOnEditorActionListener != null && (isSingleLine() ? enterInSingleLine(event)
+			if (mOnEditorActionListener != null && (isSingleLine() || isActionOnEnter() ? enterInSingleLine(event)
 			                                                       : mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))) {
 				mEnterDown = true;
 				return true;
@@ -711,7 +741,7 @@ public class EditText extends TextView {
 			return super.onKeyUp(keyCode, event);
 		if (mOnEditorActionListener != null && mEnterDown) {
 			mEnterDown = false;
-			if (isSingleLine() || mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))
+			if (isSingleLine() || isActionOnEnter() || mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))
 				return true;
 		}
 		if ((event.getFlags() & KeyEvent.FLAG_EDITOR_ACTION) != 0 || shouldAdvanceFocusOnEnter()) {
