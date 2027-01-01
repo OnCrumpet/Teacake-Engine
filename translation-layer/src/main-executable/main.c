@@ -684,6 +684,7 @@ static void update_animator_duration_scale(GtkSettings *settings)
  * family "Roboto Condensed", the family name of the condensed Roboto fonts; the rule below makes
  * it Roboto at width 75 (the Condensed instances of the variable font). */
 #define ROBOTO_FONT "Roboto-Regular.ttf"
+#define APP_FONTS 4096
 static void add_android_fonts(void)
 {
 	char *installed = atl_install_path(ATL_DATADIR "/atl/fonts/" ROBOTO_FONT);
@@ -701,6 +702,15 @@ static void add_android_fonts(void)
 			fprintf(stderr, "add_android_fonts: %s not found, Roboto is used only if it is installed\n", ROBOTO_FONT);
 	}
 	g_free(installed);
+	/* room for the app's fonts, as the list must not move while other threads read it (publish_font()) */
+	FcFontSet *fonts = FcConfigGetFonts(config, FcSetApplication);
+	if (fonts && fonts->sfont < APP_FONTS) {
+		FcPattern **room = realloc(fonts->fonts, APP_FONTS * sizeof(*room));
+		if (room) {
+			fonts->fonts = room;
+			fonts->sfont = APP_FONTS;
+		}
+	}
 	FcConfigParseAndLoadFromMemory(config, (const FcChar8 *)
 	    "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig>"
 	    "<match target=\"pattern\"><test name=\"family\"><string>Roboto Condensed</string></test>"
