@@ -181,20 +181,16 @@ modules:
   - name: bionic_translation
     buildsystem: meson
     sources:
-      - type: git
-        url: https://github.com/Jimbambuli/bionic_translation.git
-        branch: fix-r5
-        commit: 10f517e1581b125405e6f34ebc733b3a14bdb5df
+      - type: dir
+        path: ../native-loader
 
   # OpenSL ES of the ATL project, fork branch fix-r1 (OutputMix interface, PCM_EX float and play position, no pending seek without SL_IID_SEEK) (SDL2 + libsndfile from the runtime): native app libraries that open
   # libOpenSLES.so (e.g. WhatsApp's libwhatsapp.so needs slCreateEngine).
   - name: libopensles-standalone
     buildsystem: meson
     sources:
-      - type: git
-        url: https://github.com/Jimbambuli/libopensles-standalone.git
-        branch: fix-r2
-        commit: fc653da53c529a75f422d378c5da6895f4e9be5f
+      - type: dir
+        path: ../opensles
 
   # aarch64 only: ART's arm/arm64 code generators and disassembler link the system libvixl (art_standalone 7323f7f8,
   # headers under $C_INCLUDE_PATH/vixl). Not in the SDK; VIXL has only SCons, so plain g++ over its sources.
@@ -233,13 +229,10 @@ modules:
       - J=$FLATPAK_BUILDER_N_JOBS bash atl-doctor/tools/build-jvmti-plugin.sh . /app
       - install -Dm755 jvmti-out/libopenjdkjvmti.so /app/lib/art/libopenjdkjvmti.so
     sources:
-      - type: git
-        url: https://github.com/Jimbambuli/art_standalone.git
-        branch: fix-r12
-        commit: 638e240f99d53c839d449680da4b2eca3183e401
-      - type: git
-        url: https://github.com/Jimbambuli/atl-doctor.git
-        commit: 4a7598ce4ce571ffe7a2599ccacdeaab067e28d0
+      - type: dir
+        path: ../runtime
+      - type: dir
+        path: ../doctor
         dest: atl-doctor
 
   # ATL's jni_upcall_gen resolves asm/asm-tree/java-getopt via xmvn5-resolve or
@@ -349,10 +342,8 @@ modules:
             - -Dnative_bridge=/app/lib/digitalis/system/lib64/libberberis_arm64.so
             - -Dnative_bridge_abi=arm64-v8a
     sources:
-      - type: git
-        url: https://github.com/Jimbambuli/android_translation_layer.git
-        branch: fix-r22
-        commit: 2427ad4a3c83c96afd5a6ce98540f947cee5093d
+      - type: dir
+        path: ../translation-layer
 
   # atl-doctor (public, fixed commit): JVMTI agent and trace counter for Log/Debug, its Python package for the
   # Debug recorder and packer (`atl-doctor pack`), and the stub list of exactly this ATL (for stub hits). The whole
@@ -372,12 +363,10 @@ modules:
         save_stub_tsv(build_stub_list(pathlib.Path('atl-src'), jars), pathlib.Path('/app/share/apk-starter/stubs.tsv'))"
       - find /app/share/apk-starter/atl_doctor -name __pycache__ -prune -exec rm -rf {} +
     sources:
-      - type: git
-        url: https://github.com/Jimbambuli/atl-doctor.git
-        commit: 4a7598ce4ce571ffe7a2599ccacdeaab067e28d0
-      - type: git
-        url: https://github.com/Jimbambuli/android_translation_layer.git
-        commit: 2427ad4a3c83c96afd5a6ce98540f947cee5093d
+      - type: dir
+        path: ../doctor
+      - type: dir
+        path: ../translation-layer
         dest: atl-src
 
   # The filter of an app's session bus (confine.py). Flatpak's own proxy stands in front of it, of the version that the
