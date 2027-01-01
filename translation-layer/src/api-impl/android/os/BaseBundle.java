@@ -9,8 +9,10 @@ public class BaseBundle {
 	protected static final String TAG = "Bundle";
 	static final boolean DEBUG = false;
 
-	// Invariant - exactly one of mMap / mParcelledData will be null
-	// (except inside a call to unparcel)
+	/* As in AOSP a bundle that came in a parcel stays packed until something in it is asked for: the app may
+	 * give it a class loader that knows its classes only afterwards (OpenKeychain's service with K-9 Mail's
+	 * intents). While it is packed the map is empty. */
+	private volatile Parcel mParcelledData;
 
 	/* package */ ArrayMap<String, Object> mMap;
 
@@ -29,16 +31,66 @@ public class BaseBundle {
 
 	/** As in AOSP: with deep, nested bundles and lists are copied too. */
 	BaseBundle(BaseBundle from, boolean deep) {
-		ArrayMap<String, Object> fromMap = from.mMap;
+		ArrayMap<String, Object> fromMap = from.map();
 		if (!deep) {
 			mMap = new ArrayMap<String, Object>(fromMap);
 		} else {
 			final int n = fromMap.size();
 			mMap = new ArrayMap<String, Object>(n);
 			for (int i = 0; i < n; i++) {
-				mMap.append(fromMap.keyAt(i), deepCopyValue(fromMap.valueAt(i)));
+				map().append(fromMap.keyAt(i), deepCopyValue(fromMap.valueAt(i)));
 			}
 		}
+	}
+
+	/** the entries; unpacks them first if need be */
+	final ArrayMap<String, Object> map() {
+		if (mParcelledData != null)
+			unparcel();
+		return mMap;
+	}
+
+	/** @hide AOSP BaseBundle.unparcel() */
+	final synchronized void unparcel() {
+		Parcel parcelled = mParcelledData;
+		if (parcelled == null)
+			return;
+		parcelled.setDataPosition(0);
+		try {
+			parcelled.atl_readEntries(mMap, atl_entriesLoader());
+		} finally {
+			mParcelledData = null;
+			parcelled.recycle();
+		}
+	}
+
+	/** the class loader for the entries, null for the framework's own classes alone */
+	ClassLoader atl_entriesLoader() {
+		return null;
+	}
+
+	/** the packed entries, null when they are unpacked */
+	final Parcel atl_parcelled() {
+		return mParcelledData;
+	}
+
+	/** a copy of the packed entries, null when they are unpacked */
+	static Parcel atl_copyParcelled(Bundle bundle) {
+		synchronized (bundle) {
+			if (bundle.atl_parcelled() == null)
+				return null;
+			Parcel p = Parcel.obtain();
+			p.writeBundle(bundle);
+			p.setDataPosition(0);
+			Parcel copy = p.atl_readPackedEntries();
+			p.recycle();
+			return copy;
+		}
+	}
+
+	final synchronized void atl_setParcelled(Parcel parcelled) {
+		mMap = new ArrayMap<String, Object>();
+		mParcelledData = parcelled;
 	}
 
 	private static Object deepCopyValue(Object value) {
@@ -64,25 +116,25 @@ public class BaseBundle {
 
 	/** As in AOSP: the entries of a Bundle, with nested Bundles left as they are. */
 	ArrayMap<String, Object> getItemwiseMap() {
-		return mMap;
+		return map();
 	}
 
 	/**
 	 * Removes all elements from the mapping of this Bundle.
 	 */
 	public void clear() {
-		mMap.clear();
+		map().clear();
 	}
 
 	/**
 	 * Inserts all mappings from the given PersistableBundle into this BaseBundle.
 	 */
 	public void putAll(PersistableBundle bundle) {
-		mMap.putAll(bundle.mMap);
+		map().putAll(bundle.map());
 	}
 
 	void putAll(ArrayMap<String, Object> map) {
-		mMap.putAll(map);
+		map().putAll(map);
 	}
 
 	// Log a message if the value was non-null but not of the expected type
@@ -111,7 +163,7 @@ public class BaseBundle {
 	 * Returns true if the mapping of this Bundle is empty, false otherwise.
 	 */
 	public boolean isEmpty() {
-		return mMap.isEmpty();
+		return map().isEmpty();
 	}
 
 	/**
@@ -121,7 +173,7 @@ public class BaseBundle {
 	 */
 	@Export
 	public Set<String> keySet() {
-		return mMap.keySet();
+		return map().keySet();
 	}
 
 	/**
@@ -132,7 +184,7 @@ public class BaseBundle {
 	 * @return true if the key is part of the mapping, false otherwise
 	 */
 	public boolean containsKey(String key) {
-		return mMap.containsKey(key);
+		return map().containsKey(key);
 	}
 
 	/**
@@ -141,7 +193,7 @@ public class BaseBundle {
 	 * @param key a String key
 	 */
 	public void remove(String key) {
-		mMap.remove(key);
+		map().remove(key);
 	}
 
 	/**
@@ -152,7 +204,7 @@ public class BaseBundle {
 	 */
 	@Export
 	public Object get(String key) {
-		return mMap.get(key);
+		return map().get(key);
 	}
 
 	/**
@@ -164,7 +216,7 @@ public class BaseBundle {
 	 * @return a String value, or null
 	 */
 	public String getString(String key) {
-		final Object o = mMap.get(key);
+		final Object o = map().get(key);
 		try {
 			return (String)o;
 		} catch (ClassCastException e) {
@@ -207,7 +259,7 @@ public class BaseBundle {
 	 * @return a long value
 	 */
 	public long getLong(String key, long defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -227,7 +279,7 @@ public class BaseBundle {
 	 * @param value a long
 	 */
 	public void putLong(String key, long value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -238,7 +290,7 @@ public class BaseBundle {
 	 * @param value an int, or null
 	 */
 	public void putInt(String key, int value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -249,12 +301,12 @@ public class BaseBundle {
 	 * @param value a String, or null
 	 */
 	public void putString(String key, String value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/** @hide as AOSP's BaseBundle.putObject() */
 	public void putObject(String key, Object value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -265,7 +317,7 @@ public class BaseBundle {
 	 * @param value an int array object, or null
 	 */
 	public void putIntArray(String key, int[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -276,7 +328,7 @@ public class BaseBundle {
 	 * @param value a long array object, or null
 	 */
 	public void putLongArray(String key, long[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -287,7 +339,7 @@ public class BaseBundle {
 	 * @param value a String array object, or null
 	 */
 	public void putStringArray(String key, String[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -296,7 +348,7 @@ public class BaseBundle {
 	 * @return the number of mappings as an int.
 	 */
 	public int size() {
-		return mMap.size();
+		return map().size();
 	}
 
 	/**
@@ -308,7 +360,7 @@ public class BaseBundle {
 	 * @return a boolean value
 	 */
 	public boolean getBoolean(String key, boolean defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		Log.d(TAG, "bundle.getBoolean(" + key + ", " + defaultValue + ") called");
 		/* the default for this is very scummy */
 		if (key.equals("com.facebook.sdk.AutoLogAppEventsEnabled")) {
@@ -346,7 +398,7 @@ public class BaseBundle {
 	 * @param value a Boolean, or null
 	 */
 	public void putBoolean(String key, boolean value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -358,7 +410,7 @@ public class BaseBundle {
 	 * @return an int value
 	 */
 	public int getInt(String key, int defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -390,7 +442,7 @@ public class BaseBundle {
 	 * @return a long[] value, or null
 	 */
 	public long[] getLongArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -411,7 +463,7 @@ public class BaseBundle {
 	 * @return a String[] value, or null
 	 */
 	public String[] getStringArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -432,7 +484,7 @@ public class BaseBundle {
 	 * @return an int[] value, or null
 	 */
 	public int[] getIntArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -452,7 +504,7 @@ public class BaseBundle {
 	 * @param value a double
 	 */
 	public void putDouble(String key, double value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -463,7 +515,7 @@ public class BaseBundle {
 	 * @param value a boolean array object, or null
 	 */
 	public void putBooleanArray(String key, boolean[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -474,7 +526,7 @@ public class BaseBundle {
 	 * @param value a double array object, or null
 	 */
 	public void putDoubleArray(String key, double[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -497,7 +549,7 @@ public class BaseBundle {
 	 * @return a double value
 	 */
 	public double getDouble(String key, double defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -518,7 +570,7 @@ public class BaseBundle {
 	 * @return a boolean[] value, or null
 	 */
 	public boolean[] getBooleanArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -539,7 +591,7 @@ public class BaseBundle {
 	 * @return a double[] value, or null
 	 */
 	public double[] getDoubleArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
