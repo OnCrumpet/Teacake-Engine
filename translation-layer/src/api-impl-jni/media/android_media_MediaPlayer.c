@@ -8,7 +8,6 @@
 #include <libavfilter/buffersink.h>
 #include <libavfilter/buffersrc.h>
 #include <libavformat/avformat.h>
-#include <libavutil/display.h>
 #include <libswresample/swresample.h>
 #include <libswscale/swscale.h>
 
@@ -135,14 +134,7 @@ static void video_open(struct player *p, const char *path)
 			v->format->streams[i]->discard = AVDISCARD_ALL;
 	v->packet = av_packet_alloc();
 	v->frame = av_frame_alloc();
-	/* like NuPlayer's rotation-degrees: the display matrix turns counterclockwise, Android counts clockwise */
-	AVCodecParameters *par = v->format->streams[v->stream_index]->codecpar;
-	const AVPacketSideData *matrix = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
-	if (matrix && matrix->size >= 9 * sizeof(int32_t)) {
-		double degrees = -av_display_rotation_get((const int32_t *)matrix->data);
-		if (!isnan(degrees))
-			v->rotation = ((int)lround(degrees / 90) * 90 % 360 + 360) % 360;
-	}
+	v->rotation = video_rotation(v->format->streams[v->stream_index]->codecpar);
 	return;
 fail:
 	printf("MediaPlayer: can't decode the video stream\n");

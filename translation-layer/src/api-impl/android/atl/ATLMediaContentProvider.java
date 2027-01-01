@@ -685,6 +685,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 				putOptional(values, "height", height);
 				if (isPresent(width) && isPresent(height))
 					values.put("resolution", width + "×" + height);
+				putOptional(values, "orientation", mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
 			} else {
 				Integer disc = parseNumerator(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER));
 				Integer track = parseNumerator(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER));
