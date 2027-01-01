@@ -1783,4 +1783,20 @@ public class RemoteViews implements Parcelable, Cloneable {
 	@java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
 	public @interface RemoteView {
 	}
+
+	public void setLabelFor(int viewId, int labeledId) {
+		setInt(viewId, "setLabelFor", labeledId);
+	}
+
+	public void setAccessibilityTraversalBefore(int viewId, int nextId) {
+		setInt(viewId, "setAccessibilityTraversalBefore", nextId);
+	}
+
+	public void setAccessibilityTraversalAfter(int viewId, int nextId) {
+		setInt(viewId, "setAccessibilityTraversalAfter", nextId);
+	}
+
+	public void setRelativeScrollPosition(int viewId, int offset) {
+		setInt(viewId, "smoothScrollByOffset", offset);
+	}
 }

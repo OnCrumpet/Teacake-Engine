@@ -9175,4 +9175,36 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public int getExplicitStyle() {
 		return 0;
 	}
+
+	/* AOSP: content capture, translation and long screenshots are system services that ask the views; no such
+	 * service runs here, but apps' views override these and call them through super */
+	public void onProvideContentCaptureStructure(ViewStructure structure, int flags) {
+		onProvideStructure(structure);
+	}
+
+	public void onCreateViewTranslationRequest(int[] supportedFormats,
+	                                           java.util.function.Consumer<android.view.translation.ViewTranslationRequest> requestsCollector) {}
+
+	public void onCreateVirtualViewTranslationRequests(long[] virtualIds, int[] supportedFormats,
+	                                                   java.util.function.Consumer<android.view.translation.ViewTranslationRequest> requestsCollector) {}
+
+	public void onViewTranslationResponse(android.view.translation.ViewTranslationResponse response) {}
+
+	public void onVirtualViewTranslationResponses(android.util.LongSparseArray<android.view.translation.ViewTranslationResponse> response) {}
+
+	public void onScrollCaptureSearch(android.graphics.Rect localVisibleRect, android.graphics.Point windowOffset,
+	                                  java.util.function.Consumer<ScrollCaptureTarget> targets) {}
+
+	public void dispatchScrollCaptureSearch(android.graphics.Rect localVisibleRect, android.graphics.Point windowOffset,
+	                                        java.util.function.Consumer<ScrollCaptureTarget> targets) {
+		onScrollCaptureSearch(localVisibleRect, windowOffset, targets);
+	}
+
+	public boolean dispatchNestedPrePerformAccessibilityAction(int action, android.os.Bundle arguments) {
+		for (ViewParent p = getParent(); p != null; p = p.getParent()) {
+			if (p.onNestedPrePerformAccessibilityAction(this, action, arguments))
+				return true;
+		}
+		return false;
+	}
 }

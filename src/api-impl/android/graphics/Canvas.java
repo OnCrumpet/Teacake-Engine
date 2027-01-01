@@ -1219,4 +1219,10 @@ public class Canvas {
 			}
 		}
 	}
+
+	/* AOSP Canvas.drawRegion(Region, Paint) */
+	public void drawRegion(Region region, Paint paint) {
+		if (!region.isEmpty())
+			drawPath(region.getBoundaryPath(), paint);
+	}
 }

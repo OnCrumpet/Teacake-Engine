@@ -17,6 +17,7 @@
 package android.content;
 
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.ArrayMap;
@@ -176,6 +177,8 @@ public class ContentProviderOperation implements Parcelable {
 				throw new OperationApplicationException("Insert into " + mUri + " returned no result");
 			return new ContentProviderResult(newUri);
 		}
+		if (mType == TYPE_CALL)
+			return new ContentProviderResult(provider.call(mUri.getAuthority(), mMethod, mArg, resolveExtrasBackReferences(backRefs, numBackRefs)));
 		final int numRows;
 		if (mType == TYPE_UPDATE) {
 			numRows = provider.update(mUri, values, mSelection, selectionArgs);
@@ -235,6 +238,18 @@ public class ContentProviderOperation implements Parcelable {
 		} else {
 			return null;
 		}
+	}
+
+	/* AOSP ContentProviderOperation.resolveExtrasBackReferences */
+	public Bundle resolveExtrasBackReferences(ContentProviderResult[] backRefs, int numBackRefs) {
+		if (mExtras == null)
+			return null;
+		final Bundle extras = new Bundle();
+		for (int i = 0; i < mExtras.size(); i++) {
+			final Object value = mExtras.valueAt(i);
+			extras.putObject(mExtras.keyAt(i), value instanceof BackReference ? ((BackReference)value).resolve(backRefs, numBackRefs) : value);
+		}
+		return extras;
 	}
 
 	/* AOSP ContentProviderOperation.resolveSelectionArgsBackReferences */
@@ -302,6 +317,10 @@ public class ContentProviderOperation implements Parcelable {
 		return new Builder(TYPE_DELETE, uri);
 	}
 
+	public static Builder newCall(Uri uri, String method, String arg) {
+		return new Builder(TYPE_CALL, uri, method, arg);
+	}
+
 	/* AOSP ContentProviderOperation.newAssertQuery() */
 	public static Builder newAssertQuery(Uri uri) {
 		return new Builder(TYPE_ASSERT, uri);
@@ -310,6 +329,30 @@ public class ContentProviderOperation implements Parcelable {
 	/* AOSP ContentProviderOperation.isAssertQuery(), isReadOperation() */
 	public boolean isAssertQuery() {
 		return mType == TYPE_ASSERT;
+	}
+
+	public boolean isInsert() {
+		return mType == TYPE_INSERT;
+	}
+
+	public boolean isUpdate() {
+		return mType == TYPE_UPDATE;
+	}
+
+	public boolean isDelete() {
+		return mType == TYPE_DELETE;
+	}
+
+	public boolean isCall() {
+		return mType == TYPE_CALL;
+	}
+
+	public boolean isWriteOperation() {
+		return mType == TYPE_DELETE || mType == TYPE_INSERT || mType == TYPE_UPDATE;
+	}
+
+	public boolean isExceptionAllowed() {
+		return mExceptionAllowed;
 	}
 
 	public boolean isReadOperation() {
@@ -331,6 +374,34 @@ public class ContentProviderOperation implements Parcelable {
 
 		private Builder(int type, Uri uri) {
 			this(type, uri, null, null);
+		}
+
+		public Builder withExceptionAllowed(boolean exceptionAllowed) {
+			mExceptionAllowed = exceptionAllowed;
+			return this;
+		}
+
+		public Builder withExtras(Bundle extras) {
+			for (String key : extras.keySet())
+				withExtra(key, extras.get(key));
+			return this;
+		}
+
+		public Builder withExtra(String key, Object value) {
+			if (mType != TYPE_CALL)
+				throw new IllegalArgumentException("only calls can have extras");
+			if (mExtras == null)
+				mExtras = new ArrayMap<>();
+			mExtras.put(key, value);
+			return this;
+		}
+
+		public Builder withExtraBackReference(String key, int fromIndex) {
+			return withExtra(key, new BackReference(fromIndex, null));
+		}
+
+		public Builder withExtraBackReference(String key, int fromIndex, String fromKey) {
+			return withExtra(key, new BackReference(fromIndex, fromKey));
 		}
 
 		private Builder(int type, Uri uri, String method, String arg) {

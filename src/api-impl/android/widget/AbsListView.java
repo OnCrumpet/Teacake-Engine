@@ -6479,4 +6479,44 @@ public abstract class AbsListView extends AdapterView<ListAdapter> implements Te
 			}
 		}
 	}
+
+	/* AOSP: for a RemoteViewsAdapter, which nothing here binds; the next change of the data comes at once */
+	public void deferNotifyDataSetChanged() {}
+
+	public boolean onRemoteAdapterConnected() {
+		return false;
+	}
+
+	public void onRemoteAdapterDisconnected() {}
+
+	public void setRemoteViewsAdapter(android.content.Intent intent) {}
+
+	public boolean isDrawSelectorOnTop() {
+		return mDrawSelectorOnTop;
+	}
+
+	public void setEdgeEffectColor(int color) {
+		setTopEdgeEffectColor(color);
+		setBottomEdgeEffectColor(color);
+	}
+
+	public void setTopEdgeEffectColor(int color) {
+		if (mEdgeGlowTop != null)
+			mEdgeGlowTop.setColor(color);
+		invalidate();
+	}
+
+	public void setBottomEdgeEffectColor(int color) {
+		if (mEdgeGlowBottom != null)
+			mEdgeGlowBottom.setColor(color);
+		invalidate();
+	}
+
+	public int getTopEdgeEffectColor() {
+		return mEdgeGlowTop != null ? mEdgeGlowTop.getColor() : 0;
+	}
+
+	public int getBottomEdgeEffectColor() {
+		return mEdgeGlowBottom != null ? mEdgeGlowBottom.getColor() : 0;
+	}
 }

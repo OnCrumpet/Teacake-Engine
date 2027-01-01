@@ -219,4 +219,41 @@ public class StorageManager {
 			throw new IllegalArgumentException("rawPath cannot be null");
 		return null;
 	}
+
+	public long getCacheSizeBytes(UUID storageUuid) throws IOException {
+		return 0;
+	}
+
+	public boolean isAllocationSupported(java.io.FileDescriptor fd) {
+		return true;
+	}
+
+	public boolean isCheckpointSupported() {
+		return false;
+	}
+
+	/* AOSP: whether the file is on encrypted storage, which the app cannot know here */
+	public boolean isEncrypted(File file) {
+		return false;
+	}
+
+	public void setCacheBehaviorGroup(File path, boolean group) throws IOException {}
+
+	public boolean isCacheBehaviorGroup(File path) throws IOException {
+		return false;
+	}
+
+	public void setCacheBehaviorTombstone(File path, boolean tombstone) throws IOException {}
+
+	public boolean isCacheBehaviorTombstone(File path) throws IOException {
+		return false;
+	}
+
+	public java.util.List<StorageVolume> getRecentStorageVolumes() {
+		return getStorageVolumes();
+	}
+
+	public java.util.List<StorageVolume> getStorageVolumesIncludingSharedProfiles() {
+		return getStorageVolumes();
+	}
 }

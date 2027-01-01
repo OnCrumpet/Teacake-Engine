@@ -5533,4 +5533,29 @@ public class PackageManager {
 			java.util.function.Consumer<List<String>> callback) {
 		executor.execute(() -> callback.accept(new ArrayList<>()));
 	}
+
+	/* AOSP: banners are for television launchers; an app without one gives null */
+	public Drawable getActivityBanner(Intent intent) throws NameNotFoundException {
+		return null;
+	}
+
+	public Drawable getApplicationBanner(ApplicationInfo info) {
+		return null;
+	}
+
+	public Drawable getUserBadgedDrawableForDensity(Drawable drawable, android.os.UserHandle user, android.graphics.Rect badgeLocation, int badgeDensity) {
+		return drawable; // no work profile, no badge
+	}
+
+	public boolean isPackageStopped(String packageName) throws NameNotFoundException {
+		getApplicationInfo(packageName, 0);
+		return false;
+	}
+
+	public boolean[] canPackageQuery(String sourcePackageName, String[] targetPackageNames) throws NameNotFoundException {
+		boolean[] ret = new boolean[targetPackageNames.length];
+		for (int i = 0; i < ret.length; i++)
+			ret[i] = canPackageQuery(sourcePackageName, targetPackageNames[i]);
+		return ret;
+	}
 }

@@ -252,6 +252,11 @@ public class BaseBundle {
 		mMap.put(key, value);
 	}
 
+	/** @hide as AOSP's BaseBundle.putObject() */
+	public void putObject(String key, Object value) {
+		mMap.put(key, value);
+	}
+
 	/**
 	 * Inserts an int array value into the mapping of this Bundle, replacing
 	 * any existing value for the given key.  Either key or value may be null.

@@ -2669,4 +2669,21 @@ public class Window {
 	public void setClipToOutline(boolean clipToOutline) {
 		getDecorView().setClipToOutline(clipToOutline);
 	}
+
+	protected final boolean hasSoftInputMode() {
+		return hasSoftInputMode;
+	}
+
+	public static int getDefaultFeatures(Context context) {
+		return 1 << FEATURE_OPTIONS_PANEL | 1 << FEATURE_CONTEXT_MENU; // AOSP's config_default* on phones
+	}
+
+	public void closeAllPanels() {
+		closePanel(FEATURE_OPTIONS_PANEL);
+		closePanel(FEATURE_CONTEXT_MENU);
+	}
+
+	public void togglePanel(int featureId, KeyEvent event) {
+		openPanel(featureId, event);
+	}
 }
