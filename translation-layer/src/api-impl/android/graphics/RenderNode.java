@@ -66,6 +66,7 @@ public final class RenderNode extends android.view.RenderNode {
 		}
 		prepareRecording(width, height);
 		recordingCanvas = new RecordingCanvas(this, createRecordingSnapshot());
+		recordingCanvas.records_node = true;
 		recordingCanvas.width = width;
 		recordingCanvas.height = height;
 		if (isLayer())

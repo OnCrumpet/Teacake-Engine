@@ -167,6 +167,7 @@ public class GskCanvas extends DisplayListCanvas {
 		int op = layers > 0 || offscreen ? compositeOp(paint) : -1;
 		if (op >= 0 && native_pushComposite(snapshot, op)) {
 			composited = true;
+		composites++;
 			compositing = true;
 			try {
 				if (clip)
@@ -233,6 +234,17 @@ public class GskCanvas extends DisplayListCanvas {
 	/* set when a Porter-Duff mode was left out for want of a layer, see View.drawWithLayer() */
 	public boolean blend_without_layer;
 
+	/* set when a mode that makes holes (CLEAR, XOR, SRC_OUT, DST_OUT) was left out for want of a layer. On Android it
+	 * cuts into the window, and what comes next fills the hole from below (the hand of Material's clock for picking a
+	 * time), so it needs a layer even where the view has none. */
+	public boolean hole_without_layer;
+	/* the number of drawings that were combined with the layer */
+	public int composites;
+
+	private static boolean makesHoles(int op) {
+		return op == 6 || op == 7 || op == 10 || op == 11;
+	}
+
 	/* set when a mode that GSK has no operation on the drawing so far for (MULTIPLY, SCREEN, ADD, ...) was left out,
 	 * see View.drawBlended() */
 	public boolean blend_left_out;
@@ -247,6 +259,9 @@ public class GskCanvas extends DisplayListCanvas {
 	 * isolates it, and only if a Porter-Duff mode was used in it: composited */
 	public boolean composited;
 
+	/* what is recorded is the contents of a RenderNode alone */
+	public boolean records_node;
+
 	public void recordLayer() {
 		layers++;
 	}
@@ -260,11 +275,18 @@ public class GskCanvas extends DisplayListCanvas {
 		int op;
 		if (!compositing && !drawsBlendMode())
 			noteBlend(paint);
-		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0)
+		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0) {
 			blend_without_layer = true;
+			if (makesHoles(compositeOp(paint))) {
+				hole_without_layer = true;
+				if (records_node)
+					recordLayer(); // all that the node holds so far is the layer
+			}
+		}
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
 			return drawBlurred(paint, coverage);
 		composited = true;
+		composites++;
 		Paint coverage_paint = new Paint(paint);
 		coverage_paint.setShader(null);
 		coverage_paint.setColorFilter(null);

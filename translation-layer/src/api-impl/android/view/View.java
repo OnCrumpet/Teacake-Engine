@@ -8192,20 +8192,24 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (mDrawsBlended && drawBlended(canvas))
 			return;
 		gsk.blend_left_out = false;
-		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
-			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);
+		if (mLayerBlends || layerPaintShows()) {
+			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerType != LAYER_TYPE_NONE ? mLayerPaint : null);
+			int composites = gsk.composites;
 			try {
 				drawUnlessSkipped(canvas);
 			} finally {
 				canvas.restoreToCount(count);
 			}
+			if (gsk.composites == composites)
+				mLayerBlends = false;
 			noteBlended(gsk);
 			return;
 		}
 		gsk.blend_without_layer = false;
+		gsk.hole_without_layer = false;
 		drawUnlessSkipped(canvas);
 		noteBlended(gsk);
-		if (gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) {
+		if ((gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) || gsk.hole_without_layer) {
 			mLayerBlends = true; // from the next frame on
 			post(this::invalidate);
 		}
