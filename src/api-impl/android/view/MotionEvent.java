@@ -1462,7 +1462,8 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	/* the edges of the screen the event touched (EDGE_*), as given to obtain() or setEdgeFlags() */
 	private int mEdgeFlags;
 	float[] coords;
-	/* the device (getDeviceId()): given to obtain(); the pointer events of GTK keep 1 */
+	/* the device (getDeviceId()): given to obtain(); the pointer events of GTK have the one of
+	 * their source */
 	int deviceId = 1;
 	/* the axes of the pointers as given to obtain(..., PointerCoords[], ...), beyond x and y (the joysticks of
 	 * game controllers: AXIS_Z, AXIS_HAT_X, ...); null for the events of GTK */
@@ -1511,6 +1512,7 @@ public final class MotionEvent extends InputEvent implements Parcelable {
 	@Export("constructor")
 	public MotionEvent(int source, int action, long eventTime, int[] ids, float[] coords) {
 		this.source = source;
+		this.deviceId = (source & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN ? InputDevice.ATL_TOUCHSCREEN : InputDevice.ATL_MOUSE;
 		this.action = action;
 		this.eventTime = eventTime;
 		if (action == ACTION_DOWN)

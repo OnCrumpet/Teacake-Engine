@@ -372,25 +372,57 @@ public final class InputDevice implements Parcelable {
             return device;
         }
     }
-    /* ATL's own input device (the GDK seat: touchscreen, mouse and keyboard in one); its events carry
-     * other device ids than the id of the device (MotionEvent.getDeviceId()), so every id that is not one of
-     * the game controllers that ATL reads itself (InputManagerGlobal) gets it */
-    private static final InputDevice sDevice = createDevice();
+    /* The devices of the GDK seat, as Android lists those of a laptop: apps and games look for one with
+     * SOURCE_KEYBOARD before they take its keys (8-Bit Wonders). The ids of the game controllers that ATL reads
+     * itself (EventHub) come after these. */
+    /** @hide */
+    public static final int ATL_TOUCHSCREEN = 1;
+    /** @hide */
+    public static final int ATL_MOUSE = 2;
+    /** @hide */
+    public static final int ATL_KEYBOARD = 3;
 
-    private static InputDevice createDevice() {
-        Builder builder = new Builder()
-                .setId(0)
-                .setName("ATL input device")
-                .setDescriptor("atl-input-device")
-                .setSources(SOURCE_TOUCHSCREEN | SOURCE_MOUSE)
-                .setKeyboardType(KEYBOARD_TYPE_ALPHABETIC)
-                .setKeyCharacterMap(KeyCharacterMap.load(0));
-        /* the ranges of the axes (AXIS_X ... AXIS_GENERIC_16 are 0-31), ATL reports no real minima and maxima */
-        for (int axis = 0; axis < 32; axis++) {
-            builder.addMotionRange(axis, SOURCE_TOUCHSCREEN, 0, 0, 0, 0, 0);
-            builder.addMotionRange(axis, SOURCE_MOUSE, 0, 0, 0, 0, 0);
+    private static final class AtlDevices {
+        static final InputDevice sVirtual = keyboard(KeyCharacterMap.VIRTUAL_KEYBOARD, "Virtual").setIsVirtualDevice(true).build();
+        static final InputDevice sKeyboard = android.content.res.Resources.getSystem().getConfiguration().keyboard == android.content.res.Configuration.KEYBOARD_NOKEYS
+                ? null : keyboard(ATL_KEYBOARD, "Keyboard").setExternal(true).build();
+        static final InputDevice sMouse = pointer(ATL_MOUSE, "Mouse", SOURCE_MOUSE)
+                .addMotionRange(MotionEvent.AXIS_VSCROLL, SOURCE_MOUSE, -1, 1, 0, 0, 0)
+                .addMotionRange(MotionEvent.AXIS_HSCROLL, SOURCE_MOUSE, -1, 1, 0, 0, 0).setExternal(true).build();
+        static final InputDevice sTouchscreen = pointer(ATL_TOUCHSCREEN, "Touchscreen", SOURCE_TOUCHSCREEN)
+                .addMotionRange(MotionEvent.AXIS_SIZE, SOURCE_TOUCHSCREEN, 0, 1, 0, 0, 0)
+                .addMotionRange(MotionEvent.AXIS_TOUCH_MAJOR, SOURCE_TOUCHSCREEN, 0, 100, 0, 0, 0)
+                .addMotionRange(MotionEvent.AXIS_TOUCH_MINOR, SOURCE_TOUCHSCREEN, 0, 100, 0, 0, 0)
+                .addMotionRange(MotionEvent.AXIS_TOOL_MAJOR, SOURCE_TOUCHSCREEN, 0, 100, 0, 0, 0)
+                .addMotionRange(MotionEvent.AXIS_TOOL_MINOR, SOURCE_TOUCHSCREEN, 0, 100, 0, 0, 0).build();
+
+        private static Builder device(int id, String name, int sources) {
+            return new Builder().setId(id).setName(name).setDescriptor("atl-" + name.toLowerCase(java.util.Locale.ROOT))
+                    .setSources(sources).setKeyCharacterMap(KeyCharacterMap.load(0));
         }
-        return builder.build();
+
+        private static Builder keyboard(int id, String name) {
+            return device(id, name, SOURCE_KEYBOARD).setKeyboardType(KEYBOARD_TYPE_ALPHABETIC);
+        }
+
+        private static Builder pointer(int id, String name, int source) {
+            android.util.DisplayMetrics screen = android.content.res.Resources.getSystem().getDisplayMetrics();
+            return device(id, name, source).setKeyboardType(KEYBOARD_TYPE_NONE)
+                    .addMotionRange(MotionEvent.AXIS_X, source, 0, Math.max(screen.widthPixels - 1, 0), 0, 0, 0)
+                    .addMotionRange(MotionEvent.AXIS_Y, source, 0, Math.max(screen.heightPixels - 1, 0), 0, 0, 0)
+                    .addMotionRange(MotionEvent.AXIS_PRESSURE, source, 0, 1, 0, 0, 0);
+        }
+    }
+
+    /** @hide the keyboard, mouse or touchscreen that GTK reads, or the virtual keyboard */
+    public static InputDevice getAtlDevice(int id) {
+        switch (id) {
+            case KeyCharacterMap.VIRTUAL_KEYBOARD: return AtlDevices.sVirtual;
+            case ATL_TOUCHSCREEN: return AtlDevices.sTouchscreen;
+            case ATL_MOUSE: return AtlDevices.sMouse;
+            case ATL_KEYBOARD: return AtlDevices.sKeyboard;
+            default: return null;
+        }
     }
 
     @Nullable
@@ -400,11 +432,6 @@ public final class InputDevice implements Parcelable {
 
     public static int[] getDeviceIds() {
         return InputManagerGlobal.getInstance().getInputDeviceIds();
-    }
-
-    /** @hide ATL's own input device, for every id that no game controller has */
-    public static InputDevice getAtlDevice(int id) {
-        return sDevice;
     }
 
     public int getId() {

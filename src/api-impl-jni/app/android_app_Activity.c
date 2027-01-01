@@ -1244,7 +1244,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeBackInvoked(JNIEnv *env, 
 #define FLAG_LONG_PRESS       0x80
 #define FLAG_FALLBACK         0x400
 #define SOURCE_KEYBOARD       0x101
-#define VIRTUAL_KEYBOARD      -1
+#define ATL_KEYBOARD          3 // InputDevice.ATL_KEYBOARD
 #define KEYCODE_BACK          4
 #define KEYCODE_MENU          82
 #define KEYCODE_ESCAPE        111
@@ -1305,7 +1305,7 @@ static gboolean dispatch_window_key(JNIEnv *env, int action, int code, int repea
 	jlong now = g_get_monotonic_time() / 1000;
 	J__InputTrace__key(env, code, action);
 	jobject event = J_new__KeyEvent__full(env, down_time ? down_time : now, now, action, code, repeat, meta,
-	                                      VIRTUAL_KEYBOARD, scancode, flags, SOURCE_KEYBOARD);
+	                                      ATL_KEYBOARD, scancode, flags, SOURCE_KEYBOARD);
 	_SET_INT_FIELD(event, "unicodeValue", unicode);
 	_SET_INT_FIELD(event, "atlFromGtk", 1);
 	gboolean ret = J__Window__dispatchKeyEventFromNative(env, window_jobj, event);

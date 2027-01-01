@@ -158,9 +158,8 @@ public final class EventHub {
 	private static String sSystemUsrDir;
 	private static final SparseArray<Device> sDevices = new SparseArray<>();
 	private static final Map<String, Device> sDevicesByPath = new HashMap<>();
-	/* InputReader's ids start after the reserved ones; ATL's own device is 0, and the pointer events of GTK carry
-	 * the id 1 (MotionEvent.getDeviceId()) */
-	private static int sNextDeviceId = 2;
+	/* InputReader's ids start after those of GTK's touchscreen, mouse and keyboard (InputDevice.ATL_*) */
+	private static int sNextDeviceId = 4;
 	private static int sControllerNumbers; /* BitSet32 of the controller numbers in use */
 	private static boolean sStarted;
 

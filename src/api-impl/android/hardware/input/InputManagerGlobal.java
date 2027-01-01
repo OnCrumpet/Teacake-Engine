@@ -17,6 +17,8 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.util.SparseArray;
 import android.view.InputDevice;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
 import com.android.server.input.InputReader;
 import java.util.ArrayList;
 import java.util.List;
@@ -90,19 +92,34 @@ public final class InputManagerGlobal {
 
 	public int[] getInputDeviceIds() {
 		int[] gameControllers = InputReader.getInputDeviceIds();
-		int[] ids = new int[gameControllers.length + 1];
-		ids[0] = InputDevice.getAtlDevice(0).getId();
-		System.arraycopy(gameControllers, 0, ids, 1, gameControllers.length);
-		return ids;
+		int[] ids = new int[gameControllers.length + 4];
+		int count = 0;
+		for (int id : new int[] {KeyCharacterMap.VIRTUAL_KEYBOARD, InputDevice.ATL_TOUCHSCREEN, InputDevice.ATL_MOUSE, InputDevice.ATL_KEYBOARD}) {
+			if (InputDevice.getAtlDevice(id) != null)
+				ids[count++] = id;
+		}
+		System.arraycopy(gameControllers, 0, ids, count, gameControllers.length);
+		return java.util.Arrays.copyOf(ids, count + gameControllers.length);
 	}
 
 	/* InputManagerService.hasKeys(): the keys that the key layout of a game controller maps from its scan codes;
-	 * ATL's own device (GTK's keyboard) is taken to have every key */
+	 * GTK's keyboard is taken to have every key but the buttons of game controllers. A negative id asks for any
+	 * device (KeyCharacterMap.deviceHasKeys()). */
 	public boolean[] deviceHasKeys(int id, int[] keyCodes) {
-		boolean[] keyExists = new boolean[keyCodes.length];
 		if (InputReader.getInputDevice(id) != null)
 			return InputReader.hasKeys(id, keyCodes);
-		java.util.Arrays.fill(keyExists, true);
+		boolean[] keyExists = new boolean[keyCodes.length];
+		if (id < 0 || id == InputDevice.ATL_KEYBOARD) {
+			for (int i = 0; i < keyCodes.length; i++)
+				keyExists[i] = !KeyEvent.isGamepadButton(keyCodes[i]);
+		}
+		if (id < 0) {
+			for (int controller : InputReader.getInputDeviceIds()) {
+				boolean[] has = InputReader.hasKeys(controller, keyCodes);
+				for (int i = 0; i < keyCodes.length; i++)
+					keyExists[i] |= has[i];
+			}
+		}
 		return keyExists;
 	}
 
