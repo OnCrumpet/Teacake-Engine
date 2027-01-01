@@ -586,41 +586,50 @@ JNIEXPORT jfloatArray JNICALL Java_android_text_Layout_native_1get_1line_1runs(J
 }
 
 // only_line: -1 for all lines
-JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNIEnv *env, jobject object, jlong layout, jobject canvas, jobject paint, jint only_line)
+JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNIEnv *env, jobject object, jlong layout, jobject canvas, jobject paint, jint only_line, jstring whole, jint base, jint dx, jint dy)
 {
 	PangoLayout *pango_layout = PANGO_LAYOUT(_PTR(layout));
 	int line = 0;
 
 	const gchar *text = pango_layout_get_text(pango_layout);
+	int counted = 0; // bytes of the text, which are
+	jint offset = base; // this many UTF-16 units
 	PangoLayoutIter *pango_iter = pango_layout_get_iter(pango_layout);
 	do {
 		if (only_line >= 0 && line++ != only_line)
 			continue;
 		PangoLayoutLine *pango_line = pango_layout_iter_get_line_readonly(pango_iter);
 
-		/* the line's length is in bytes of UTF-8, the Java string counts UTF-16 units: hand over
-		 * exactly the line's text, so lines with non-ASCII characters do not run into the next */
-		gchar *line_text = g_strndup(text + pango_line->start_index, pango_line->length);
+		/* as TextLine does: the whole text and the line's place in it, by which a canvas of the app's own learns which
+		 * characters are where (Turn the Page) */
+		offset += byte_to_utf16_offset(text + counted, pango_line->start_index - counted);
+		jint start = offset;
+		jint end = start + byte_to_utf16_offset(text + pango_line->start_index, pango_line->length);
+		jstring text_jstr = NULL;
+		offset = end;
+		counted = pango_line->start_index + pango_line->length;
 		for (GSList *l = pango_line->runs; l; l = l->next) {
 			PangoItem *item = ((PangoGlyphItem *)l->data)->item;
 			if (!(item->analysis.flags & PANGO_ANALYSIS_FLAG_IS_ELLIPSIS))
 				continue;
 			/* the ellipsis stands for all the text that is left out */
-			gchar *left_out = line_text;
-			int start = CLAMP(item->offset - pango_line->start_index, 0, pango_line->length);
-			line_text = g_strdup_printf("%.*s\xe2\x80\xa6%s", start, left_out, left_out + MIN(start + item->length, pango_line->length));
-			g_free(left_out);
+			const gchar *left_out = text + pango_line->start_index;
+			int before = CLAMP(item->offset - pango_line->start_index, 0, pango_line->length);
+			int after = MIN(before + item->length, pango_line->length);
+			gchar *line_text = g_strdup_printf("%.*s\xe2\x80\xa6%.*s", before, left_out, pango_line->length - after, left_out + after);
+			text_jstr = _JSTRING(line_text);
+			g_free(line_text);
+			start = 0;
+			end = (*env)->GetStringLength(env, text_jstr);
 			break;
 		}
-		jstring text_jstr = (*env)->NewStringUTF(env, line_text);
-		g_free(line_text);
-		jint end = (*env)->GetStringLength(env, text_jstr);
 		jfloat y = pango_layout_iter_get_baseline(pango_iter) / PANGO_SCALE; // a whole row, as getLineBaseline()
 		PangoRectangle logical_rect;
 		pango_layout_iter_get_line_extents(pango_iter, NULL, &logical_rect);
 		jfloat x = (float)logical_rect.x / PANGO_SCALE;
-		J__Canvas__drawText(env, canvas, text_jstr, (jint)0, end, x, y, paint);
-		(*env)->DeleteLocalRef(env, text_jstr);
+		J__Canvas__drawText(env, canvas, text_jstr ?: whole, start, end, x + dx, y + dy, paint);
+		if (text_jstr)
+			(*env)->DeleteLocalRef(env, text_jstr);
 	} while (pango_layout_iter_next_line(pango_iter));
 
 	pango_layout_iter_free(pango_iter);

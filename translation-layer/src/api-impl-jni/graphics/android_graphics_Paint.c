@@ -192,6 +192,18 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1letter_1spacing(
 	paint->letter_spacing = spacing;
 }
 
+JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1word_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloat spacing)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	paint->word_spacing = spacing;
+}
+
+/* minikin's isWordSpace(): what gets the word spacing */
+static inline bool is_word_space(gunichar c)
+{
+	return c == ' ' || c == 0xA0;
+}
+
 JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1letter_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
@@ -244,7 +256,7 @@ struct text_entry {
 	guint hash;
 	enum text_result kind;
 	bool rtl, underline, strike_thru;
-	float letter_spacing;
+	float letter_spacing, word_spacing;
 	PangoContext *context; /* only compared, the entries go when it changes */
 	PangoFontDescription *font;
 	int start, end;
@@ -275,7 +287,7 @@ static gboolean text_entry_equal(gconstpointer ap, gconstpointer bp)
 {
 	const struct text_entry *a = ap, *b = bp;
 	return a->hash == b->hash && a->kind == b->kind && a->rtl == b->rtl && a->underline == b->underline
-	    && a->strike_thru == b->strike_thru && a->letter_spacing == b->letter_spacing && a->context == b->context
+	    && a->strike_thru == b->strike_thru && a->letter_spacing == b->letter_spacing && a->word_spacing == b->word_spacing && a->context == b->context
 	    && a->start == b->start && a->end == b->end && a->len == b->len
 	    && !memcmp(a->text, b->text, a->len * sizeof(jchar)) && pango_font_description_equal(a->font, b->font);
 }
@@ -357,6 +369,20 @@ static PangoLayout *new_text_layout(struct AndroidPaint *paint, PangoContext *co
 	gchar *str = g_utf16_to_utf8(buf, len, NULL, &bytes, NULL);
 	g_free(buf);
 	pango_layout_set_text(layout, str ? str : "", str ? bytes : 0);
+	if (str && paint->word_spacing != 0.f) {
+		PangoAttrList *attrs = pango_attr_list_copy(pango_layout_get_attributes(layout)) ?: pango_attr_list_new();
+		int spacing = paint->letter_spacing * pango_font_description_get_size(paint->font) + paint->word_spacing * PANGO_SCALE;
+		for (const gchar *p = str; *p; p = g_utf8_next_char(p)) {
+			if (!is_word_space(g_utf8_get_char(p)))
+				continue;
+			PangoAttribute *attr = pango_attr_letter_spacing_new(spacing);
+			attr->start_index = p - str;
+			attr->end_index = g_utf8_next_char(p) - str;
+			pango_attr_list_insert(attrs, attr);
+		}
+		pango_layout_set_attributes(layout, attrs);
+		pango_attr_list_unref(attrs);
+	}
 	g_free(str);
 	if (decorated)
 		android_paint_apply_text_decoration(layout, paint);
@@ -377,6 +403,7 @@ PangoLayout *android_paint_text_layout(struct AndroidPaint *paint, PangoContext 
 	bool found;
 	struct text_entry *entry = text_cache_get(&(struct text_entry){
 		.kind = TEXT_LAYOUT, .context = context, .font = paint->font, .letter_spacing = paint->letter_spacing,
+		.word_spacing = paint->word_spacing,
 		.underline = decorated && paint->underline, .strike_thru = decorated && paint->strike_thru,
 		.len = len, .text = chars}, &found);
 	if (!found)
@@ -968,6 +995,8 @@ void android_paint_shape_run(struct AndroidPaint *paint, const jchar *text, int 
 			int index = u16_at[item->offset + glyphs->log_clusters[i]];
 			bool cluster_start = info->attr.is_cluster_start;
 			float width = (float)info->geometry.width / PANGO_SCALE;
+			if (is_word_space(text[index]))
+				width += paint->word_spacing;
 			if (advances)
 				advances[index] += width + (cluster_start ? spacing : 0);
 			if (index < start || index >= end)
@@ -1014,6 +1043,7 @@ JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1text_1advances
 	if (cached) {
 		entry = text_cache_get(&(struct text_entry){
 			.kind = TEXT_ADVANCES, .context = atl_pango_context(), .font = paint->font, .letter_spacing = paint->letter_spacing,
+			.word_spacing = paint->word_spacing,
 			.rtl = is_rtl, .start = start, .end = start + count, .len = context_count, .text = text}, &found);
 		advances = entry->advances;
 		total = entry->total;
