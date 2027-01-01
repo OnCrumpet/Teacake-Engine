@@ -29,19 +29,19 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glBlendEquationOES__I(JNIEn
 /* void glDrawTexsOES ( GLshort x, GLshort y, GLshort z, GLshort width, GLshort height ) */
 JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexsOES__SSSSS(JNIEnv *env, jclass clazz, jshort x, jshort y, jshort z, jshort width, jshort height)
 {
-	glDrawTexsOES((GLshort)x, (GLshort)y, (GLshort)z, (GLshort)width, (GLshort)height);
+	bionic_glDrawTexsOES((GLshort)x, (GLshort)y, (GLshort)z, (GLshort)width, (GLshort)height);
 }
 
 /* void glDrawTexiOES ( GLint x, GLint y, GLint z, GLint width, GLint height ) */
 JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexiOES__IIIII(JNIEnv *env, jclass clazz, jint x, jint y, jint z, jint width, jint height)
 {
-	glDrawTexiOES((GLint)x, (GLint)y, (GLint)z, (GLint)width, (GLint)height);
+	bionic_glDrawTexiOES((GLint)x, (GLint)y, (GLint)z, (GLint)width, (GLint)height);
 }
 
 /* void glDrawTexxOES ( GLfixed x, GLfixed y, GLfixed z, GLfixed width, GLfixed height ) */
 JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexxOES__IIIII(JNIEnv *env, jclass clazz, jint x, jint y, jint z, jint width, jint height)
 {
-	glDrawTexxOES((GLfixed)x, (GLfixed)y, (GLfixed)z, (GLfixed)width, (GLfixed)height);
+	bionic_glDrawTexxOES((GLfixed)x, (GLfixed)y, (GLfixed)z, (GLfixed)width, (GLfixed)height);
 }
 
 /* void glDrawTexsvOES ( const GLshort *coords ) */
@@ -61,7 +61,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexsvOES___3SI(JNIEnv
 		goto exit;
 	}
 	coords = (*env)->GetShortArrayElements(env, coords_ref, NULL);
-	glDrawTexsvOES((const GLshort *)(coords + offset));
+	bionic_glDrawTexsvOES((const GLshort *)(coords + offset));
 exit:
 	if (coords)
 		(*env)->ReleaseShortArrayElements(env, coords_ref, coords, JNI_ABORT);
@@ -74,7 +74,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexsvOES__Ljava_nio_S
 	jbyte *coords_elems = NULL;
 	void *coords = NULL;
 	coords = get_nio_buffer(env, coords_ref, &coords_array, &coords_elems);
-	glDrawTexsvOES((const GLshort *)coords);
+	bionic_glDrawTexsvOES((const GLshort *)coords);
 	release_nio_buffer(env, coords_array, coords_elems);
 }
 
@@ -95,7 +95,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexivOES___3II(JNIEnv
 		goto exit;
 	}
 	coords = (*env)->GetIntArrayElements(env, coords_ref, NULL);
-	glDrawTexivOES((const GLint *)(coords + offset));
+	bionic_glDrawTexivOES((const GLint *)(coords + offset));
 exit:
 	if (coords)
 		(*env)->ReleaseIntArrayElements(env, coords_ref, coords, JNI_ABORT);
@@ -108,7 +108,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexivOES__Ljava_nio_I
 	jbyte *coords_elems = NULL;
 	void *coords = NULL;
 	coords = get_nio_buffer(env, coords_ref, &coords_array, &coords_elems);
-	glDrawTexivOES((const GLint *)coords);
+	bionic_glDrawTexivOES((const GLint *)coords);
 	release_nio_buffer(env, coords_array, coords_elems);
 }
 
@@ -129,7 +129,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexxvOES___3II(JNIEnv
 		goto exit;
 	}
 	coords = (*env)->GetIntArrayElements(env, coords_ref, NULL);
-	glDrawTexxvOES((const GLfixed *)(coords + offset));
+	bionic_glDrawTexxvOES((const GLfixed *)(coords + offset));
 exit:
 	if (coords)
 		(*env)->ReleaseIntArrayElements(env, coords_ref, coords, JNI_ABORT);
@@ -142,14 +142,14 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexxvOES__Ljava_nio_I
 	jbyte *coords_elems = NULL;
 	void *coords = NULL;
 	coords = get_nio_buffer(env, coords_ref, &coords_array, &coords_elems);
-	glDrawTexxvOES((const GLfixed *)coords);
+	bionic_glDrawTexxvOES((const GLfixed *)coords);
 	release_nio_buffer(env, coords_array, coords_elems);
 }
 
 /* void glDrawTexfOES ( GLfloat x, GLfloat y, GLfloat z, GLfloat width, GLfloat height ) */
 JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexfOES__FFFFF(JNIEnv *env, jclass clazz, jfloat x, jfloat y, jfloat z, jfloat width, jfloat height)
 {
-	glDrawTexfOES((GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)width, (GLfloat)height);
+	bionic_glDrawTexfOES((GLfloat)x, (GLfloat)y, (GLfloat)z, (GLfloat)width, (GLfloat)height);
 }
 
 /* void glDrawTexfvOES ( const GLfloat *coords ) */
@@ -169,7 +169,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexfvOES___3FI(JNIEnv
 		goto exit;
 	}
 	coords = (*env)->GetFloatArrayElements(env, coords_ref, NULL);
-	glDrawTexfvOES((const GLfloat *)(coords + offset));
+	bionic_glDrawTexfvOES((const GLfloat *)(coords + offset));
 exit:
 	if (coords)
 		(*env)->ReleaseFloatArrayElements(env, coords_ref, coords, JNI_ABORT);
@@ -182,7 +182,7 @@ JNIEXPORT void JNICALL Java_android_opengl_GLES11Ext_glDrawTexfvOES__Ljava_nio_F
 	jbyte *coords_elems = NULL;
 	void *coords = NULL;
 	coords = get_nio_buffer(env, coords_ref, &coords_array, &coords_elems);
-	glDrawTexfvOES((const GLfloat *)coords);
+	bionic_glDrawTexfvOES((const GLfloat *)coords);
 	release_nio_buffer(env, coords_array, coords_elems);
 }
 

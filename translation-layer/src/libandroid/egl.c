@@ -276,8 +276,8 @@ void (*bionic_eglGetProcAddress(char const *procname))(void)
 		/* EGL_KHR_get_all_proc_addresses: the same functions as the exported ones, which know the back buffer of
 		 * an ANativeWindow surface as framebuffer 0 (Flutter's Impeller loads all GL functions this way) */
 		void *function = framebuffer_function(procname);
-		/* and the functions of EGL itself (ANGLE loads them this way too) */
-		if (!function && !strncmp(procname, "egl", 3))
+		/* and the functions of EGL itself (ANGLE loads them this way too), and those of gles1_draw_texture.c */
+		if (!function && (!strncmp(procname, "egl", 3) || (!strncmp(procname, "glDrawTex", 9) && eglGetProcAddress(procname))))
 			function = egl_function(procname);
 		if (function)
 			return (void (*)(void))function;

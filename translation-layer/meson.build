@@ -179,6 +179,7 @@ libandroid_so = shared_library('android', [
                                           	'src/libandroid/choreographer.c',
                                           	'src/libandroid/configuration.c',
                                           	'src/libandroid/egl.c',
+                                          	'src/libandroid/gles1_draw_texture.c',
                                           	'src/libandroid/hardware_buffer.c',
                                           	'src/libandroid/image_reader.c',
                                           	'src/libandroid/input.c',
