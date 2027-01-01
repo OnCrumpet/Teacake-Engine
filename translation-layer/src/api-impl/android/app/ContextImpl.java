@@ -556,6 +556,12 @@ public final class ContextImpl extends Context {
 				return;
 			className = intent.getComponent().getClassName();
 		} else {
+			/* for an activity of another app, which the intent names or which alone knows its action */
+			ComponentName other = ATLPartner.of(intent) != null || !getPackageManager().isOwnActivity(intent) ? getPackageManager().atlOtherActivity(intent) : null;
+			if (other != null) {
+				startActivity(new Intent(intent).setComponent(other));
+				return;
+			}
 			if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
 				share(intent, chooser_title);
 				return;
@@ -613,6 +619,7 @@ public final class ContextImpl extends Context {
 		}
 		if (className == null) {
 			Slog.w(TAG, "startActivity: intent could not be handled.");
+			android.content.pm.PackageManager.atlNotHandled(intent);
 			return;
 		}
 		String process = this.atl_loaded_app == ATLLoadedApp.getPrimaryApplication() ? ATLProcess.activityProcess(className) : null;

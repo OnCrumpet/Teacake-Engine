@@ -102,7 +102,7 @@ public final class ATLLoadedAppManager {
 	}
 
 	/* also one that the app does not see */
-	static PackageParser.Package getInstalledPackage(String packageName) {
+	public static PackageParser.Package getInstalledPackage(String packageName) {
 		PackageParser.Package pkg;
 		synchronized (load_lock) {
 			ATLLoadedApp app = loaded_apps.get(packageName);
@@ -248,6 +248,11 @@ public final class ATLLoadedAppManager {
 	 * itself and the packages in _installed_apks_ that it may see.
 	 */
 	public static List<String> getInstalledPackageNames() {
+		return getInstalledPackageNames(true);
+	}
+
+	/** `visible_only` false: also those the app does not see; on Android it starts their activities all the same */
+	public static List<String> getInstalledPackageNames(boolean visible_only) {
 		String primaryPackageName = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
 		List<String> names = new ArrayList<>();
 		names.add(primaryPackageName);
@@ -258,7 +263,7 @@ public final class ATLLoadedAppManager {
 				if (!file.endsWith(".apk"))
 					continue;
 				String packageName = file.substring(0, file.length() - ".apk".length());
-				if (!packageName.equals(primaryPackageName) && isPackageVisible(primaryPackageName, packageName))
+				if (!packageName.equals(primaryPackageName) && (!visible_only || isPackageVisible(primaryPackageName, packageName)))
 					names.add(packageName);
 			}
 		}

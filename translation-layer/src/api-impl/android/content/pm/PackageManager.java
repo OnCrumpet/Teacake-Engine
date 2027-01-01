@@ -3220,7 +3220,7 @@ public class PackageManager {
 		List<ResolveInfo> own = ownActivities(intent, flags);
 		if (!own.isEmpty())
 			return own.get(0);
-		own = otherActivities(intent, flags);
+		own = otherActivities(intent, flags, true);
 		if (!own.isEmpty())
 			return own.get(0);
 		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
@@ -3245,21 +3245,34 @@ public class PackageManager {
 	}
 
 	/* those of the other installed apps, for what only apps know: what Android has an app for is the desktop's here */
-	private static List<ResolveInfo> otherActivities(Intent intent, int flags) {
+	private static List<ResolveInfo> otherActivities(Intent intent, int flags, boolean visible_only) {
 		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
 		if (intent.getComponent() != null || intent.getPackage() != null || intent.getAction() == null || intent.getAction().startsWith("android."))
 			return list;
-		for (String name : ATLLoadedAppManager.getInstalledPackageNames()) {
-			if (android.atl.ATLPartner.is(name) && ATLLoadedAppManager.mayTake(name, intent))
-				list.addAll(activitiesOf(ATLLoadedAppManager.getPackageFromPackageName(name), intent, flags));
+		for (String name : ATLLoadedAppManager.getInstalledPackageNames(visible_only)) {
+			if (!android.atl.ATLPartner.is(name) || !ATLLoadedAppManager.mayTake(name, intent))
+				continue;
+			PackageParser.Package pkg = ATLLoadedAppManager.getInstalledPackage(name);
+			if (pkg != null)
+				list.addAll(activitiesOf(pkg, intent, flags));
 		}
 		return list;
 	}
 
-	/** @hide ATL: the activity of another app that startActivityForResult() opens for the intent, null if there is none */
+	/** @hide ATL: the activity of another app that startActivity() opens for the intent, null if there is none */
 	public ComponentName atlOtherActivity(Intent intent) {
-		List<ResolveInfo> list = android.atl.ATLPartner.of(intent) != null ? ownActivities(intent, MATCH_DEFAULT_ONLY) : otherActivities(intent, MATCH_DEFAULT_ONLY);
+		String name = android.atl.ATLPartner.of(intent);
+		PackageParser.Package pkg = name != null ? ATLLoadedAppManager.getInstalledPackage(name) : null;
+		List<ResolveInfo> list = pkg != null ? activitiesOf(pkg, intent, MATCH_DEFAULT_ONLY) : otherActivities(intent, MATCH_DEFAULT_ONLY, false);
 		return list.isEmpty() ? null : new ComponentName(list.get(0).activityInfo.packageName, list.get(0).activityInfo.name);
+	}
+
+	/** @hide ATL: for an intent that nothing takes. One of an app's own making ends in an exception as on Android, and the
+	 * caller says what has to be installed; one of Android's is only logged, since there an app of the system takes it */
+	public static void atlNotHandled(Intent intent) {
+		String action = intent.getAction();
+		if (intent.getComponent() == null && action != null && !action.startsWith("android.") && !action.startsWith("com.android."))
+			throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
 	}
 
 	private static List<ResolveInfo> activitiesOf(PackageParser.Package pkg, Intent intent, int flags) {
@@ -3460,7 +3473,7 @@ public class PackageManager {
 		/* AOSP ApplicationPackageManager.queryIntentActivities() returns ParceledListSlice.getList(), which the app
 		 * process unparcels into a new ArrayList (BaseParceledListSlice); apps cast to ArrayList and modify it */
 		List<ResolveInfo> list = ownActivities(intent, flags);
-		list.addAll(otherActivities(intent, flags));
+		list.addAll(otherActivities(intent, flags, true));
 		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
 		if (system != null) {
 			ResolveInfo info = new ResolveInfo();

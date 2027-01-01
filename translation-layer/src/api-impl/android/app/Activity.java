@@ -931,6 +931,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		} else if (intent.getComponent() == null && getPackageManager().atlOtherActivity(intent) != null) {
 			startActivityForResult(new Intent(intent).setComponent(getPackageManager().atlOtherActivity(intent)), requestCode, options);
 		} else {
+			PackageManager.atlNotHandled(intent);
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
 		}
