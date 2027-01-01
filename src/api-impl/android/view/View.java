@@ -3451,6 +3451,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		mPrivateFlags3 |= PFLAG3_IS_LAID_OUT;
 		if (sizeChanged && needsOutline())
 			invalidateOutline();
+		if (changed && sHoveredHost != null)
+			embeddedViewMoved(this);
 	}
 
 	/* GTK sized a native view (TextView, Button, ...) that no ViewGroup lays out: the root of a PopupWindow,
@@ -6726,8 +6728,89 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	 * ancestors asks, see hasHoverHandledDescendant(); GTK hands the motion to the deepest view first) */
 	boolean mHoverHandled;
 
+	/* The filter that hands an AndroidView in a ComposeView its touches (PointerInteropFilter) gives up on the pointer
+	 * until the next release when it sees a hover that another view or Compose itself counts as its own, as of Compose
+	 * 1.11. That happens when the mouse moves from one embedded view onto another, or when one appears under it. The
+	 * next click is lost then, also on Android, where hardly anybody uses a mouse. The embedded views get their hover
+	 * events from GTK anyway, so for the ComposeView the mouse stops hovering where it meets one. */
+	private static View sHoveredHost; // the ComposeView that hovers
+	private float mLastHoverX, mLastHoverY;
+	private static final java.util.HashMap<Class<?>, Boolean> sOwnHoverDispatch = new java.util.HashMap<>();
+
+	private boolean hasOwnHoverDispatch() {
+		Boolean own = sOwnHoverDispatch.get(getClass());
+		if (own == null) {
+			own = false;
+			for (Class<?> c = getClass(); c != ViewGroup.class && c != View.class && c != null && !own; c = c.getSuperclass()) {
+				try {
+					c.getDeclaredMethod("dispatchHoverEvent", MotionEvent.class);
+					own = c.getClassLoader() != View.class.getClassLoader();
+				} catch (NoSuchMethodException | NoClassDefFoundError e) {
+				}
+			}
+			sOwnHoverDispatch.put(getClass(), own);
+		}
+		return own;
+	}
+
+	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler */
+	private View embeddedViewAt(float x, float y) {
+		ViewGroup group = (ViewGroup) this;
+		for (int i = group.getChildCount() - 1; i >= 0; i--) {
+			if (!(group.getChildAt(i) instanceof ViewGroup))
+				continue;
+			ViewGroup handler = (ViewGroup) group.getChildAt(i);
+			for (int j = handler.getChildCount() - 1; j >= 0; j--) {
+				View view = handler.getChildAt(j);
+				float left = handler.getX() + view.getX(), top = handler.getY() + view.getY();
+				if (view.getVisibility() == VISIBLE && x >= left && y >= top && x < left + view.getWidth() && y < top + view.getHeight())
+					return view;
+			}
+		}
+		return null;
+	}
+
+	/* whether the ComposeView gets the event */
+	private boolean hoversOutsideEmbedded(MotionEvent event) {
+		final int action = event.getAction();
+		boolean hovered = sHoveredHost == this;
+		if (action == MotionEvent.ACTION_HOVER_EXIT) {
+			if (hovered)
+				sHoveredHost = null;
+			return hovered;
+		}
+		if (embeddedViewAt(event.getX(), event.getY()) != null) {
+			if (hovered)
+				endHover();
+			return false;
+		}
+		if (!hovered)
+			event.setAction(MotionEvent.ACTION_HOVER_ENTER);
+		sHoveredHost = this;
+		mLastHoverX = event.getX();
+		mLastHoverY = event.getY();
+		return true;
+	}
+
+	private void endHover() {
+		sHoveredHost = null;
+		MotionEvent exit = MotionEvent.obtain(SystemClock.uptimeMillis(), SystemClock.uptimeMillis(), MotionEvent.ACTION_HOVER_EXIT, mLastHoverX, mLastHoverY, 0);
+		exit.setSource(InputDevice.SOURCE_MOUSE);
+		dispatchHoverEvent(exit);
+		exit.recycle();
+	}
+
+	/* an embedded view was laid out */
+	private static void embeddedViewMoved(View view) {
+		View host = sHoveredHost;
+		if (view.getParent() instanceof View && ((View) view.getParent()).getParent() == host && host.embeddedViewAt(host.mLastHoverX, host.mLastHoverY) == view)
+			host.endHover();
+	}
+
 	@Export
 	boolean dispatchHoverEventFromNative(MotionEvent event) {
+		if (this instanceof ViewGroup && hasOwnHoverDispatch() && !hoversOutsideEmbedded(event))
+			return false;
 		boolean handled = dispatchHoverEvent(event);
 		mHoverHandled = handled && event.getAction() != MotionEvent.ACTION_HOVER_EXIT;
 		return handled;

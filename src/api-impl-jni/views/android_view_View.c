@@ -938,6 +938,83 @@ static void get_raw_position(GtkEventControllerMotion *controller, WrapperWidget
 	atl_surface_to_screen(native, raw_x, raw_y);
 }
 
+/* A mouse that gets pressed does not hover any more on Android, and hovers again right after the release without
+ * having moved: the views under it get ACTION_HOVER_EXIT, ACTION_DOWN ... ACTION_UP, ACTION_HOVER_ENTER. Compose
+ * counts on it. Without the exit and the enter it kept an embedded view that was clicked as the target of the next
+ * press, which could be anywhere else, and that press was lost (Celestia's buttons beside its web page). */
+static GPtrArray *hovered_views = NULL; /* the views that got ACTION_HOVER_ENTER, the deepest first */
+static GPtrArray *pressed_views = NULL; /* those of them that left the hover for a press */
+static guint32 hover_release_time;
+static double hover_release_x;
+static double hover_release_y;
+
+static void hover_gone(gpointer data, GObject *wrapper)
+{
+	g_ptr_array_remove(hovered_views, wrapper);
+}
+
+static void hover_add(WrapperWidget *wrapper)
+{
+	if (!hovered_views)
+		hovered_views = g_ptr_array_new();
+	if (g_ptr_array_find(hovered_views, wrapper, NULL))
+		return;
+	g_ptr_array_add(hovered_views, wrapper);
+	g_object_weak_ref(G_OBJECT(wrapper), hover_gone, NULL);
+}
+
+static void hover_remove(WrapperWidget *wrapper)
+{
+	if (hovered_views && g_ptr_array_remove(hovered_views, wrapper))
+		g_object_weak_unref(G_OBJECT(wrapper), hover_gone, NULL);
+}
+
+static void hover_suspend(GdkEvent *event)
+{
+	if (!hovered_views || !hovered_views->len)
+		return;
+	g_clear_pointer(&pressed_views, g_ptr_array_unref);
+	pressed_views = g_ptr_array_new_with_free_func(g_object_unref);
+	for (guint i = 0; i < hovered_views->len; i++)
+		g_ptr_array_add(pressed_views, g_object_ref(hovered_views->pdata[i]));
+	for (guint i = 0; i < pressed_views->len; i++) {
+		WrapperWidget *wrapper = pressed_views->pdata[i];
+		hover_remove(wrapper);
+		wrapper->hover_enter_pending = TRUE;
+		if (!wrapper->jobj)
+			continue;
+		double raw_x;
+		double raw_y;
+		get_raw_position(NULL, wrapper, wrapper->hover_x, wrapper->hover_y, &raw_x, &raw_y);
+		call_hover_callback(wrapper->jobj, ACTION_HOVER_EXIT, wrapper->hover_x, wrapper->hover_y, raw_x, raw_y, gdk_event_get_time(event));
+	}
+}
+
+static gboolean hover_resume(gpointer data)
+{
+	GPtrArray *views = g_steal_pointer(&pressed_views);
+	for (guint i = 0; views && i < views->len; i++) {
+		WrapperWidget *wrapper = views->pdata[i];
+		// the pointer may have left the view meanwhile (hover_leave_cb()), or a motion was faster
+		if (!wrapper->hover_enter_pending || !wrapper->jobj || (pointer_indices && pointer_indices->len) || !gtk_widget_get_mapped(GTK_WIDGET(wrapper)))
+			continue;
+		double x = hover_release_x;
+		double y = hover_release_y;
+		double raw_x;
+		double raw_y;
+		transform_coords_to_widget_relative(GTK_WIDGET(wrapper), &x, &y);
+		get_raw_position(NULL, wrapper, x, y, &raw_x, &raw_y);
+		wrapper->hover_x = x;
+		wrapper->hover_y = y;
+		wrapper->hover_enter_pending = FALSE;
+		hover_add(wrapper);
+		call_hover_callback(wrapper->jobj, ACTION_HOVER_ENTER, x, y, raw_x, raw_y, hover_release_time);
+	}
+	if (views)
+		g_ptr_array_unref(views);
+	return G_SOURCE_REMOVE;
+}
+
 /* The pointer moving into a window is a motion for Android's InputDispatcher, which hands it to the window as
  * ACTION_HOVER_ENTER (getHoveringWindowsLocked(), DispatchMode::HOVER_ENTER). GDK reports that move as an enter
  * of the surface without a motion (Wayland's wl_pointer.enter), and GTK turns it into crossings only. The views
@@ -957,6 +1034,7 @@ static gboolean deliver_surface_enter(gpointer data)
 			double raw_y;
 			get_raw_position(NULL, wrapper, wrapper->hover_x, wrapper->hover_y, &raw_x, &raw_y);
 			wrapper->hover_enter_pending = FALSE;
+			hover_add(wrapper);
 			call_hover_callback(wrapper->jobj, ACTION_HOVER_ENTER, wrapper->hover_x, wrapper->hover_y, raw_x, raw_y, surface_enter_time);
 		}
 	}
@@ -972,6 +1050,12 @@ static gboolean surface_event_hook(GSignalInvocationHint *hint, guint n_params, 
 		surface_enter_views = g_ptr_array_new_with_free_func(g_object_unref);
 		surface_enter_time = gdk_event_get_time(event) ?: hover_event_time(NULL);
 		g_idle_add_full(G_PRIORITY_HIGH, deliver_surface_enter, NULL, NULL);
+	} else if (gdk_event_get_event_type(event) == GDK_BUTTON_PRESS && !(pointer_indices && pointer_indices->len)) {
+		hover_suspend(event);
+	} else if (gdk_event_get_event_type(event) == GDK_BUTTON_RELEASE && pressed_views) {
+		hover_release_time = gdk_event_get_time(event);
+		gdk_event_get_position(event, &hover_release_x, &hover_release_y);
+		g_idle_add_full(G_PRIORITY_HIGH, hover_resume, NULL, NULL);
 	}
 	return TRUE;
 }
@@ -998,6 +1082,7 @@ static void hover_leave_cb(GtkEventControllerMotion *controller, WrapperWidget *
 		wrapper->hover_enter_pending = FALSE;
 		return;
 	}
+	hover_remove(wrapper);
 	if (pointer_indices->len) // composeUI apps don't like ACTION_HOVER_EXIT events while a pointer is down
 		wrapper->hover_exit_pending = TRUE;
 	else
@@ -1019,6 +1104,7 @@ static void hover_motion_cb(GtkEventControllerMotion *controller, double x, doub
 	wrapper->hover_y = y;
 	if (wrapper->hover_enter_pending) {
 		wrapper->hover_enter_pending = FALSE;
+		hover_add(wrapper);
 		call_hover_callback(wrapper->jobj, ACTION_HOVER_ENTER, x, y, raw_x, raw_y, hover_event_time(GTK_EVENT_CONTROLLER(controller)));
 	}
 	call_hover_callback(wrapper->jobj, ACTION_HOVER_MOVE, x, y, raw_x, raw_y, hover_event_time(GTK_EVENT_CONTROLLER(controller)));
