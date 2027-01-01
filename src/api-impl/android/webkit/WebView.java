@@ -253,16 +253,31 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		return webViewRenderProcessClient;
 	}
 
-	/* AOSP WebView.saveState(): null when the state cannot be saved, restoreState(): null when nothing is
-	 * restored. ATL's WebKit session state is not reachable from Java, so both report "failed" and leave the
-	 * Bundle untouched (as for a WebView without history). */
+	private static final String SAVED_STATE = "WEBVIEW_CHROMIUM_STATE"; // Chromium's key (WebViewChromium.SAVE_RESTORE_STATE_KEY)
+
+	/* AOSP WebView.saveState(): the history with each page's scroll position and form contents; null and an untouched
+	 * Bundle before the first page */
 	public WebBackForwardList saveState(android.os.Bundle outState) {
-		return null;
+		if (isDestroyed() || outState == null)
+			return null;
+		WebBackForwardList list = copyBackForwardList();
+		byte[] state = list.getSize() == 0 ? null : native_saveState(webkitWidget());
+		if (state == null)
+			return null;
+		outState.putByteArray(SAVED_STATE, state);
+		return list;
 	}
 
+	/* AOSP WebView.restoreState(): brings the history back and loads its current page; null when there is nothing */
 	public WebBackForwardList restoreState(android.os.Bundle inState) {
-		return null;
+		byte[] state = isDestroyed() || inState == null ? null : inState.getByteArray(SAVED_STATE);
+		if (state == null || !native_restoreState(webkitWidget(), state))
+			return null;
+		return copyBackForwardList();
 	}
+
+	private native byte[] native_saveState(long widget);
+	private native boolean native_restoreState(long widget, byte[] state);
 
 	/* AOSP WebView.copyBackForwardList() as Chromium's WebBackForwardListChromium: never null, a copy of this
 	 * WebView's history (empty, index -1, before the first page); the items as WebHistoryItemChromium: URL and

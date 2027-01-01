@@ -1370,6 +1370,49 @@ static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_
 	(*env)->DeleteLocalRef(env, this);
 }
 
+/* A small page is loaded before WebKit has told its title, while Chromium tells it first: apps ask for getTitle() in
+ * onPageFinished() and would note the URL down as the page's name. So onPageFinished() waits a moment for it. */
+#define TITLE_TIMEOUT_MS 20
+
+struct waiting_finish {
+	guint source;
+};
+
+static void waiting_finish_free(struct waiting_finish *finish)
+{
+	g_source_remove(finish->source);
+	g_free(finish);
+}
+
+static void finish_page(WebKitWebView *web_view)
+{
+	struct waiting_finish *finish = g_object_steal_data(G_OBJECT(web_view), "atl-waiting-finish");
+	if (!finish)
+		return;
+	waiting_finish_free(finish);
+	web_view_load_changed(web_view, WEBKIT_LOAD_FINISHED, NULL);
+}
+
+static gboolean title_timeout(gpointer web_view)
+{
+	finish_page(web_view);
+	return G_SOURCE_CONTINUE; // it is removed already
+}
+
+static void load_changed_cb(WebKitWebView *web_view, WebKitLoadEvent load_event, gpointer user_data)
+{
+	finish_page(web_view);
+	const char *title = webkit_web_view_get_title(web_view);
+	const char *uri = webkit_web_view_get_uri(web_view);
+	if (load_event != WEBKIT_LOAD_FINISHED || (title && *title) || g_object_get_data(G_OBJECT(web_view), "atl-failure") || !g_strcmp0(uri, "about:blank")) {
+		web_view_load_changed(web_view, load_event, user_data);
+		return;
+	}
+	struct waiting_finish *finish = g_new0(struct waiting_finish, 1);
+	finish->source = g_timeout_add(TITLE_TIMEOUT_MS, title_timeout, web_view);
+	g_object_set_data_full(G_OBJECT(web_view), "atl-waiting-finish", finish, (GDestroyNotify)waiting_finish_free);
+}
+
 /* same-document navigations (e.g. only the fragment changed) don't emit load-changed, but Android still calls onPageFinished */
 static void web_view_uri_changed(WebKitWebView *web_view, GParamSpec *pspec, gpointer user_data)
 {
@@ -1455,6 +1498,7 @@ static void title_changed_cb(WebKitWebView *web_view, GParamSpec *pspec, Wrapper
 		return;
 	J__WebView__internalTitle(env, this, _JSTRING(title));
 	(*env)->DeleteLocalRef(env, this);
+	finish_page(web_view);
 }
 
 static void favicon_changed_cb(WebKitWebView *web_view, GParamSpec *pspec, WrapperWidget *wrapper)
@@ -1943,7 +1987,8 @@ static void park_web_view(WebKitWebView *webview, gpointer wrapper)
 	webkit_user_content_manager_unregister_script_message_handler(content_manager, "atlbridge", NULL);
 	webkit_user_content_manager_remove_all_scripts(content_manager);
 	webkit_user_content_manager_remove_all_style_sheets(content_manager);
-	g_signal_handlers_disconnect_by_func(webview, web_view_load_changed, NULL);
+	g_signal_handlers_disconnect_by_func(webview, load_changed_cb, NULL);
+	g_object_set_data(G_OBJECT(webview), "atl-waiting-finish", NULL);
 	app_load_take(webview);
 	g_object_set_data(G_OBJECT(webview), "atl-data-pending", NULL);
 	g_object_set_data(G_OBJECT(webview), "atl-data", NULL);
@@ -2758,7 +2803,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(content_manager, wheel_script);
 	webkit_user_script_unref(wheel_script);
-	g_signal_connect(G_OBJECT(webview), "load-changed", G_CALLBACK(web_view_load_changed), NULL);
+	g_signal_connect(G_OBJECT(webview), "load-changed", G_CALLBACK(load_changed_cb), NULL);
 	g_signal_connect(G_OBJECT(webview), "notify::uri", G_CALLBACK(web_view_uri_changed), NULL);
 	g_signal_connect(webview, "notify::title", G_CALLBACK(title_changed_cb), wrapper);
 	webkit_website_data_manager_set_favicons_enabled(webkit_network_session_get_website_data_manager(webkit_web_view_get_network_session(WEBKIT_WEB_VIEW(webview))), TRUE);
@@ -2893,6 +2938,51 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1goBackOrForward(JNIEn
 	WebKitBackForwardListItem *item = webkit_back_forward_list_get_nth_item(list, steps + history_offset(list));
 	g_object_set_data_full(G_OBJECT(webview), "atl-history-target", g_object_ref(item), g_object_unref);
 	webkit_web_view_go_to_back_forward_list_item(WEBKIT_WEB_VIEW(webview), item);
+}
+
+JNIEXPORT jbyteArray JNICALL Java_android_webkit_WebView_native_1saveState(JNIEnv *env, jobject this, jlong widget_ptr)
+{
+	GtkWidget *webview = _PTR(widget_ptr);
+	if (!WEBKIT_IS_WEB_VIEW(webview))
+		return NULL;
+	WebKitWebViewSessionState *state = webkit_web_view_get_session_state(WEBKIT_WEB_VIEW(webview));
+	GBytes *bytes = state ? webkit_web_view_session_state_serialize(state) : NULL;
+	jbyteArray array = NULL;
+	if (bytes) {
+		gsize size;
+		const jbyte *data = g_bytes_get_data(bytes, &size);
+		array = (*env)->NewByteArray(env, size);
+		if (array)
+			(*env)->SetByteArrayRegion(env, array, 0, size, data);
+		g_bytes_unref(bytes);
+	}
+	g_clear_pointer(&state, webkit_web_view_session_state_unref);
+	return array;
+}
+
+JNIEXPORT jboolean JNICALL Java_android_webkit_WebView_native_1restoreState(JNIEnv *env, jobject this, jlong widget_ptr, jbyteArray array)
+{
+	GtkWidget *webview = _PTR(widget_ptr);
+	if (!WEBKIT_IS_WEB_VIEW(webview))
+		return FALSE;
+	jsize size = (*env)->GetArrayLength(env, array);
+	jbyte *data = g_malloc(size);
+	(*env)->GetByteArrayRegion(env, array, 0, size, data);
+	GBytes *bytes = g_bytes_new_take(data, size);
+	WebKitWebViewSessionState *state = webkit_web_view_session_state_new(bytes);
+	g_bytes_unref(bytes);
+	if (!state)
+		return FALSE;
+	blank_load_cancel(WEBKIT_WEB_VIEW(webview));
+	webkit_web_view_restore_session_state(WEBKIT_WEB_VIEW(webview), state);
+	webkit_web_view_session_state_unref(state);
+	WebKitBackForwardListItem *item = webkit_back_forward_list_get_current_item(webkit_web_view_get_back_forward_list(WEBKIT_WEB_VIEW(webview)));
+	if (!item)
+		return FALSE;
+	// restoring brings the list only, the page has to be gone to
+	g_object_set_data_full(G_OBJECT(webview), "atl-history-target", g_object_ref(item), g_object_unref);
+	webkit_web_view_go_to_back_forward_list_item(WEBKIT_WEB_VIEW(webview), item);
+	return TRUE;
 }
 
 /* AwContents.clearHistory() keeps only the current entry (NavigationController PruneAllButLastCommitted()) */
