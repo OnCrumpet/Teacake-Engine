@@ -573,16 +573,27 @@ public final class BluetoothAdapter {
 	/* ---- ACTION_REQUEST_ENABLE / ACTION_REQUEST_DISCOVERABLE (Settings' RequestPermissionActivity) ---- */
 
 	/** @hide ATL: Activity.startActivityForResult() hands these intents here. Already enabled: RESULT_OK at once, as
-	 * RequestPermissionActivity does; otherwise the user did not agree (ATL has no dialog that switches the desktop's
-	 * Bluetooth on): RESULT_CANCELED. Discoverable: the desktop decides, RESULT_CANCELED. */
-	public static boolean handleRequestIntent(android.content.Intent intent, final java.util.function.IntConsumer result) {
+	 * RequestPermissionActivity does; otherwise a dialog asks the user to switch the desktop's Bluetooth on, as many
+	 * apps close themselves without a word when they get no. Discoverable: the desktop decides, RESULT_CANCELED. */
+	public static boolean handleRequestIntent(final android.app.Activity activity, android.content.Intent intent, final java.util.function.IntConsumer result) {
 		if (intent == null || intent.getComponent() != null)
 			return false;
 		String action = intent.getAction();
 		if (!ACTION_REQUEST_ENABLE.equals(action) && !ACTION_REQUEST_DISCOVERABLE.equals(action))
 			return false;
-		BluetoothAdapter adapter = getDefaultAdapter();
-		final boolean ok = ACTION_REQUEST_ENABLE.equals(action) && adapter != null && adapter.isEnabled();
+		final boolean ok = ACTION_REQUEST_ENABLE.equals(action) && isOn();
+		if (ACTION_REQUEST_ENABLE.equals(action) && !ok) {
+			CharSequence app = activity.getApplicationInfo().loadLabel(activity.getPackageManager());
+			final boolean[] agreed = {false};
+			new android.app.AlertDialog.Builder(new android.atl.SystemDialogContext(activity))
+			    .setTitle("Bluetooth is off")
+			    .setMessage(app + " needs Bluetooth. This computer has none, or it is switched off. Switch it on in the settings of your desktop, then press OK.")
+			    .setPositiveButton(android.R.string.ok, (dialog, which) -> agreed[0] = true)
+			    .setNegativeButton(android.R.string.cancel, null)
+			    .setOnDismissListener(dialog -> result.accept(agreed[0] && isOn() ? android.app.Activity.RESULT_OK : android.app.Activity.RESULT_CANCELED))
+			    .show();
+			return true;
+		}
 		/* like a finished activity's result: after the caller has returned */
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			public void run() {
@@ -590,6 +601,11 @@ public final class BluetoothAdapter {
 			}
 		});
 		return true;
+	}
+
+	private static boolean isOn() {
+		BluetoothAdapter adapter = getDefaultAdapter();
+		return adapter != null && adapter.isEnabled();
 	}
 
 	/* ---- static helpers (AOSP) ---- */
