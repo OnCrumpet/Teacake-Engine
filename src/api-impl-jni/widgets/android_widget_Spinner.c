@@ -105,6 +105,18 @@ static void on_selected_changed(GtkDropDown *dropdown, GParamSpec *pspec, Wrappe
 	(*env)->DeleteLocalRef(env, this);
 }
 
+/* GTK writes "(None)" into a drop-down without items or selection; Android's spinner is empty then (Memetro) */
+static void clear_empty_label(GtkWidget *widget)
+{
+	GtkWidget *empty = GTK_IS_STACK(widget) ? gtk_stack_get_child_by_name(GTK_STACK(widget), "empty") : NULL;
+	if (GTK_IS_LABEL(empty)) {
+		gtk_label_set_label(GTK_LABEL(empty), "");
+		return;
+	}
+	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child))
+		clear_empty_label(child);
+}
+
 /* the list in the drop-down's popup */
 static GtkWidget *find_list_view(GtkWidget *widget)
 {
@@ -127,6 +139,7 @@ JNIEXPORT jlong JNICALL Java_android_widget_Spinner_native_1constructor(JNIEnv *
 	g_signal_connect(list_factory, "bind", G_CALLBACK(bind_listitem_cb), wrapper);
 	RangeListModel *model = g_object_new(range_list_model_get_type(), NULL);
 	GtkWidget *dropdown = gtk_drop_down_new(G_LIST_MODEL(model), NULL);
+	clear_empty_label(dropdown);
 	gtk_drop_down_set_factory(GTK_DROP_DOWN(dropdown), button_factory);
 	gtk_drop_down_set_list_factory(GTK_DROP_DOWN(dropdown), list_factory);
 	g_object_unref(button_factory);

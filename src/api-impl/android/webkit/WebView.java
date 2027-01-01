@@ -942,9 +942,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	@Export
 	void internalTitle(String title) {
-		/* a page without a title has its address for one */
-		if (title != null && title.startsWith("android-asset:"))
-			title = internalToAppUrl(title);
+		title = internalToAppUrl(title); /* a page without a title has its address for one */
 		if (webChromeClient != null)
 			webChromeClient.onReceivedTitle(this, title);
 	}
@@ -2218,7 +2216,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	public String getTitle() {
 		if (isDestroyed())
 			return null;
-		return native_getTitle(webkitWidget());
+		return internalToAppUrl(native_getTitle(webkitWidget()));
 	}
 
 	/* AOSP WebView.getCertificate(): the SSL certificate of the main top-level page, null if there is none */
