@@ -1272,7 +1272,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 		@Override
 		public void onRequestPermissionsFromFragment(Fragment fragment, String[] permissions, int requestCode) {
-			Activity.this.requestPermissions(permissions, requestCode);
+			Activity.this.askPermissions(permissions, requestCode, (requested, results) -> {
+				// Like AOSP, only the fragment hears of it, and only while it is still there
+				if (fragment.isAdded())
+					fragment.onRequestPermissionsResult(requestCode, requested, results);
+			});
 		}
 
 		@Override
@@ -3259,8 +3263,17 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		requestPermissions(permissions, requestCode, getDeviceId());
 	}
 
+	private interface PermissionsAnswer {
+		void onAnswer(String[] permissions, int[] results);
+	}
+
 	/* AOSP Activity.requestPermissions(String[], int, int): the result goes to the variant with the device id */
 	public void requestPermissions(String[] permissions, final int requestCode, final int deviceId) {
+		askPermissions(permissions, requestCode,
+		               (requested, results) -> onRequestPermissionsResult(requestCode, requested, results, deviceId));
+	}
+
+	private void askPermissions(String[] permissions, int requestCode, PermissionsAnswer to) {
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
 		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
@@ -3271,7 +3284,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				int[] results = new int[requested.length];
 				for (int i = 0; i < requested.length; i++)
 					results[i] = checkSelfPermission(requested[i]);
-				onRequestPermissionsResult(requestCode, requested, results, deviceId);
+				to.onAnswer(requested, results);
 			}
 		};
 		java.util.List<String> all = java.util.Arrays.asList(requested);
