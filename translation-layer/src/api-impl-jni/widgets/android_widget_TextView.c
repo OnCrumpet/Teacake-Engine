@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include <gtk/gtk.h>
 #include <hb.h>
 
@@ -80,6 +82,25 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTextColor(JNIEnv 
 
 	char *css = g_strdup_printf("color: #%06x%02x;", color & 0xFFFFFF, (color >> 24) & 0xFF);
 	atl_widget_set_css(widget, "atl-css-color", css);
+	g_free(css);
+}
+
+/* AOSP's Paint shadow: none for a radius of 0; its blur has a standard deviation of 0.57735 * radius + 0.5, GTK's of
+ * half the CSS radius. The numbers are written with a dot in every locale. */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setShadow(JNIEnv *env, jobject this, jfloat radius, jfloat dx, jfloat dy, jint color)
+{
+	GtkWidget *widget = GTK_WIDGET(_PTR(_GET_LONG_FIELD(this, "widget")));
+	char x[G_ASCII_DTOSTR_BUF_SIZE], y[G_ASCII_DTOSTR_BUF_SIZE], blur[G_ASCII_DTOSTR_BUF_SIZE];
+
+	if (!(radius > 0) || !isfinite(radius) || !isfinite(dx) || !isfinite(dy)) {
+		atl_widget_set_css(widget, "atl-css-text-shadow", NULL);
+		return;
+	}
+	g_ascii_formatd(x, sizeof(x), "%.2f", dx);
+	g_ascii_formatd(y, sizeof(y), "%.2f", dy);
+	g_ascii_formatd(blur, sizeof(blur), "%.2f", 2 * (0.57735 * radius + 0.5));
+	char *css = g_strdup_printf("text-shadow: %spx %spx %spx #%06x%02x;", x, y, blur, color & 0xFFFFFF, (color >> 24) & 0xFF);
+	atl_widget_set_css(widget, "atl-css-text-shadow", css);
 	g_free(css);
 }
 

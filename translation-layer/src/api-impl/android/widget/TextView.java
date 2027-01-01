@@ -928,6 +928,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	private native void native_setPaintFlags(int flags);
 
 	public native final void native_setTextColor(int color);
+	private native void native_setShadow(float radius, float dx, float dy, int color);
 	public void setTextColor(int color) {
 		setTextColor(ColorStateList.valueOf(color));
 	}
@@ -3951,14 +3952,16 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return mUseBoundsForWidth;
 	}
 
-	/* AOSP TextView.setShadowLayer(): the shadow of the text (a Paint's); a GtkLabel draws none, the values are kept
-	 * and the paint holds them like AOSP's */
+	/* AOSP TextView.setShadowLayer(): the shadow of the text (a Paint's); the widget draws it by CSS, the paint holds
+	 * the values like AOSP's for apps that draw with it */
 	private float mShadowRadius;
 	private float mShadowDx;
 	private float mShadowDy;
 	private int mShadowColor;
 
 	public void setShadowLayer(float radius, float dx, float dy, int color) {
+		if (radius > 0 || mShadowRadius > 0)
+			gtk(() -> native_setShadow(radius, dx, dy, color));
 		mShadowRadius = radius;
 		mShadowDx = dx;
 		mShadowDy = dy;
