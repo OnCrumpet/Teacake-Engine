@@ -434,6 +434,61 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw(JNIEnv *env, jobjec
 	pango_layout_iter_free(pango_iter);
 }
 
+/* The first lines of the layout, each moved down by its shift (NULL: none) and with its baseline on a row of pixels,
+ * as in AOSP: Pango's line heights have fractions, and letters between two rows are blurred. Lines may overlap, as
+ * AOSP draws them where the line height is small. */
+static void append_lines(GtkSnapshot *snapshot, PangoLayout *layout, struct AndroidPaint *paint, int lines, const jint *shifts)
+{
+	GtkSnapshot *text = gtk_snapshot_new();
+	android_paint_append_layout(text, layout, paint);
+	GskRenderNode *node = gtk_snapshot_free_to_node(text);
+	if (!node)
+		return;
+	/* one node or more per run of glyphs, underline or background; text effects make one of the whole layout */
+	bool split = gsk_render_node_get_node_type(node) == GSK_CONTAINER_NODE;
+	guint n = split ? gsk_container_node_get_n_children(node) : 1;
+	PangoLayoutIter *iter = pango_layout_get_iter(layout);
+	bool more = true;
+	guint i = 0;
+	for (int line = 0; line < lines && more && i < n; line++) {
+		int baseline = pango_layout_iter_get_baseline(iter), bottom;
+		pango_layout_iter_get_line_yrange(iter, NULL, &bottom);
+		more = pango_layout_iter_next_line(iter);
+		gtk_snapshot_save(snapshot);
+		gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(0, (shifts ? shifts[line] : 0) + baseline / PANGO_SCALE - (float)baseline / PANGO_SCALE));
+		for (; i < n; i++) {
+			GskRenderNode *child = split ? gsk_container_node_get_child(node, i) : node;
+			float y;
+			if (gsk_render_node_get_node_type(child) == GSK_TEXT_NODE) {
+				y = gsk_text_node_get_offset(child)->y;
+			} else {
+				graphene_rect_t bounds;
+				gsk_render_node_get_bounds(child, &bounds);
+				y = bounds.origin.y + bounds.size.height / 2;
+			}
+			if (more && y * PANGO_SCALE >= bottom)
+				break;
+			gtk_snapshot_append_node(snapshot, child);
+		}
+		gtk_snapshot_restore(snapshot);
+	}
+	pango_layout_iter_free(iter);
+	gsk_render_node_unref(node);
+}
+
+/* false if the lines cannot be told apart: a paint with a shadow, slant, outline or alignment of its own */
+JNIEXPORT jboolean JNICALL Java_android_text_Layout_native_1draw_1lines(JNIEnv *env, jclass class, jlong layout, jlong snapshot_ptr, jlong paint_ptr, jint lines, jintArray shifts_ref, jint first_shift)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	if (paint->alignment != PANGO_ALIGN_LEFT || !paint->is_fill || paint->is_stroke || paint->fake_bold || paint->text_skew_x != 0.f || paint->shadow_radius > 0)
+		return false;
+	jint *shifts = shifts_ref ? (*env)->GetIntArrayElements(env, shifts_ref, NULL) : NULL;
+	append_lines(GTK_SNAPSHOT(_PTR(snapshot_ptr)), _PTR(layout), paint, lines, shifts ? shifts + first_shift : NULL);
+	if (shifts)
+		(*env)->ReleaseIntArrayElements(env, shifts_ref, shifts, JNI_ABORT);
+	return true;
+}
+
 /* the layout with its lines far apart, so that a clip around one of them cuts off nothing of its letters */
 #define SPACED_LAYOUT_GAP (200 * PANGO_SCALE)
 static PangoLayout *spaced_layout(PangoLayout *layout)
@@ -474,11 +529,37 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1line(JNIEnv *env, 
 	if (android_paint->alignment == PANGO_ALIGN_CENTER)
 		x /= 2;
 	gtk_snapshot_save(snapshot);
-	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(-x, (float)(baseline - spaced_baseline) / PANGO_SCALE));
+	gtk_snapshot_translate(snapshot, &GRAPHENE_POINT_INIT(-x, baseline / PANGO_SCALE - (float)spaced_baseline / PANGO_SCALE));
 	gtk_snapshot_push_clip(snapshot, &GRAPHENE_RECT_INIT(-1e5f, (float)(from.y - SPACED_LAYOUT_GAP / 2) / PANGO_SCALE, 2e5f, (float)(from.height + SPACED_LAYOUT_GAP) / PANGO_SCALE));
 	android_paint_append_layout(snapshot, spaced, android_paint);
 	gtk_snapshot_pop(snapshot);
 	gtk_snapshot_restore(snapshot);
+}
+
+/* the runs of a line from left to right, each of one font and one set of attributes: its range in UTF-16 units, its
+ * left edge and its width */
+JNIEXPORT jfloatArray JNICALL Java_android_text_Layout_native_1get_1line_1runs(JNIEnv *env, jclass class, jlong layout, jint line)
+{
+	PangoLayout *pango_layout = _PTR(layout);
+	const char *text = pango_layout_get_text(pango_layout);
+	PangoLayoutLine *pango_line = pango_layout_get_line_readonly(pango_layout, line);
+	int n = pango_line ? g_slist_length(pango_line->runs) : 0;
+	jfloatArray array = (*env)->NewFloatArray(env, 4 * n);
+	PangoRectangle logical_rect;
+	if (n > 0)
+		line_extents(pango_layout, line, &logical_rect);
+	int x = n > 0 ? logical_rect.x : 0, i = 0;
+	for (GSList *l = n > 0 ? pango_line->runs : NULL; l; l = l->next) {
+		PangoGlyphItem *run = l->data;
+		int width = pango_glyph_string_get_width(run->glyphs);
+		jfloat values[4] = {
+			byte_to_utf16_offset(text, run->item->offset), byte_to_utf16_offset(text, run->item->offset + run->item->length),
+			(float)x / PANGO_SCALE, (float)width / PANGO_SCALE
+		};
+		(*env)->SetFloatArrayRegion(env, array, 4 * i++, 4, values);
+		x += width;
+	}
+	return array;
 }
 
 // only_line: -1 for all lines
@@ -500,7 +581,7 @@ JNIEXPORT void JNICALL Java_android_text_Layout_native_1draw_1custom_1canvas(JNI
 		jstring text_jstr = (*env)->NewStringUTF(env, line_text);
 		g_free(line_text);
 		jint end = (*env)->GetStringLength(env, text_jstr);
-		jfloat y = (float)pango_layout_iter_get_baseline(pango_iter) / PANGO_SCALE;
+		jfloat y = pango_layout_iter_get_baseline(pango_iter) / PANGO_SCALE; // a whole row, as getLineBaseline()
 		PangoRectangle logical_rect;
 		pango_layout_iter_get_line_extents(pango_iter, NULL, &logical_rect);
 		jfloat x = (float)logical_rect.x / PANGO_SCALE;

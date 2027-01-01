@@ -590,11 +590,19 @@ public class Layout {
 					left += margin.getLeadingMargin(useFirstLineMargin);
 				}
 			}
+			if (canvas instanceof GskCanvas) {
+				canvas.save();
+				canvas.translate(p.x, 0);
+				boolean drawn = native_draw_lines(p.layout, ((GskCanvas)canvas).snapshot, paint.paint, lines, lineShifts, p.firstLine);
+				canvas.restore();
+				if (drawn)
+					continue;
+			}
 			boolean moved = false;
 			for (int l = 1; l < lines; l++)
 				moved |= lineShifts[p.firstLine + l] != lineShifts[p.firstLine];
 			if (!moved) {
-				drawPango(canvas, p.layout, p.x, lineShifts[p.firstLine], lines < p.lineCount ? native_get_line_bottom(p.layout, lines - 1) : -1);
+				drawPango(canvas, p.layout, p.start, p.x, lineShifts[p.firstLine], lines < p.lineCount ? native_get_line_bottom(p.layout, lines - 1) : -1);
 			} else {
 				for (int l = 0; l < lines; l++) {
 					canvas.save();
@@ -602,15 +610,54 @@ public class Layout {
 					if (canvas instanceof GskCanvas)
 						native_draw_line(p.layout, ((GskCanvas)canvas).snapshot, paint.paint, l);
 					else
-						native_draw_custom_canvas(p.layout, canvas, paint, l);
+						drawOnCanvas(canvas, p.layout, p.start, l);
 					canvas.restore();
 				}
 			}
 		}
 	}
 
-	/* the Pango layout at (x, y); with a bottom >= 0 only the lines above it (maxLines) */
-	private void drawPango(Canvas canvas, long pango, int x, int y, int bottom) {
+	/* AOSP TextLine on a canvas that is not the window's own, as Compose's TextAndroidCanvas, which hands every call to
+	 * the real one: run by run Canvas.drawText() with the paint as the spans of the run change it. The Pango layout
+	 * begins at offset base of the text; onlyLine -1: all of its lines. */
+	private void drawOnCanvas(Canvas canvas, long pango, int base, int onlyLine) {
+		if (replacementText == null || replacementText.getSpans(base, replacementText.length(), CharacterStyle.class).length == 0) {
+			native_draw_custom_canvas(pango, canvas, paint, onlyLine);
+			return;
+		}
+		String text = replacementText.toString();
+		int[] metrics = new int[3];
+		int last = onlyLine >= 0 ? onlyLine : native_get_line_count(pango) - 1;
+		for (int line = Math.max(0, onlyLine); line <= last; line++) {
+			float[] runs = native_get_line_runs(pango, line);
+			native_get_line_metrics(pango, line, metrics);
+			for (int i = 0; i < runs.length; i += 4)
+				drawRun(canvas, text, base + (int)runs[i], base + (int)runs[i + 1], runs[i + 2], runs[i + 3], metrics);
+		}
+	}
+
+	private void drawRun(Canvas canvas, String text, int start, int end, float x, float width, int[] metrics) {
+		for (int i = 0; i < runSpans.length; i++) {
+			if (start >= runStarts[i] && start < runEnds[i])
+				return; // drawReplacements() draws it
+		}
+		TextPaint wp = new TextPaint();
+		wp.set(paint);
+		for (CharacterStyle span : replacementText.getSpans(start, end, CharacterStyle.class)) {
+			if (!(span instanceof ReplacementSpan) && replacementText.getSpanStart(span) < end && replacementText.getSpanEnd(span) > start)
+				span.updateDrawState(wp);
+		}
+		int baseline = metrics[2];
+		if (wp.bgColor != 0) {
+			Paint background = new Paint();
+			background.setColor(wp.bgColor);
+			canvas.drawRect(x, baseline + metrics[0], x + width, baseline + metrics[1], background);
+		}
+		canvas.drawText(text, start, end, x, baseline + wp.baselineShift, wp);
+	}
+
+	/* the Pango layout, which begins at offset start of the text, at (x, y); with a bottom >= 0 only the lines above it (maxLines) */
+	private void drawPango(Canvas canvas, long pango, int start, int x, int y, int bottom) {
 		canvas.save();
 		canvas.translate(x, y);
 		if (bottom >= 0)
@@ -618,7 +665,7 @@ public class Layout {
 		if (canvas instanceof GskCanvas)
 			native_draw(pango, ((GskCanvas)canvas).snapshot, paint.paint);
 		else
-			native_draw_custom_canvas(pango, canvas, paint, -1);
+			drawOnCanvas(canvas, pango, start, -1);
 		canvas.restore();
 	}
 
@@ -788,10 +835,10 @@ public class Layout {
 			canvas.save();
 			canvas.translate(0, -topPadding);
 		}
-		if (canvas instanceof GskCanvas)
+		if (!(canvas instanceof GskCanvas))
+			drawOnCanvas(canvas, layout, textStart, -1);
+		else if (!native_draw_lines(layout, ((GskCanvas)canvas).snapshot, paint.paint, Integer.MAX_VALUE, null, 0))
 			native_draw(layout, ((GskCanvas)canvas).snapshot, paint.paint);
-		else
-			native_draw_custom_canvas(layout, canvas, paint, -1);
 		drawReplacements(canvas);
 		if (topPadding != 0)
 			canvas.restore();
@@ -1556,7 +1603,9 @@ public class Layout {
 	protected native int native_get_ellipsis_count(long layout, int line);
 	protected native void native_draw(long layout, long snapshot, long paint);
 	protected native void native_draw_custom_canvas(long layout, Canvas canvas, Paint paint, int onlyLine);
+	private static native float[] native_get_line_runs(long layout, int line);
 	private native void native_draw_line(long layout, long snapshot, long paint, int line);
+	private static native boolean native_draw_lines(long layout, long snapshot, long paint, int lines, int[] shifts, int firstShift);
 	protected native int native_get_line_for_offset(long layout, int offset);
 	protected native float native_get_primary_horizontal(long layout, int offset);
 	protected native float native_get_secondary_horizontal(long layout, int offset);
