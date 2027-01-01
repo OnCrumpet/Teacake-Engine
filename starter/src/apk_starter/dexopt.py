@@ -152,17 +152,22 @@ def urgent(paths: Paths, location: str) -> Iterator[None]:
         yield
 
 
-def urgent_active(paths: Paths, own: str | None = None) -> bool:
-    """Is an app being started? Not counted: the one at `own` (its compile is the one that is wanted)."""
-    for marker in _urgent_dir(paths).glob("*.lock"):
-        if own is not None and marker.name == cache_file(paths, own).name + ".lock":
-            continue
-        with contextlib.suppress(OSError), open(marker, "a") as fd:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
+def _held(marker: Path) -> bool:
+    with contextlib.suppress(OSError), open(marker, "a") as fd:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
     return False
+
+
+def urgent_active(paths: Paths, own: str | None = None) -> bool:
+    """Is an app being started, other than the one at `own`? No while that one is being started itself: its compile is
+    the one that is wanted, and two apps started at the same time would stop each other for good."""
+    mine = _urgent_dir(paths) / (cache_file(paths, own).name + ".lock") if own is not None else None
+    if mine is not None and mine.exists() and _held(mine):
+        return False
+    return any(marker != mine and _held(marker) for marker in _urgent_dir(paths).glob("*.lock"))
 
 
 def _run(cmd: list[str], env: Mapping[str, str], idle: bool = False,
