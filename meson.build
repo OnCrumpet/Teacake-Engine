@@ -148,6 +148,7 @@ c_bio = shared_library('c_bio',
 		libc_bio_hardcoded_symbols,
 		'-Wl,-wrap,_IO_file_xsputn',
 		'-Wl,--no-as-needed', # needed to put stuff in DT_NEEDED that we don't necessarily directly use (sadly this doesn't apply to the link_with libraries, since they are specified before this on the cmdline)
+		'-lresolv', # apps find ns_initparse(), ns_parserr() and others in bionic's libc
 		pthread_bio.full_path() # as-needed is the default on some platforms, and the explicit no-as-needed above only applies to libraries specified after it
 	]
 )
