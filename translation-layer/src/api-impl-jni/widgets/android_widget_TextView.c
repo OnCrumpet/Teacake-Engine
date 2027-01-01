@@ -497,12 +497,13 @@ static void box_set_compound_drawable(GtkWidget *box, gboolean first, jobject dr
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawables(JNIEnv *env, jobject this, jlong widget_ptr, jobject left, jobject top, jobject right, jobject bottom)
 {
 	GtkWidget *box = GTK_WIDGET(_PTR(widget_ptr));
-	gboolean horizontal = left || right;
-	gtk_orientable_set_orientation(GTK_ORIENTABLE(box), horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+	/* without drawables side by side too, where the text has the whole height for its gravity */
+	gboolean vertical = !left && !right && (top || bottom);
+	gtk_orientable_set_orientation(GTK_ORIENTABLE(box), vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
 	/* AOSP: the text has the space between the paddings of the drawables, the gravity places it there */
 	GtkLabel *label = box_get_label(env, box);
 	if (label)
-		gtk_widget_set_vexpand(GTK_WIDGET(label), !horizontal && (top || bottom));
+		gtk_widget_set_vexpand(GTK_WIDGET(label), vertical);
 	box_set_compound_drawable(box, TRUE, left ?: top);
 	box_set_compound_drawable(box, FALSE, right ?: bottom);
 }

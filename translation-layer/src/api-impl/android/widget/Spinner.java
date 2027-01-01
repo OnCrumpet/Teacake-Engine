@@ -25,6 +25,15 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	private boolean updating;
 	private Runnable selectionReporter;
 	private View selectedView;
+	private View widenedView; // an item that is as wide as the spinner
+
+	/* AOSP Spinner.layout(): where a narrower item goes. 0 the whole width, 1 in the middle, 2 at the right. */
+	private int selectedAlignment() {
+		if (selectedView == widenedView)
+			return 0;
+		int gravity = android.view.Gravity.getAbsoluteGravity(mGravity, getLayoutDirection()) & android.view.Gravity.HORIZONTAL_GRAVITY_MASK;
+		return gravity == android.view.Gravity.CENTER_HORIZONTAL ? 1 : gravity == android.view.Gravity.RIGHT ? 2 : 0;
+	}
 
 	/** AOSP getPopupContext(): the context of the popup theme (constructor argument), else the spinner's context */
 	public Context getPopupContext() {
@@ -74,6 +83,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		TypedArray a = context.obtainStyledAttributes(attributeSet, R.styleable.Spinner, defStyle, defStyleRes);
 		/* the android:popupTheme attribute is not in ATL's android.R.styleable.Spinner, only the argument counts */
 		mPopupContext = popupTheme != null ? new android.view.ContextThemeWrapper(context, popupTheme) : context;
+		mGravity = a.getInt(R.styleable.Spinner_gravity, android.view.Gravity.CENTER);
 		popupBackground = a.getDrawable(R.styleable.Spinner_popupBackground);
 		updatePopupColor(); // before a row is made
 		prompt = a.getText(com.android.internal.R.styleable.Spinner_prompt);
@@ -165,6 +175,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	}
 
 	private void updateSelection() {
+		contentWidth = 0;
 		gtk(() -> {
 			updating = true;
 			native_setSelection(widget, getSelectedItemPosition());
@@ -201,8 +212,49 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	@Override
 	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
 		super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+		if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.AT_MOST)
+			setMeasuredDimension(Math.min(Math.max(getMeasuredWidth(), measureContentWidth()), MeasureSpec.getSize(widthMeasureSpec)), getMeasuredHeight());
 		if (reportWhenMeasured)
 			reportSelection();
+	}
+
+	/* AOSP measureContentWidth(): a spinner is as wide as the widest of up to 15 items around the selected one. The
+	 * width is kept until the items or the selection change. */
+	private static final int MAX_ITEMS_MEASURED = 15;
+	private int contentWidth; // plus one, 0 for not measured
+
+	private int measureContentWidth() {
+		SpinnerAdapter adapter = getAdapter();
+		if (adapter == null)
+			return 0;
+		if (contentWidth == 0) {
+			int width = 0;
+			int start = Math.max(0, getSelectedItemPosition());
+			int end = Math.min(adapter.getCount(), start + MAX_ITEMS_MEASURED);
+			start = Math.max(0, end - MAX_ITEMS_MEASURED);
+			View itemView = null;
+			int itemType = 0;
+			for (int i = start; i < end; i++) {
+				int positionType = adapter.getItemViewType(i);
+				if (positionType != itemType) {
+					itemType = positionType;
+					itemView = null;
+				}
+				itemView = adapter.getView(i, itemView, this);
+				if (itemView.getLayoutParams() == null)
+					itemView.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+				itemView.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED);
+				width = Math.max(width, itemView.getMeasuredWidth());
+			}
+			contentWidth = width + 1;
+		}
+		int width = contentWidth - 1;
+		if (getBackground() != null) {
+			android.graphics.Rect padding = new android.graphics.Rect();
+			getBackground().getPadding(padding);
+			width += padding.left + padding.right;
+		}
+		return width;
 	}
 
 	@Override
@@ -229,6 +281,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		if (params != null && params.width == ViewGroup.LayoutParams.MATCH_PARENT) {
 			params.width = ViewGroup.LayoutParams.WRAP_CONTENT;
 			selectedView.setLayoutParams(params);
+			widenedView = selectedView;
 		}
 		post(this::requestLayout); // measured before, without the item
 		return selectedView;
@@ -327,7 +380,7 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 		dialog.dismiss();
 	}
 
-	private int mGravity = android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL;
+	private int mGravity;
 
 	/* AOSP: where the selected item sits in the spinner; kept, the item fills it here */
 	public int getGravity() {
@@ -335,6 +388,9 @@ public class Spinner extends AbsSpinner implements android.content.DialogInterfa
 	}
 
 	public void setGravity(int gravity) {
+		if (mGravity == gravity)
+			return;
 		mGravity = gravity;
+		updateItems();
 	}
 }
