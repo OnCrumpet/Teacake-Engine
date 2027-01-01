@@ -185,6 +185,7 @@ libandroid_so = shared_library('android', [
                                           	'src/libandroid/trace.c',
                                           	'src/libandroid/surface_control.c',
                                           	'src/libandroid/unsupported_ndk.c',
+                                          	'src/libandroid/frame_stream.c',
                                           	'src/libandroid/vulkan_etc2.c',
                                           	'src/libandroid/vulkan_swapchain.c',
                                           ],
