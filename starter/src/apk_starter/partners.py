@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from . import google_play
 from .apkinfo import PACKAGE_RE
 from .microg import SERVICES
 from .paths import Paths
@@ -103,15 +104,19 @@ class Partners:
     # -- this app's side ---------------------------------------------------------------------------------------
     def connect(self, other: object, window: object, fd: int) -> int:
         """The app wants to use another one and gives it the end `fd` of a socket pair."""
-        if not isinstance(other, str) or not PACKAGE_RE.fullmatch(other) or other == self.pkg or other in SERVICES \
+        if not isinstance(other, str) or not PACKAGE_RE.fullmatch(other) or other == self.pkg \
                 or not self.paths.meta(other).is_file():
+            return FAILED
+        # Google's Play Store: apps ask it for what was bought there and who sent the user, without a question on a phone too
+        store = google_play.PACKAGE in (self.pkg, other) and google_play.installed(self.paths)
+        if other in SERVICES and not (store and other == google_play.PACKAGE):
             return FAILED
         if time.monotonic() < self._refused.get(other, 0):
             return REFUSED
         shown = window if isinstance(window, str) and len(window) < 200 and window.isprintable() else ""
         program = str(self.paths.program())
-        answer = subprocess.run([program, "--allow-app", f"{self.pkg}:{other}@{shown}"], env=dict(self.env),
-                                stdin=subprocess.DEVNULL).returncode
+        answer = 0 if store else subprocess.run([program, "--allow-app", f"{self.pkg}:{other}@{shown}"],
+                                                env=dict(self.env), stdin=subprocess.DEVNULL).returncode
         if answer != 0:
             if answer != REFUSED:
                 return FAILED

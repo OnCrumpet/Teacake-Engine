@@ -2167,7 +2167,7 @@ public class PackageManager {
 		ArrayList<PackageParser.Package> pkgs = new ArrayList<>();
 		pkgs.add(ATLLoadedApp.getPrimaryApplication().pkg);
 		pkgs.add(ATLLoadedApp.getSystemApplication().pkg);
-		for (String packageName : ATLLoadedApp.play_services) {
+		for (String packageName : ATLLoadedApp.google_packages) {
 			PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(packageName);
 			if (pkg != null) {
 				pkgs.add(pkg);
@@ -2633,6 +2633,8 @@ public class PackageManager {
 				return PERMISSION_GRANTED;
 			case "android.permission.ACCESS_NETWORK_STATE":
 				return PERMISSION_GRANTED;
+			case "android.permission.INSTALL_PACKAGES": // see PackageInstaller
+				return ATLLoadedApp.isPlayStore() ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			// ATL serves these APIs without asking the user, so denying them only misleads the app
 			case "android.permission.GET_ACCOUNTS":
 			case "android.permission.READ_PHONE_STATE":
@@ -5204,6 +5206,11 @@ public class PackageManager {
 	public static String getDataDirForUser(int userId, String packageName) {
 		// TODO: This should be shared with Installer's knowledge of user directory
 		return Environment.getDataDirectory().toString() + "/user/" + userId + "/" + packageName;
+	}
+
+	/** @hide */
+	public android.content.pm.dex.ArtManager getArtManager() {
+		return new android.content.pm.dex.ArtManager();
 	}
 
 	public PackageInstaller getPackageInstaller() {

@@ -39,6 +39,9 @@ import java.util.Random;
  *   exit status = PackageInstaller.STATUS_* (0 installed, 3 aborted by the user, 7 incompatible, others failed),
  *   the last line on stderr = EXTRA_STATUS_MESSAGE
  *
+ * Google's Play Store (ATL_PLAY_STORE, set by the launcher, which trusts it) is an installer with INSTALL_PACKAGES, as
+ * on a phone: a commit goes to ATL_INSTALL_COMMAND at once, and the receiver gets only the result.
+ *
  * Without ATL_INSTALL_COMMAND a single APK goes to "android-translation-layer --install" (as ACTION_INSTALL_PACKAGE). */
 public class PackageInstaller {
 	// constants of API 36 that native code and reflection look up by name
@@ -333,13 +336,17 @@ public class PackageInstaller {
 			Slog.w(TAG, "confirm intent for an unknown or open session: " + intent);
 			return true;
 		}
+		startInstall(state);
+		return true;
+	}
+
+	private static void startInstall(final SessionState state) {
 		new Thread(new Runnable() {
 			@Override
 			public void run() {
 				install(state);
 			}
 		}, "PackageInstaller-" + state.sessionId).start();
-		return true;
 	}
 
 	/* the base APK first, then the splits in name order (AOSP sorts nothing, but a launcher needs the base) */
@@ -350,9 +357,18 @@ public class PackageInstaller {
 			return apks;
 		Arrays.sort(files);
 		for (File f : files)
-			if (f.isFile())
+			if (f.isFile() && !isCompanion(f.getName()))
 				apks.add(f.getAbsolutePath());
 		return apks;
+	}
+
+	/* AOSP PackageInstallerSession.sAddedApkFilter: files that come with an APK (Play sends a .dm, the profile of the
+	 * methods to compile) */
+	private static boolean isCompanion(String name) {
+		for (String suffix : new String[] {".dm", ".fsv_sig", ".idsig", ".digests", ".signature", ".removed"})
+			if (name.endsWith(suffix))
+				return true;
+		return false;
 	}
 
 	private static void install(final SessionState state) {
@@ -673,6 +689,10 @@ public class PackageInstaller {
 			mState.sealed = true;
 			mState.statusReceiver = statusReceiver;
 			final SessionState state = mState;
+			if (ATLLoadedApp.isPlayStore()) {
+				startInstall(state);
+				return;
+			}
 			final Intent confirm = new Intent(ACTION_CONFIRM_INSTALL);
 			confirm.putExtra(EXTRA_SESSION_ID, state.sessionId);
 			/* as from the system server, the status arrives after commit() has returned */
@@ -682,6 +702,13 @@ public class PackageInstaller {
 					sendStatus(state, STATUS_PENDING_USER_ACTION, null, confirm);
 				}
 			});
+		}
+
+		/* AOSP keeps them for requestChecksums(); ATL calculates those from the APKs */
+		public void setChecksums(String name, List<Checksum> checksums, byte[] signature) throws IOException {
+			assertOpen();
+			if (!file(name).isFile())
+				throw new java.io.FileNotFoundException(name);
 		}
 
 		public void abandon() {

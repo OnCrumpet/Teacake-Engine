@@ -183,9 +183,10 @@ def link_into(paths: Paths, pkg: str) -> None:
     all of their data: a Google account that was signed in to in one app would be open to every other. So each app has
     its own microG data, as if it were alone on a device, with what was chosen in «microG settings» and with the
     unpacked libraries (read only) in common."""
+    from . import google_play
     base = paths.data(pkg)
     for mpkg in SERVICES:
-        if mpkg == pkg or not paths.apk(mpkg).is_file():
+        if mpkg == pkg or not paths.apk(mpkg).is_file() or (mpkg == VENDING and google_play.installed(paths)):
             continue
         name = f"{mpkg}.apk_"
         shared, own = paths.data(mpkg) / name, base / name

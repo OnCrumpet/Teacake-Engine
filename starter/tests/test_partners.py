@@ -44,6 +44,21 @@ def listen(side):
     return mine
 
 
+@pytest.mark.parametrize("genuine", [True, False])
+def test_google_play_is_an_app_of_its_own_and_microg_companion_is_not(two, monkeypatch, genuine):
+    from apk_starter import google_play
+    monkeypatch.setattr(google_play, "installed", lambda paths: genuine)
+    two.a.paths.meta(google_play.PACKAGE).write_text("{}")
+    two.b.pkg = google_play.PACKAGE
+    two.b.open()
+    ear = listen(two.b)
+    _mine, its = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    assert two.a.connect(google_play.PACKAGE, "x11:1", its.fileno()) == (partners.CONNECTED if genuine else partners.FAILED)
+    assert two.asked == []
+    if genuine:
+        assert json.loads(ear.recv(4096)) == {"from": A}
+
+
 def test_connects_and_names_the_caller(two):
     two.b.open()
     ear = listen(two.b)

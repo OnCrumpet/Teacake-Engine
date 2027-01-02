@@ -44,8 +44,21 @@ import org.xmlpull.v1.XmlPullParserException;
  */
 public final class ATLLoadedApp {
 	private final static String TAG = "ATLLoadedApp";
-	public static final Set<String> play_services = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
-	    "com.android.vending", "com.google.android.gms", "com.google.android.gsf")));
+	private static final String PLAY_STORE = "com.android.vending";
+	/** Google's packages on a phone, microG's here. Every app sees them, and they see every app */
+	public static final Set<String> google_packages = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+	    PLAY_STORE, "com.google.android.gms", "com.google.android.gsf")));
+	/* the launcher says so: com.android.vending is Google's own Play Store and not microG's stand-in */
+	private static final boolean has_play_store = System.getenv("ATL_PLAY_STORE") != null;
+	/** those that run in the process of the app that uses them. Google's Play Store is an app by itself, like any other
+	 * one that apps use (ATLPartner) */
+	public static final Set<String> play_services = has_play_store
+	    ? Collections.unmodifiableSet(new HashSet<>(Arrays.asList("com.google.android.gms", "com.google.android.gsf"))) : google_packages;
+	/** whether this is Google's Play Store, which may install apps as on Android */
+	public static boolean isPlayStore() {
+		return has_play_store && PLAY_STORE.equals(getPrimaryPackage().packageName);
+	}
+
 	private static ATLLoadedApp system_application;
 	private static volatile ATLLoadedApp primary_application;
 	/* while getPrimaryApplication() loads the app: the thread that loads it, and its package once parsed. Code of the
@@ -369,7 +382,7 @@ public final class ATLLoadedApp {
 		}
 		packageParser.collectCertificates(pkg, 0);
 		// Support for MicroG and other custom GMS implementations.
-		if (play_services.contains(pkg.packageName)) {
+		if (google_packages.contains(pkg.packageName)) {
 			ATLSigHelper.addGMSSignatures(pkg);
 		}
 		/* AOSP ApplicationInfo.setBaseResourcePath(): publicSourceDir is the base APK as well */
