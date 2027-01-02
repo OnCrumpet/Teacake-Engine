@@ -777,7 +777,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			new Handler(Looper.getMainLooper()).post(() -> startActivityForResult(asked, requestCode, options));
 			return;
 		}
-		final Intent intent = getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(asked));
+		final Intent intent = android.accounts.AccountManager.get(this).atlChooser(getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(asked)));
 		Slog.i(TAG, "startActivityForResult(" + intent + ", " + requestCode + "," + options + ") called");
 		/* AOSP: ACTION_CHOOSER starts the ChooserActivity, which starts the chosen target with
 		 * FLAG_ACTIVITY_FORWARD_RESULT, so its result reaches this activity. ATL has no chooser list: the target is
@@ -930,6 +930,12 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			    android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName, getPackageManager().atlOwnActivity(intent))), requestCode, options);
 		} else if (intent.getComponent() == null && getPackageManager().atlOtherActivity(intent) != null) {
 			startActivityForResult(new Intent(intent).setComponent(getPackageManager().atlOtherActivity(intent)), requestCode, options);
+		} else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+			/* a link for the browser (Nextcloud's login asks for an "auth tab"), a file for the program that shows it. Neither
+			 * has a result; on Android the app hears that when the user comes back */
+			getApplicationContext().startActivity(intent);
+			if (requestCode >= 0)
+				addPendingResult(requestCode, RESULT_CANCELED, null);
 		} else {
 			PackageManager.atlNotHandled(intent);
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
@@ -971,6 +977,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 					@Override
 					public void onActivityFinished(int resultCode, Intent data) {
+						if (resultCode == RESULT_OK && caller != null && data != null)
+							android.accounts.AccountManager.get(caller).atlChosen(intent, data);
 						if (caller != null && requestCode >= 0)
 							caller.addPendingResult(requestCode, resultCode, data);
 						uncover();

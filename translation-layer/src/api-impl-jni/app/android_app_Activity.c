@@ -958,6 +958,13 @@ static gboolean window_hidden = FALSE;
  * not the Home button, so no onUserLeaveHint() and no picture-in-picture, which would open a new window
  * (e.g. Firefox with a fullscreen video) for an app the user just closed */
 static gboolean task_removing = FALSE;
+/* A link went to the desktop's browser and the user went there. On Android the browser covers the app, whose activity stops and
+ * starts again when the user returns; apps wait for that, e.g. to ask whether the login in the browser is done (Nextcloud).
+ * Here the window stays in sight, so it only counts as hidden while it is without the focus after a link was opened. */
+#define LINK_LEAVES_US     (120 * G_USEC_PER_SEC)
+#define LEFT_FOR_LINK_MS   300
+static gint64 link_opened = 0;
+static gboolean window_left = FALSE;
 
 static void window_set_hidden(gboolean hidden)
 {
@@ -967,14 +974,14 @@ static void window_set_hidden(gboolean hidden)
 	window_hidden = hidden;
 	if (hidden && activity_current) {
 		jobject activity = activity_current;
-		gboolean auto_pip = !task_removing && J__Activity__autoEnterPictureInPicture(env, activity);
+		gboolean auto_pip = !task_removing && !window_left && J__Activity__autoEnterPictureInPicture(env, activity);
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
 			auto_pip = FALSE;
 		}
 		if (!auto_pip) {
-			activity_pause(env, activity, !task_removing);
+			activity_pause(env, activity, !task_removing && !window_left);
 			activity_stop(env, activity, true);
 		}
 	} else if (!hidden) {
@@ -1007,7 +1014,34 @@ static void update_window_hidden(GdkToplevel *toplevel)
 {
 	GdkToplevelState state = gdk_toplevel_get_state(toplevel);
 	if (!window_closed)
-		window_set_hidden(window_stalled || !!(state & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)));
+		window_set_hidden(window_stalled || window_left || !!(state & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)));
+}
+
+/* not the window's state GDK_TOPLEVEL_STATE_FOCUSED, which says "focused" for ever with window managers that do not tell (Openbox) */
+static GtkEventController *window_focus;
+
+static gboolean leave_for_link(gpointer user_data)
+{
+	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
+	if (surface && link_opened && !gtk_event_controller_focus_contains_focus(GTK_EVENT_CONTROLLER_FOCUS(window_focus))) {
+		link_opened = 0;
+		window_left = TRUE;
+		update_window_hidden(GDK_TOPLEVEL(surface));
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static void on_window_focus_changed(GtkEventControllerFocus *focus, GParamSpec *pspec, gpointer user_data)
+{
+	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
+	if (!gtk_event_controller_focus_contains_focus(focus)) {
+		if (link_opened && g_get_monotonic_time() - link_opened < LINK_LEAVES_US)
+			g_timeout_add(LEFT_FOR_LINK_MS, leave_for_link, NULL); // not for a menu or a dialog that closes again
+	} else if (window_left) {
+		window_left = FALSE;
+		if (surface)
+			update_window_hidden(GDK_TOPLEVEL(surface));
+	}
 }
 
 static void on_window_state_changed(GdkToplevel *toplevel, GParamSpec *pspec, gpointer user_data)
@@ -1223,6 +1257,11 @@ void activity_window_ready(void)
 		g_signal_connect(surface, "notify::state", G_CALLBACK(on_window_state_changed), NULL);
 		g_signal_connect(gdk_surface_get_frame_clock(surface), "after-paint", G_CALLBACK(on_frame_clock_after_paint), surface);
 		g_signal_connect(surface, "event", G_CALLBACK(on_surface_event), NULL);
+		if (!window_focus) {
+			window_focus = gtk_event_controller_focus_new();
+			g_signal_connect(window_focus, "notify::contains-focus", G_CALLBACK(on_window_focus_changed), NULL);
+			gtk_widget_add_controller(GTK_WIDGET(window), window_focus);
+		}
 		g_object_set_data(G_OBJECT(surface), "atl-watches-state", GINT_TO_POINTER(1));
 	}
 }
@@ -2550,6 +2589,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeOpenURI(JNIEnv *env, jcla
 	}
 
 	const char *uri = (*env)->GetStringUTFChars(env, uriString, NULL);
+	link_opened = g_get_monotonic_time();
 	if (portal) {
 		xdp_portal_open_uri(portal, NULL, uri, XDP_OPEN_URI_FLAG_NONE, NULL, NULL, NULL);
 	} else {
