@@ -250,7 +250,10 @@ def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, 
     out = cache_file(paths, location, env)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.parent / f".apk-starter-{os.getpid()}-{time.monotonic_ns()}"
+    _clean_tmp(out.parent)
     tmp.mkdir()
+    alive = open(tmp / "lock", "w")
+    fcntl.flock(alive, fcntl.LOCK_EX)
     isa, features = ISAS[platform.machine()]
     jobs = len(os.sched_getaffinity(0))
     if idle:                                        # next to a running app: half of the processor, less memory
@@ -277,14 +280,18 @@ def _dex2oat(paths: Paths, env: Mapping[str, str], location: str, context: str, 
         return True
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+        alive.close()
 
 
 def _clean_tmp(cache: Path) -> None:
-    """Temp dirs of compiles that were killed (Flatpak ends all processes of an instance with its main one)."""
+    """Temp dirs of compiles that were killed (Flatpak ends all processes of an instance with its main one): nobody holds
+    their lock. Up to 75 MB each, for every app that was closed while its code was still being compiled."""
     with contextlib.suppress(OSError):
         for d in cache.glob(".apk-starter-*"):
             with contextlib.suppress(OSError):
-                if time.time() - d.stat().st_mtime > STALE_TMP_S:
+                lock = d / "lock"
+                dead = not _held(lock) if lock.exists() else time.time() - d.stat().st_mtime > STALE_TMP_S
+                if dead:
                     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -365,7 +372,6 @@ def ensure_runtime(paths: Paths, env: Mapping[str, str], report: Callable[[str],
         if runtime_ready(paths, env):
             return
         report(_("Preparing the Android runtime for this computer…"))
-        _clean_tmp(dalvik_cache(paths, env))
         # ART checks what is there (checksums against the jars of this build) and generates what is missing
         # or invalid; dalvikvm then stops with "Class name required", so success is judged by the files.
         jobs = f"-j{len(os.sched_getaffinity(0))}"   # ART's dex2oat would take every CPU of the computer

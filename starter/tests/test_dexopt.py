@@ -379,3 +379,17 @@ def test_linux_lists_hidden_from_libraries():
     assert copied(b"/etc/services") == b"/etc/service-"
     assert copied(b"/etc") == b"/etc"
     assert copied(b"") == b""
+
+
+def test_what_a_killed_compile_left_behind_goes_with_the_next_one(art, tmp_path):
+    apk = tmp_path / "x.apk"
+    apk.write_bytes(b"1")
+    cache = dexopt.cache_file(art.paths, str(apk)).parent
+    for name in ("dead", "running", "old", "new"):
+        (cache / f".apk-starter-{name}").mkdir(parents=True)
+    (cache / ".apk-starter-dead" / "lock").touch()
+    os.utime(cache / ".apk-starter-old", (0, 0))       # of 0.1.4, which had no lock in them
+    with open(cache / ".apk-starter-running" / "lock", "w") as held:
+        dexopt.fcntl.flock(held, dexopt.fcntl.LOCK_EX)
+        dexopt.compile_app(art.paths, art.env, str(apk), dexopt.FULL)
+    assert sorted(d.name for d in cache.glob(".apk-starter-*")) == [".apk-starter-new", ".apk-starter-running"]
