@@ -290,6 +290,10 @@ def read_parts(paths: Paths, files: list[Path], lang: str | None, tmp: Path) -> 
 def parts_dir(paths: Paths) -> tempfile.TemporaryDirectory:
     """Where bundles are unpacked while installing (next to the cache, not in a small /tmp)."""
     paths.cache_home.mkdir(parents=True, exist_ok=True)
+    for left in paths.cache_home.glob("apk-starter-*"):     # of an installation that was cut off, as by a power cut
+        with contextlib.suppress(OSError):
+            if time.time() - left.stat().st_mtime > 24 * 3600:
+                shutil.rmtree(left, ignore_errors=True)
     return tempfile.TemporaryDirectory(prefix="apk-starter-", dir=paths.cache_home)
 
 

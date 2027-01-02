@@ -959,3 +959,17 @@ def test_crash_from_the_menu_entry_is_said_in_a_window(box, monkeypatch):
     assert main([str(box.apk)], env={**env, "APK_STARTER_FROM_WINDOW": "1"}) == 10
     assert main([str(box.apk)], env={**box.env, "FAKE_ATL_MODE": "exit:0"}) == 0
     assert len(said) == 1
+
+
+def test_unpacked_parts_of_a_cut_off_installation_go(tmp_path):
+    from apk_starter.cli import parts_dir
+    cache = types.SimpleNamespace(cache_home=tmp_path)
+    old, running = tmp_path / "apk-starter-abc", tmp_path / "apk-starter-def"
+    for folder in (old, running, tmp_path / "apk-starter"):
+        folder.mkdir()
+        (folder / "base.apk").write_bytes(b"x")
+    long_ago = time.time() - 2 * 24 * 3600
+    for folder in (old, tmp_path / "apk-starter"):
+        os.utime(folder, (long_ago, long_ago))
+    with parts_dir(cache) as made:
+        assert sorted(p.name for p in tmp_path.iterdir()) == sorted(["apk-starter", "apk-starter-def", Path(made).name])
