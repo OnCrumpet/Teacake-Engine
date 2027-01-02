@@ -3558,6 +3558,19 @@ static char *java_object_script(JNIEnv *env, jstring name, jstring method_names)
 	    _CSTRING(name), _CSTRING(method_names), _CSTRING(method_names), _CSTRING(name), _CSTRING(name));
 }
 
+// the next documents do not get window.<name> any more
+static void remove_java_object(JNIEnv *env, WebKitWebView *webview, jstring name)
+{
+	const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+	g_autofree char *key = g_strconcat("atl-java-object-", chars, NULL);
+	(*env)->ReleaseStringUTFChars(env, name, chars);
+	WebKitUserScript *script = g_object_get_data(G_OBJECT(webview), key);
+	if (!script)
+		return;
+	webkit_user_content_manager_remove_script(webkit_web_view_get_user_content_manager(webview), script);
+	g_object_set_data(G_OBJECT(webview), key, NULL);
+}
+
 // the scripts of addJavascriptInterface() for WebView.internalFrameScripts()
 JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1javaObjectScript(JNIEnv *env, jclass class, jstring name, jstring method_names)
 {
@@ -3590,9 +3603,20 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1addJavascriptInterfac
 	}
 	char *source = java_object_script(env, name, method_names);
 	WebKitUserScript *script = webkit_user_script_new(source, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
-	webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(webview), script);
-	webkit_user_script_unref(script);
 	g_free(source);
+	remove_java_object(env, webview, name);
+	webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(webview), script);
+	const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+	g_autofree char *key = g_strconcat("atl-java-object-", chars, NULL);
+	(*env)->ReleaseStringUTFChars(env, name, chars);
+	g_object_set_data_full(G_OBJECT(webview), key, script, (GDestroyNotify)webkit_user_script_unref);
+}
+
+JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1removeJavascriptInterface(JNIEnv *env, jobject this, jlong widget_ptr, jstring name)
+{
+	GtkWidget *webview = _PTR(widget_ptr);
+	if (WEBKIT_IS_WEB_VIEW(webview))
+		remove_java_object(env, WEBKIT_WEB_VIEW(webview), name);
 }
 
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1evaluateJavascript(JNIEnv *env, jobject this, jlong widget_ptr, jstring script, jobject callback)

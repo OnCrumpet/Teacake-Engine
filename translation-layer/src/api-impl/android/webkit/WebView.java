@@ -2437,7 +2437,8 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 
 	public void removeJavascriptInterface(String name) {
 		// like on Android, the object stays visible to JavaScript until the next page load
-		javascriptInterfaces.remove(name);
+		if (name != null && javascriptInterfaces.remove(name) != null)
+			native_removeJavascriptInterface(webkitWidget(), name);
 	}
 
 	// AwContents.getContentHeightCss(): the page's height in CSS pixels
@@ -2476,6 +2477,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	private native void native_reload(long widget);
 	private static native String native_javaObjectScript(String name, String methodNames);
 	private static native String native_javaBridgeScript();
+	private native void native_removeJavascriptInterface(long widget, String name);
 	private native void native_addJavascriptInterface(long widget, String name, String methodNames);
 	private native void native_evaluateJavascript(long widget, String script, ValueCallback<String> callback);
 	private native void native_finishJavaBridgeCall(long request, String response);
