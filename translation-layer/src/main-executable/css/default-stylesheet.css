@@ -4,6 +4,10 @@
 	text-transform: uppercase;
 }
 
+.ATL-wallpaper {
+	background-color: #2a2d34;
+}
+
 .ATL-no-background {
 	background-color: rgba(0,0,0,0);
 	background-image: none;

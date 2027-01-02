@@ -60,8 +60,13 @@ JNIEXPORT void JNICALL Java_android_view_Window_native_1set_1embedded(JNIEnv *en
 	wrapper_widget_add_key_controller(wrapper, FALSE);
 }
 
-JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window)
+JNIEXPORT void JNICALL Java_android_view_Window_remove_1gtk_1background(JNIEnv *env, jobject this, jlong window, jboolean wallpaper)
 {
+	/* launchers draw white signs on the phone's wallpaper, which the other windows of a desktop are not */
+	if (GTK_IS_WINDOW(_PTR(window)) && wallpaper) {
+		gtk_widget_add_css_class(GTK_WIDGET(_PTR(window)), "ATL-wallpaper");
+		return;
+	}
 	/* without a compositor nothing shows through a window: what the app leaves free would be black */
 	if (GTK_IS_WINDOW(_PTR(window)) && gdk_display_is_composited(gtk_widget_get_display(GTK_WIDGET(_PTR(window)))))
 		gtk_widget_add_css_class(GTK_WIDGET(_PTR(window)), "ATL-no-background");
