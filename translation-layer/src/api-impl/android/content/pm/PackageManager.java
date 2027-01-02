@@ -2103,6 +2103,8 @@ public class PackageManager {
 			return null;
 		}
 		for (PackageParser.Activity activity : pkg.activities) {
+			if (!atlIsComponentEnabled(activity.info, 0))
+				continue;
 			for (PackageParser.IntentInfo intent : activity.intents) {
 				if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
 					return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)

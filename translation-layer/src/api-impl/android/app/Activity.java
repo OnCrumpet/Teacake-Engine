@@ -212,10 +212,17 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/** The activity a launcher starts, null if there is none. */
 	private static String launcherActivity() {
+		/* apps swap their icon or their first page with setComponentEnabledSetting(); one without any icon left is
+		 * started as it came, since nothing else here could start it */
+		String className = launcherActivity(true);
+		return className != null ? className : launcherActivity(false);
+	}
+
+	private static String launcherActivity(boolean asSet) {
 		String className = null;
 		int best = 0;
 		for (PackageParser.Activity activity : ATLLoadedApp.getPrimaryApplication().pkg.activities) {
-			if (!activity.info.enabled)
+			if (asSet ? !PackageManager.atlIsComponentEnabled(activity.info, 0) : !activity.info.enabled)
 				continue;
 			for (PackageParser.IntentInfo filter : activity.intents) {
 				int score = !filter.hasAction(Intent.ACTION_MAIN) ? 0
