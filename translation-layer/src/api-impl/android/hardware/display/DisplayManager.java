@@ -195,4 +195,11 @@ public final class DisplayManager {
 	public int getMatchContentFrameRateUserPreference() {
 		return MATCH_CONTENT_FRAMERATE_SEAMLESSS_ONLY;
 	}
+
+	/** @hide the size of the default display in its natural direction, which changes only with the display itself */
+	public android.graphics.Point getStableDisplaySize() {
+		android.graphics.Point size = new android.graphics.Point();
+		new Display().getRealSize(size);
+		return size;
+	}
 }

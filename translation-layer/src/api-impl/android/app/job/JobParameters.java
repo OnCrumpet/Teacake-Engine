@@ -32,6 +32,9 @@ public class JobParameters implements Parcelable {
 	String[] triggeredContentAuthorities;
 	int stopReason = STOP_REASON_UNDEFINED;
 	String namespace;
+	/* whom to tell of the end when the JobScheduler is in another process (JobServiceBinder) */
+	volatile android.os.IBinder callback;
+	boolean remote;
 
 	JobParameters(JobInfo jobInfo, String namespace) {
 		this.jobInfo = jobInfo;

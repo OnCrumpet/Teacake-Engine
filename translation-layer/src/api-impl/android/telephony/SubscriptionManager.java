@@ -936,4 +936,7 @@ public class SubscriptionManager {
     private static void logd(String msg) {
         Rlog.d(LOG_TAG, msg);
     }
+
+	/** @hide */
+	public int[] getActiveSubscriptionIdList() { return new int[0]; }
 }

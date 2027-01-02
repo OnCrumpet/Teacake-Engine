@@ -256,4 +256,9 @@ public class StorageManager {
 	public java.util.List<StorageVolume> getStorageVolumesIncludingSharedProfiles() {
 		return getStorageVolumes();
 	}
+
+	/** @hide */
+	public void allocateBytes(UUID storageUuid, long bytes, int flags) throws IOException {
+		allocateBytes(storageUuid, bytes);
+	}
 }

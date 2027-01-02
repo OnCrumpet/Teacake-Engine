@@ -252,4 +252,12 @@ public class UserManager {
 	public void setUserRestrictions(Bundle restrictions, UserHandle userHandle) {
 		throw new UnsupportedOperationException("This method is no longer supported");
 	}
+
+	/** @hide */
+	public long[] getSerialNumbersOfUsers(boolean excludeDying) {
+		return new long[] {getSerialNumberForUser(Process.myUserHandle())};
+	}
+
+	/** @hide */
+	public boolean isPrivateProfile() { return false; }
 }

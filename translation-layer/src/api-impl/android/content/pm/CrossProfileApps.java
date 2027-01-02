@@ -57,4 +57,13 @@ public class CrossProfileApps {
 		}
 		return null;
 	}
+
+	/** whether the user is a profile of another one; there is one user */
+	public boolean isProfile(UserHandle userHandle) {
+		return false;
+	}
+
+	public boolean isManagedProfile(UserHandle userHandle) {
+		return false;
+	}
 }

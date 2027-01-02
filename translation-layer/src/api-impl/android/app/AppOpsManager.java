@@ -1333,4 +1333,11 @@ public class AppOpsManager {
 	public void startWatchingActive(String[] ops, java.util.concurrent.Executor executor, OnOpActiveChangedListener callback) {}
 	public void stopWatchingActive(OnOpActiveChangedListener callback) {}
 	public int unsafeCheckOpRaw(String op, int uid, String packageName) { return MODE_ALLOWED; }
+
+	/* only the system changes another app's modes, and here each app's permissions are the user's choice in the starter */
+	/** @hide */
+	public void setMode(String op, int uid, String packageName, int mode) {}
+
+	/** @hide */
+	public void setUidMode(String appOp, int uid, int mode) {}
 }

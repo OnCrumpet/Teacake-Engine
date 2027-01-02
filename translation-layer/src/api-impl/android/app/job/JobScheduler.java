@@ -1,6 +1,7 @@
 package android.app.job;
 
 import android.atl.ATLLoadedApp;
+import android.atl.ATLProcess;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
@@ -195,6 +196,16 @@ public class JobScheduler {
 				return; // cancelled meanwhile
 			try {
 				String className = job.getService().getClassName();
+				String process = context.get_atl_loaded_app().serviceProcessName(className);
+				if (process != null && !process.equals(ATLProcess.myProcessName())
+				    && context.get_atl_loaded_app() == ATLLoadedApp.getPrimaryApplication()) {
+					JobParameters params = new JobParameters(job, namespace);
+					params.triggeredContentUris = changedUris;
+					params.triggeredContentAuthorities = changedAuthorities;
+					job.running = true;
+					elsewhere.put(job, new Elsewhere(job, this, params));
+					return;
+				}
 				Class<? extends JobService> cls = context.get_atl_loaded_app()
 				                                      .loadClass(className)
 				                                      .asSubclass(JobService.class);
@@ -208,6 +219,85 @@ public class JobScheduler {
 			} catch (ReflectiveOperationException e) {
 				e.printStackTrace();
 			}
+		}
+	}
+
+	/* the jobs that run in another process of the app */
+	private static final Map<JobInfo, Elsewhere> elsewhere = Collections.synchronizedMap(new IdentityHashMap<>());
+
+	/* AOSP JobServiceContext: binds the service of a job, starts the job and waits for its end */
+	private final class Elsewhere extends android.os.Binder implements android.content.ServiceConnection {
+		private final JobInfo job;
+		private final Start start;
+		private final JobParameters params;
+		private android.os.IBinder service;
+
+		Elsewhere(JobInfo job, Start start, JobParameters params) {
+			this.job = job;
+			this.start = start;
+			this.params = params;
+			if (!context.bindService(new android.content.Intent().setComponent(job.getService()), this, Context.BIND_AUTO_CREATE))
+				done(false);
+		}
+
+		@Override
+		public void onServiceConnected(android.content.ComponentName name, android.os.IBinder service) {
+			if (elsewhere.get(job) != this)
+				return;
+			this.service = service;
+			android.os.Parcel data = android.os.Parcel.obtain();
+			JobServiceBinder.writeStart(data, params, this);
+			send(JobServiceBinder.START_JOB, data);
+		}
+
+		@Override
+		public void onServiceDisconnected(android.content.ComponentName name) {
+			done(false);
+		}
+
+		@Override
+		public void onNullBinding(android.content.ComponentName name) {
+			done(false);
+		}
+
+		@Override
+		protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags) throws android.os.RemoteException {
+			if (code != JobServiceBinder.JOB_FINISHED)
+				return super.onTransact(code, data, reply, flags);
+			boolean again = data.readInt() != 0;
+			new Handler(Looper.getMainLooper()).post(() -> done(again));
+			return true;
+		}
+
+		private void send(int code, android.os.Parcel data) {
+			try {
+				service.transact(code, data, null, android.os.IBinder.FLAG_ONEWAY);
+			} catch (android.os.RemoteException e) {
+				Slog.w(TAG, job.getService() + ": " + e);
+			}
+		}
+
+		void stop(int reason) {
+			if (service != null) {
+				android.os.Parcel data = android.os.Parcel.obtain();
+				data.writeStrongBinder(this);
+				data.writeInt(reason);
+				send(JobServiceBinder.STOP_JOB, data);
+			}
+			context.unbindService(this);
+		}
+
+		private void done(boolean again) {
+			if (!elsewhere.remove(job, this))
+				return; // cancelled meanwhile
+			job.running = false;
+			context.unbindService(this);
+			if (pendingJobs.get(job.getId()) != job)
+				return;
+			if (again || job.periodicMillis != 0)
+				new Handler(Looper.getMainLooper()).postDelayed(start, again ? job.initialBackoffMillis : job.periodicMillis);
+			else
+				pendingJobs.remove(job.getId());
 		}
 	}
 
@@ -320,6 +410,12 @@ public class JobScheduler {
 		ContentTrigger trigger = job != null ? contentTriggers.get(job) : null;
 		if (trigger != null)
 			trigger.detach();
+		Elsewhere other = job != null ? elsewhere.remove(job) : null;
+		if (other != null) {
+			job.running = false;
+			other.stop(JobParameters.STOP_REASON_CANCELLED_BY_APP);
+			return;
+		}
 		JobParameters params = job != null && job.running ? startedParams.remove(job) : null;
 		if (params != null) {
 			/* AOSP JobServiceContext.cancelExecutingJobLocked(): the service is told with onStopJob() */

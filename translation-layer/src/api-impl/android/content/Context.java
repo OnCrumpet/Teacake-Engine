@@ -1509,6 +1509,11 @@ public abstract class Context {
 
 	public abstract Context createPackageContext(String packageName, int flags);
 
+	/** @hide there is one user */
+	public Context createPackageContextAsUser(String packageName, int flags, android.os.UserHandle user) {
+		return createPackageContext(packageName, flags);
+	}
+
 	public void grantUriPermission(String toPackage, Uri uri, int modeFlags) {
 		android.atl.ATLPartner.grantUriPermission(toPackage, uri, modeFlags);
 	}

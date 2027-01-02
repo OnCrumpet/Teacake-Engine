@@ -5682,4 +5682,29 @@ public class PackageManager {
 			ret[i] = canPackageQuery(sourcePackageName, targetPackageNames[i]);
 		return ret;
 	}
+
+	/* for the system's own store: the web browser is the desktop's, and what an app may do is the user's choice in the starter */
+	/** @hide */
+	public String getDefaultBrowserPackageNameAsUser(int userId) { return null; }
+
+	/** @hide */
+	public boolean setDefaultBrowserPackageNameAsUser(String packageName, int userId) { return false; }
+
+	/** @hide */
+	public java.util.List<InstantAppInfo> getInstantApps() { return new java.util.ArrayList<>(); }
+
+	/** @hide */
+	public Drawable getInstantAppIcon(String packageName) { return null; }
+
+	/** @hide */
+	public int getPermissionFlags(String permName, String packageName, android.os.UserHandle user) { return 0; }
+
+	/** @hide */
+	public void grantRuntimePermission(String packageName, String permName, android.os.UserHandle user) {}
+
+	/** @hide */
+	public void revokeRuntimePermission(String packageName, String permName, android.os.UserHandle user) {}
+
+	/** @hide */
+	public void setUpdateAvailable(String packageName, boolean updateAvailable) {}
 }

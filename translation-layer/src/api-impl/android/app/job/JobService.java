@@ -36,6 +36,13 @@ public abstract class JobService extends Service {
 		((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(notificationId, notification);
 	}
 
+	private final JobServiceBinder binder = new JobServiceBinder(this);
+
+	@Override
+	public final android.os.IBinder onBind(android.content.Intent intent) {
+		return binder;
+	}
+
 	public abstract boolean onStartJob(JobParameters params);
 
 	public abstract boolean onStopJob(JobParameters params);
@@ -50,6 +57,10 @@ public abstract class JobService extends Service {
 			((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).cancel(notification[0]);
 		}
 		params.jobInfo.running = false;
+		if (params.remote) {
+			binder.finished(params, needsReschedule);
+			return;
+		}
 		if (needsReschedule || params.jobInfo.periodicMillis != 0) {
 			new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
 				@Override

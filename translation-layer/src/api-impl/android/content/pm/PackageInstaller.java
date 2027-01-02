@@ -655,6 +655,14 @@ public class PackageInstaller {
 		}
 
 		/* AOSP: only for MODE_INHERIT_EXISTING; ATL installs whole packages */
+		public boolean isMultiPackage() { return false; }
+
+		public int[] getChildSessionIds() { return new int[0]; }
+
+		public void setAppMetadata(android.os.PersistableBundle data) {}
+
+		public android.os.PersistableBundle getAppMetadata() { return new android.os.PersistableBundle(); }
+
 		public void removeSplit(String splitName) throws IOException {
 			assertOpen();
 			throw new IOException("Removing splits is not supported");
@@ -767,6 +775,17 @@ public class PackageInstaller {
 		}
 		public void setRequestUpdateOwnership(boolean enable) { this.requestUpdateOwnership = enable; }
 		public void setApplicationEnabledSettingPersistent() { this.applicationEnabledSettingPersistent = true; }
+		/** @hide */
+		public void setAllocateAggressive(boolean allocateAggressive) {}
+		/** @hide */
+		public void setEnableRollback(boolean enable, int dataPolicy) {}
+		/** @hide */
+		public void setRollbackImpactLevel(int impactLevel) {}
+		/** @hide */
+		public void setInstallAsInstantApp(boolean isInstantApp) {}
+		/** @hide */
+		public void setInstallAsVirtualPreload() {}
+		public SessionParams setPermissionState(String permissionName, int state) { return this; }
 		public void setInstallScenario(int installScenario) {}
 		public void setDontKillApp(boolean dontKillApp) {}
 		public void setGrantedRuntimePermissions(String[] permissions) {}
@@ -839,6 +858,9 @@ public class PackageInstaller {
 		public int getOriginatingUid() { return originatingUid; }
 		public Uri getReferrerUri() { return referrerUri; }
 		public int getInstallReason() { return installReason; }
+		/** @hide */
+		public boolean getInstallAsInstantApp(boolean isInstantApp) { return false; }
+		public long getUpdatedMillis() { return System.currentTimeMillis(); }
 		public boolean isMultiPackage() { return false; }
 		public boolean isStaged() { return isStaged; }
 		public boolean isCommitted() { return sealed; }
@@ -881,5 +903,10 @@ public class PackageInstaller {
 		public abstract void onProgressChanged(int sessionId, float progress);
 
 		public abstract void onFinished(int sessionId, boolean success);
+	}
+
+	/** no session waits for a restart of the system */
+	public List<SessionInfo> getStagedSessions() {
+		return new ArrayList<>();
 	}
 }
