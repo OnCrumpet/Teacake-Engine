@@ -21,8 +21,8 @@ from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
 from . import alarms, androidroot, boxed, confine, dexopt, diag, i18n, isolation, partners, shaders, splits
-from .microg import GMS, SERVICES
-from .permissions import MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
+from .microg import GMS, SERVICES, may_start
+from .permissions import LOCATION, MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
@@ -647,7 +647,7 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         from . import install_request
         return install_request.allow_app(paths, env, args.allow_app)
     if quiet := args.alarm or args.partner:
-        if not paths.meta(quiet).is_file():
+        if not paths.meta(quiet).is_file() and not may_start(paths, quiet):
             return 1
         code = _start(paths, args, None, None, [quiet], env)
         isolation.wait_for_children()
@@ -860,7 +860,9 @@ def _ask_later(paths: Paths, info: ApkInfo, child_env: dict[str, str], confined:
     process cannot get more than it began with."""
     app = load_settings(paths.settings()).app(info.package)
     asked = [key for key in asked_groups(confined)
-             if is_open(key, info.permissions, app.allowed, app.denied)]
+             if is_open(key, info.permissions, app.allowed, app.denied)
+             # microG finds out where the computer is for apps, and sees to it that these may know (partners.allows())
+             and not (key == LOCATION and info.package == GMS)]
     for name, keys in (("ATL_ASK_PERMISSIONS", asked), ("ATL_REFUSED_ONCE", [k for k in asked if k in app.refused])):
         child_env.pop(name, None)
         if keys:

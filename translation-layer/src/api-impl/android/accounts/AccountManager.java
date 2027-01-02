@@ -1,5 +1,6 @@
 package android.accounts;
 
+import android.atl.ATLAccounts;
 import android.atl.ATLSecrets;
 import android.app.Activity;
 import android.content.ComponentName;
@@ -127,6 +128,8 @@ public class AccountManager {
 			if (type == null || type.equals(list[i]))
 				accounts.add(new Account(list[i + 1], list[i]));
 		}
+		if (type == null || ATLAccounts.areElsewhere(type))
+			accounts.addAll(ATLAccounts.list(mContext));
 		for (Account account : chosen()) {
 			if ((type == null || type.equals(account.type)) && !accounts.contains(account))
 				accounts.add(account);
@@ -151,7 +154,7 @@ public class AccountManager {
 	}
 
 	private static boolean isChooser(Intent intent) {
-		return intent.getComponent() != null && ChooseTypeAndAccountActivity.class.getName().equals(intent.getComponent().getClassName());
+		return intent != null && intent.getComponent() != null && ChooseTypeAndAccountActivity.class.getName().equals(intent.getComponent().getClassName());
 	}
 
 	/** @hide the intent of newChooseAccountIntent() with the app that the accounts belong to, if that is another one */
@@ -220,6 +223,7 @@ public class AccountManager {
 			for (String key : extras.keySet())
 				setUserData(account, key, extras.getString(key));
 		}
+		atlChanged();
 		return true;
 	}
 
@@ -388,6 +392,7 @@ public class AccountManager {
 					for (String type : types.split("\n"))
 						setAuthToken(renamed, type, peekAuthToken(account, type));
 				nativeRemove(account.type, account.name);
+				atlChanged();
 				return renamed;
 			}
 		}, callback, handler);
@@ -439,7 +444,7 @@ public class AccountManager {
 		return runAsync(new Callable<Boolean>() {
 			@Override
 			public Boolean call() {
-				return ATLSecrets.mayHoldSecrets() && nativeRemove(account.type, account.name);
+				return removeAccountExplicitly(account);
 			}
 		}, callback, handler);
 	}
@@ -775,7 +780,10 @@ public class AccountManager {
 	public boolean removeAccountExplicitly(Account account) {
 		if (account == null)
 			throw new IllegalArgumentException("account is null");
-		return ATLSecrets.mayHoldSecrets() && nativeRemove(account.type, account.name);
+		boolean removed = ATLSecrets.mayHoldSecrets() && nativeRemove(account.type, account.name);
+		if (removed)
+			atlChanged();
+		return removed;
 	}
 
 	/* AOSP clearPassword(): the service sets the password to null (nativeSet clears the entry for null);
@@ -916,6 +924,8 @@ public class AccountManager {
 	}
 
 	public String peekAuthToken(Account account, String authTokenType) {
+		if (ATLAccounts.areElsewhere(account.type))
+			return ATLAccounts.peekAuthToken(account, authTokenType);
 		return keyringGet(account.type, account.name, "authtoken:" + authTokenType);
 	}
 
@@ -935,6 +945,12 @@ public class AccountManager {
 			throw new IllegalArgumentException("accountType is null");
 		if (authToken == null)
 			return;
+		if (ATLAccounts.areElsewhere(accountType)) {
+			Bundle args = new Bundle();
+			args.putString("token", authToken);
+			ATLAccounts.ask(null, "invalidate", args);
+			return;
+		}
 		service().invalidateCachedToken(accountType, authToken);
 		for (Account account : getAccountsByType(accountType)) {
 			String types = keyringGet(account.type, account.name, "authtokentypes");
@@ -994,29 +1010,67 @@ public class AccountManager {
 		addOnAccountsUpdatedListener(listener, handler, updateImmediately, null);
 	}
 
-	/* changes are not reported yet; as AOSP, updateImmediately posts the current accounts to the handler */
+	private static final class Listener {
+		final OnAccountsUpdateListener listener;
+		final Handler handler;
+		final String[] types;
+		final AccountManager manager;
+
+		Listener(OnAccountsUpdateListener listener, Handler handler, String[] types, AccountManager manager) {
+			this.listener = listener;
+			this.handler = handler;
+			this.types = types;
+			this.manager = manager;
+		}
+
+		/* AOSP AccountManager.postToHandler(Handler, OnAccountsUpdateListener, Account[]) */
+		void post(Account[] accounts) {
+			ArrayList<Account> wanted = new ArrayList<Account>();
+			for (Account account : accounts) {
+				if (types == null || Arrays.asList(types).contains(account.type))
+					wanted.add(account);
+			}
+			(handler != null ? handler : new Handler(Looper.getMainLooper())).post(() -> listener.onAccountsUpdated(wanted.toArray(new Account[0])));
+		}
+	}
+
+	private static final ArrayList<Listener> listeners = new ArrayList<>();
+
+	/** @hide the accounts are other ones now (AOSP AccountManagerService.sendAccountsChangedBroadcast()) */
+	public void atlChanged() {
+		ArrayList<Listener> all;
+		synchronized (listeners) {
+			all = new ArrayList<>(listeners);
+		}
+		for (Listener listener : all)
+			listener.post(listener.manager.getAccounts());
+		mContext.sendBroadcast(new Intent(LOGIN_ACCOUNTS_CHANGED_ACTION).setPackage(mContext.getPackageName()));
+		ATLAccounts.changedHere();
+	}
+
+	/* as AOSP, updateImmediately posts the current accounts to the handler */
 	public void addOnAccountsUpdatedListener(final OnAccountsUpdateListener listener,
 	                                         Handler handler, boolean updateImmediately, String[] accountTypes) {
 		if (listener == null)
 			throw new IllegalArgumentException("the listener is null");
-		if (!updateImmediately)
-			return;
-		Account[] all = getAccounts();
-		ArrayList<Account> wanted = new ArrayList<Account>();
-		for (Account account : all) {
-			if (accountTypes == null || java.util.Arrays.asList(accountTypes).contains(account.type))
-				wanted.add(account);
-		}
-		final Account[] accounts = wanted.toArray(new Account[0]);
-		(handler != null ? handler : new Handler(Looper.getMainLooper())).post(new Runnable() {
-			@Override
-			public void run() {
-				listener.onAccountsUpdated(accounts);
+		Listener added = new Listener(listener, handler, accountTypes, this);
+		synchronized (listeners) {
+			for (Listener known : listeners) {
+				if (known.listener == listener)
+					throw new IllegalStateException("this listener is already added");
 			}
-		});
+			listeners.add(added);
+		}
+		if (updateImmediately)
+			added.post(getAccounts());
 	}
 
 	public void removeOnAccountsUpdatedListener(OnAccountsUpdateListener listener) {
+		if (listener == null)
+			throw new IllegalArgumentException("listener is null");
+		synchronized (listeners) {
+			listeners.removeIf(known -> known.listener == listener);
+		}
 	}
 
 	/* AOSP getPackagesAndVisibilityForAccount(): the packages whose visibility was set explicitly for the account;

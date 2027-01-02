@@ -13,8 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 /* Push messages through microG. On a phone microG opens its connection to Google when the system tells it that the
- * phone has started or is online. Here microG lives inside the app that uses it, so it is told when such an app
- * starts, and after it has registered. An app that never registered, or a microG whose Cloud Messaging is switched
+ * phone has started or is online. Here it is told when it starts itself, and after an app has registered. With one microG
+ * for all apps, an app that has registered once starts it with itself. Where microG lives inside the app that uses it,
+ * it is told when such an app starts. An app that never registered, or a microG whose Cloud Messaging is switched
  * off (as it is at first), costs nothing but the look at two files. */
 public final class ATLPush {
 	private static final String TAG = "ATLPush";
@@ -28,12 +29,36 @@ public final class ATLPush {
 	/* after Application.onCreate() of the main process */
 	@Export
 	static void start() {
-		if (registrationTime() > 0 && isSwitchedOn() && receivesPush())
+		if (ATLLoadedApp.shared_services != null && !ATLLoadedApp.isSharedServices()) {
+			if ("push".equals(ATLLoadedApp.shared_services) && registeredFile().exists())
+				new Handler(Looper.getMainLooper()).postDelayed(() -> ATLPartner.wake(GMS), START_DELAY_MS);
+			return;
+		}
+		if (registrationTime() > 0 && isSwitchedOn() && (ATLLoadedApp.isSharedServices() || receivesPush()))
 			new Handler(Looper.getMainLooper()).postDelayed(ATLPush::connect, START_DELAY_MS);
 	}
 
+	private static File registeredFile() {
+		return new File(ATLLoadedApp.getPrimaryApplication().getApplication().getNoBackupFilesDir(), "atl_registered_for_push");
+	}
+
+	/** an intent for a service of this app or of another one: an app registers for push messages */
+	public static void onIntent(Intent intent) {
+		if (!"com.google.android.c2dm.intent.REGISTER".equals(intent.getAction()))
+			return;
+		if (ATLLoadedApp.shared_services == null || ATLLoadedApp.isSharedServices()) {
+			registering();
+			return;
+		}
+		try {
+			registeredFile().createNewFile();
+		} catch (IOException e) {
+			Slog.w(TAG, "push messages will not come at the next start: " + e);
+		}
+	}
+
 	/* the app asks microG for an address for push messages: as soon as it is written down, messages can come */
-	public static synchronized void registering() {
+	private static synchronized void registering() {
 		if (waiting || !isSwitchedOn())
 			return;
 		waiting = true;

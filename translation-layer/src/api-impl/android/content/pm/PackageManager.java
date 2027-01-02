@@ -3402,18 +3402,18 @@ public class PackageManager {
 		return own.isEmpty() ? null : own.get(0).activityInfo.name;
 	}
 
-	/** @hide ATL: the intent with the activity of Play Services (microG) that takes it, which runs in the app's process;
+	/** @hide ATL: the intent with the activity of Play Services (microG) that takes it;
 	 * the client libraries ask for some by action (com.google.android.gms.auth.GOOGLE_SIGN_IN). The same intent when there is none. */
 	public Intent atlServicesActivity(Intent intent) {
 		String wanted = intent.getPackage();
 		if (intent.getComponent() != null
-		    || (wanted != null ? !ATLLoadedApp.play_services.contains(wanted)
+		    || (wanted != null ? !ATLLoadedApp.google_packages.contains(wanted)
 		                       : intent.getAction() == null || !intent.getAction().startsWith("com.google.android.gms.")))
 			return intent;
 		if (wanted == null && isOwnActivity(intent))
 			return intent;
 		String caller = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
-		for (String services : ATLLoadedApp.play_services) {
+		for (String services : ATLLoadedApp.google_packages) {
 			if ((wanted != null && !wanted.equals(services)) || !ATLLoadedAppManager.isInstalled(services))
 				continue;
 			for (ResolveInfo info : ownActivities(new Intent(intent).setPackage(services), MATCH_DEFAULT_ONLY)) {

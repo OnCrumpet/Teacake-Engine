@@ -157,7 +157,7 @@ public final class ATLLoadedAppManager {
 			String apk_path = installed_apk_location.getPath();
 			String lib_path = installed_lib_location.isDirectory() ? installed_lib_location.getPath() : null;
 			try {
-				boolean runs_here = ATLLoadedApp.play_services.contains(packageName);
+				boolean runs_here = ATLLoadedApp.lendsCode(packageName);
 				app = ATLLoadedApp.loadOther(apk_path, lib_path, runs_here);
 				setInstalledPaths(app.pkg);
 				app.pkg.applicationInfo.nativeLibraryDir = lib_path;

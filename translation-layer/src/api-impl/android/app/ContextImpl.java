@@ -264,8 +264,10 @@ public final class ContextImpl extends Context {
 				}
 			}, new IntentFilter("com.google.android.c2dm.intent.REGISTRATION"));
 		}
-		if (ATLPartner.of(intent) != null)
+		if (ATLPartner.of(intent) != null) {
+			ATLPush.onIntent(intent);
 			return ATLPartner.startService(intent, true);
+		}
 		ATLLoadedApp targetApp = this.atl_get_intent_target(intent);
 		// Without Play Services, Cloud Messaging (c2dm) intents are started using DBus
 		if (targetApp == null || atl_use_gcm_service(intent)) {
@@ -274,8 +276,7 @@ public final class ContextImpl extends Context {
 				nativeStartExternalService(intent);
 			return null;
 		}
-		if ("com.google.android.c2dm.intent.REGISTER".equals(intent.getAction()))
-			ATLPush.registering();
+		ATLPush.onIntent(intent);
 		String processName = otherServiceProcess(targetApp, intent);
 		if (processName != null)
 			return ATLProcess.startService(intent, processName);
@@ -295,6 +296,8 @@ public final class ContextImpl extends Context {
 
 	@Override
 	public boolean bindService(Intent intent, ServiceConnection serviceConnection, int flags) {
+		if (ATLPartner.of(intent) != null)
+			ATLPush.onIntent(intent);
 		if (ATLPartner.of(intent) != null)
 			return getPackageManager().atlSees(ATLPartner.of(intent)) && ATLPartner.bindService(intent, serviceConnection);
 		// Two way Messenger interface for GCM. Request and response are send over Messenger.
@@ -341,8 +344,7 @@ public final class ContextImpl extends Context {
 		String processName = otherServiceProcess(targetApp, intent);
 		if (processName != null)
 			return ATLProcess.bindService(intent, serviceConnection, processName, null);
-		if ("com.google.android.c2dm.intent.REGISTER".equals(intent.getAction()))
-			ATLPush.registering();
+		ATLPush.onIntent(intent);
 		if (targetApp.startOrBindService(intent, serviceConnection, flags, atl_loaded_app) == null)
 			return false;
 		synchronized (bound_services) {

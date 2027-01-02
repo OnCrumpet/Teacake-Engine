@@ -19,10 +19,11 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import google_play
+from . import microg, permissions
 from .apkinfo import PACKAGE_RE
 from .microg import SERVICES
 from .paths import Paths
+from .settings import load_settings
 
 KEY = "app:"                            # in settings.AppSettings.allowed, refused, denied: the other app's name follows
 CONNECTED, FAILED, REFUSED = 0, 1, 3    # 3: as install_request.STATUS_ABORTED
@@ -105,17 +106,16 @@ class Partners:
     def connect(self, other: object, window: object, fd: int) -> int:
         """The app wants to use another one and gives it the end `fd` of a socket pair."""
         if not isinstance(other, str) or not PACKAGE_RE.fullmatch(other) or other == self.pkg \
-                or not self.paths.meta(other).is_file():
+                or not (self.paths.meta(other).is_file() or microg.may_start(self.paths, other)):
             return FAILED
-        # Google's Play Store: apps ask it for what was bought there and who sent the user, without a question on a phone too
-        store = google_play.PACKAGE in (self.pkg, other) and google_play.installed(self.paths)
-        if other in SERVICES and not (store and other == google_play.PACKAGE):
-            return FAILED
+        # Google's services: every app may ask them, without a question on a phone too, and they bring push messages to
+        # apps. They see to it themselves what an app gets, and ask the user before it gets to an account
+        services = other in SERVICES or self.pkg in SERVICES
         if time.monotonic() < self._refused.get(other, 0):
             return REFUSED
         shown = window if isinstance(window, str) and len(window) < 200 and window.isprintable() else ""
         program = str(self.paths.program())
-        answer = 0 if store else subprocess.run([program, "--allow-app", f"{self.pkg}:{other}@{shown}"],
+        answer = 0 if services else subprocess.run([program, "--allow-app", f"{self.pkg}:{other}@{shown}"],
                                                 env=dict(self.env), stdin=subprocess.DEVNULL).returncode
         if answer != 0:
             if answer != REFUSED:
@@ -135,6 +135,18 @@ class Partners:
                 self.started(child)
             time.sleep(PAUSE_S)
         return FAILED
+
+    def allows(self, app: object, permission: object) -> int:
+        """Google's services do something for an app that needs a permission, such as finding out where it is: has the user
+        switched it off for that app, or not allowed it yet?"""
+        if self.pkg not in SERVICES or not isinstance(app, str) or not PACKAGE_RE.fullmatch(app) \
+                or not isinstance(permission, str):
+            return FAILED
+        mine = load_settings(self.paths.settings()).app(app)
+        key = next((k for k, _label, names in permissions.GROUPS if permission.removeprefix(permissions.P) in names), None)
+        if key in mine.denied or (key in permissions.ASKED and key not in mine.allowed):
+            return REFUSED
+        return CONNECTED
 
     def _knock(self, other: str, fd: int) -> bool:
         try:

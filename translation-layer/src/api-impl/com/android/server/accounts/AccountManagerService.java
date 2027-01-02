@@ -7,6 +7,7 @@ import android.accounts.AuthenticatorDescription;
 import android.accounts.IAccountAuthenticator;
 import android.accounts.IAccountAuthenticatorResponse;
 import android.accounts.IAccountManagerResponse;
+import android.atl.ATLAccounts;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -31,8 +32,8 @@ import java.util.List;
  * The part of AOSP's AccountManagerService (services/core/java/com/android/server/accounts, android-16.0.0_r4)
  * that talks to authenticators: a Session binds the authenticator service of the account type (as
  * bindToAuthenticator()), calls it and hands its answer to the caller's IAccountManagerResponse. ATL runs it in
- * the app's process; the services of other packages (microG's com.google authenticator) run there too, as all of
- * Play Services does. Accounts, passwords, user data and auth tokens stay in AccountManager's keyring.
+ * the app's process. Google's accounts are asked for in the process of Google's services (ATLAccounts), where these
+ * have one. Accounts, passwords, user data and auth tokens stay in AccountManager's keyring.
  * Left out, as ATL has no other users or apps running beside the app: users, account visibility per package,
  * notifications, the session timeout and the permission grant dialog (GrantCredentialsPermissionActivity) - the
  * calling app counts as granted.
@@ -91,6 +92,10 @@ public final class AccountManagerService {
 			onError(response, AccountManager.ERROR_CODE_BAD_ARGUMENTS, account == null ? "account is null" : "features is null");
 			return;
 		}
+		if (ATLAccounts.areElsewhere(account.type)) {
+			ATLAccounts.ask(response, "hasFeatures", ATLAccounts.args(account, null, null, features, false, null));
+			return;
+		}
 		new Session(response, account.type, false, true, account.name) {
 			@Override
 			public void run() throws RemoteException {
@@ -115,6 +120,10 @@ public final class AccountManagerService {
 
 	/* GetAccountsByTypeAndFeatureSession: asks the authenticator account by account */
 	public void getAccountsByFeatures(IAccountManagerResponse response, String type, final String[] features) {
+		if (ATLAccounts.areElsewhere(type)) {
+			ATLAccounts.ask(response, "getAccountsByFeatures", ATLAccounts.args(null, type, null, features, false, null));
+			return;
+		}
 		final Account[] candidates = accounts().getAccountsByType(type);
 		if (features == null || features.length == 0 || candidates.length == 0) {
 			Bundle result = new Bundle();
@@ -207,6 +216,12 @@ public final class AccountManagerService {
 		}
 		if (authTokenType == null) {
 			onError(response, AccountManager.ERROR_CODE_BAD_ARGUMENTS, "authTokenType is null");
+			return;
+		}
+		if (ATLAccounts.areElsewhere(account.type)) {
+			Bundle args = ATLAccounts.args(account, null, authTokenType, null, expectActivityLaunch, loginOptions);
+			args.putBoolean("notify", notifyOnAuthFailure);
+			ATLAccounts.ask(response, "getAuthToken", args);
 			return;
 		}
 		AccountAuthenticatorCache.ServiceInfo authenticatorInfo = mAuthenticatorCache.getServiceInfo(account.type);
@@ -303,6 +318,10 @@ public final class AccountManagerService {
 			return;
 		}
 		final Bundle options = (optionsIn == null) ? new Bundle() : optionsIn;
+		if (ATLAccounts.areElsewhere(accountType)) {
+			ATLAccounts.ask(response, "addAccount", ATLAccounts.args(null, accountType, authTokenType, requiredFeatures, expectActivityLaunch, options));
+			return;
+		}
 		options.putInt(AccountManager.KEY_CALLER_UID, Binder.getCallingUid());
 		options.putInt(AccountManager.KEY_CALLER_PID, Binder.getCallingPid());
 		new Session(response, accountType, expectActivityLaunch, true, null) {
@@ -319,6 +338,10 @@ public final class AccountManagerService {
 			onError(response, AccountManager.ERROR_CODE_BAD_ARGUMENTS, "account is null");
 			return;
 		}
+		if (ATLAccounts.areElsewhere(account.type)) {
+			ATLAccounts.ask(response, "confirmCredentials", ATLAccounts.args(account, null, null, null, expectActivityLaunch, options));
+			return;
+		}
 		new Session(response, account.type, expectActivityLaunch, true, account.name) {
 			@Override
 			public void run() throws RemoteException {
@@ -331,6 +354,10 @@ public final class AccountManagerService {
 	                              boolean expectActivityLaunch, final Bundle loginOptions) {
 		if (account == null) {
 			onError(response, AccountManager.ERROR_CODE_BAD_ARGUMENTS, "account is null");
+			return;
+		}
+		if (ATLAccounts.areElsewhere(account.type)) {
+			ATLAccounts.ask(response, "updateCredentials", ATLAccounts.args(account, null, authTokenType, null, expectActivityLaunch, loginOptions));
 			return;
 		}
 		new Session(response, account.type, expectActivityLaunch, true, account.name) {
