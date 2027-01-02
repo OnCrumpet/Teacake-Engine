@@ -2089,9 +2089,10 @@ public class PackageManager {
 	}
 
 	/* AOSP ApplicationPackageManager.isAutoRevokeWhitelisted asks the permission manager whether the
-	 * user or installer exempted the app from permission auto-revoke; no exemption is the default. */
+	 * user or installer exempted the app from permission auto-revoke. Nothing takes permissions from an unused app
+	 * here; apps show a warning about it otherwise (Birthday Adapter, APODroid) */
 	public boolean isAutoRevokeWhitelisted() {
-		return false;
+		return true;
 	}
 
 	public Intent getLaunchIntentForPackage(String packageName) {
