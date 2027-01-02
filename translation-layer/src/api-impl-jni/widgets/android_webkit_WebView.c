@@ -147,7 +147,10 @@ static void asset_uri_scheme_request_cb(WebKitURISchemeRequest *request, gpointe
  * reply with a promise). The WebView calls the Java method on a background thread (Chromium's bridge does
  * as well) and hands the answer back through native_finishJavaBridgeCall(), so the main loop keeps running
  * while the page waits. */
-#define JAVA_BRIDGE_SCHEME "atl-javabridge"
+#define JAVA_BRIDGE_SCHEME "atl-javabridge" // also in atl_webext.c
+#define JAVA_BRIDGE_SCRIPT "window.addEventListener('" JAVA_BRIDGE_SCHEME "-call',function(e){e.stopImmediatePropagation();" \
+                           "var r=new XMLHttpRequest();r.open('POST','" JAVA_BRIDGE_SCHEME "://call',false);r.send(e.key);" \
+                           "window.dispatchEvent(new StorageEvent('" JAVA_BRIDGE_SCHEME "-answer',{key:r.responseText}));},true);"
 
 static void java_bridge_reply(WebKitURISchemeRequest *request, const char *answer)
 {
@@ -3534,6 +3537,39 @@ JNIEXPORT void JNICALL Java_android_webkit_CookieManager_native_1setAcceptPolicy
 	g_main_context_invoke(NULL, set_accept_policy_on_main, GINT_TO_POINTER(policy));
 }
 
+/* Puts window.<name> into the page. As a user script it runs after the app's document-start scripts, which may use the object
+ * already (Tauri's do), so those get it from WebView.internalFrameScripts(); the second run then leaves it as it is. */
+static char *java_object_script(JNIEnv *env, jstring name, jstring method_names)
+{
+	return g_strdup_printf(
+	    "(function(){var o={},k=Symbol.for('atl-objects'),d=window[k],i='%s\\n%s';"
+	    "if(!d)Object.defineProperty(window,k,{value:d={}});if(d[i])return;d[i]=1;"
+	    "'%s'.split(',').forEach(function(m){o[m]=function(){"
+	    "var a=['%s',m];for(var i=0;i<arguments.length;i++){var x=arguments[i],t=typeof x;"
+	    "a.push(x===null?'null:':t+':'+(t==='number'||t==='boolean'||t==='string'?String(x):''));}"
+	    "var t='',h=function(e){t=e.key;e.stopImmediatePropagation();};"
+	    "window.addEventListener('" JAVA_BRIDGE_SCHEME "-answer',h,true);"
+	    "try{window.dispatchEvent(new StorageEvent('" JAVA_BRIDGE_SCHEME "-call',{key:a.join('\\u0001')}));}"
+	    "finally{window.removeEventListener('" JAVA_BRIDGE_SCHEME "-answer',h,true);}"
+	    "var v=t.substring(1);"
+	    "switch(t.charAt(0)){case 'e':throw new Error('Error invoking '+m+': '+v);case 'b':return v==='true';"
+	    "case 'd':return Number(v);case 's':return v;case 'n':return null;}};});"
+	    "window['%s']=o;})();",
+	    _CSTRING(name), _CSTRING(method_names), _CSTRING(method_names), _CSTRING(name), _CSTRING(name));
+}
+
+// the scripts of addJavascriptInterface() for WebView.internalFrameScripts()
+JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1javaObjectScript(JNIEnv *env, jclass class, jstring name, jstring method_names)
+{
+	g_autofree char *source = java_object_script(env, name, method_names);
+	return _JSTRING(source);
+}
+
+JNIEXPORT jstring JNICALL Java_android_webkit_WebView_native_1javaBridgeScript(JNIEnv *env, jclass class)
+{
+	return _JSTRING("/*" JAVA_BRIDGE_SCHEME "*/" JAVA_BRIDGE_SCRIPT); // the web process extension runs it in the world of that name
+}
+
 JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1addJavascriptInterface(JNIEnv *env, jobject this, jlong widget_ptr, jstring name, jstring method_names)
 {
 	if (!getenv("ATL_UGLY_ENABLE_WEBVIEW"))
@@ -3547,28 +3583,12 @@ JNIEXPORT void JNICALL Java_android_webkit_WebView_native_1addJavascriptInterfac
 	 * block the bridge. The two talk with events, which reach the listeners of every world before dispatchEvent()
 	 * returns. */
 	if (!g_object_get_data(G_OBJECT(webview), "atl-java-bridge")) {
-		WebKitUserScript *bridge_script = webkit_user_script_new_for_world(
-		    "window.addEventListener('" JAVA_BRIDGE_SCHEME "-call',function(e){e.stopImmediatePropagation();"
-		    "var r=new XMLHttpRequest();r.open('POST','" JAVA_BRIDGE_SCHEME "://call',false);r.send(e.key);"
-		    "window.dispatchEvent(new StorageEvent('" JAVA_BRIDGE_SCHEME "-answer',{key:r.responseText}));},true);",
-		    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, JAVA_BRIDGE_SCHEME, NULL, NULL);
+		WebKitUserScript *bridge_script = webkit_user_script_new_for_world(JAVA_BRIDGE_SCRIPT, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, JAVA_BRIDGE_SCHEME, NULL, NULL);
 		webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(webview), bridge_script);
 		webkit_user_script_unref(bridge_script);
 		g_object_set_data(G_OBJECT(webview), "atl-java-bridge", GINT_TO_POINTER(1));
 	}
-	char *source = g_strdup_printf(
-	    "(function(){var o={};'%s'.split(',').forEach(function(m){o[m]=function(){"
-	    "var a=['%s',m];for(var i=0;i<arguments.length;i++){var x=arguments[i],t=typeof x;"
-	    "a.push(x===null?'null:':t+':'+(t==='number'||t==='boolean'||t==='string'?String(x):''));}"
-	    "var t='',h=function(e){t=e.key;e.stopImmediatePropagation();};"
-	    "window.addEventListener('" JAVA_BRIDGE_SCHEME "-answer',h,true);"
-	    "try{window.dispatchEvent(new StorageEvent('" JAVA_BRIDGE_SCHEME "-call',{key:a.join('\\u0001')}));}"
-	    "finally{window.removeEventListener('" JAVA_BRIDGE_SCHEME "-answer',h,true);}"
-	    "var v=t.substring(1);"
-	    "switch(t.charAt(0)){case 'e':throw new Error('Error invoking '+m+': '+v);case 'b':return v==='true';"
-	    "case 'd':return Number(v);case 's':return v;case 'n':return null;}};});"
-	    "window['%s']=o;})();",
-	    _CSTRING(method_names), _CSTRING(name), _CSTRING(name));
+	char *source = java_object_script(env, name, method_names);
 	WebKitUserScript *script = webkit_user_script_new(source, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
 	webkit_user_content_manager_add_script(webkit_web_view_get_user_content_manager(webview), script);
 	webkit_user_script_unref(script);

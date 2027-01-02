@@ -1446,7 +1446,7 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	}
 	public void setInitialScale(int scaleInPercent) {}
 
-	private final Map<String, Object> javascriptInterfaces = new HashMap<>();
+	private final Map<String, Object> javascriptInterfaces = java.util.Collections.synchronizedMap(new HashMap<>());
 	// like on Android, interface methods are called on a background thread
 	private static ExecutorService javaBridgeExecutor;
 
@@ -1456,10 +1456,14 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		if (isDestroyed())
 			return;
 		javascriptInterfaces.put(name, object);
+		native_addJavascriptInterface(webkitWidget(), name, javascriptMethodNames(object));
+	}
+
+	private String javascriptMethodNames(Object object) {
 		Set<String> methodNames = new LinkedHashSet<>();
 		for (Method method : getJavascriptInterfaceMethods(object))
 			methodNames.add(method.getName());
-		native_addJavascriptInterface(webkitWidget(), name, String.join(",", methodNames));
+		return String.join(",", methodNames);
 	}
 
 	private List<Method> getJavascriptInterfaceMethods(Object object) {
@@ -1905,9 +1909,20 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 		    + "ls.slice().forEach(function(f){f(e);});};"
 		    + "Object.defineProperty(window,name,{value:o,writable:true,configurable:true});});"
 		    + "return function(name,data){if(d[name])d[name](data);};})");
+		boolean objectsAdded = false;
 		for (DocumentStartScript entry : documentStartScripts) {
-			if (entry.matcher.matches(origin))
-				scripts.add(entry.script);
+			if (!entry.matcher.matches(origin))
+				continue;
+			if (!objectsAdded) { // as in Chromium, the objects of addJavascriptInterface() are there before these scripts
+				objectsAdded = true;
+				synchronized (javascriptInterfaces) {
+					if (!javascriptInterfaces.isEmpty())
+						scripts.add(native_javaBridgeScript());
+					for (Map.Entry<String, Object> object : javascriptInterfaces.entrySet())
+						scripts.add(native_javaObjectScript(object.getKey(), javascriptMethodNames(object.getValue())));
+				}
+			}
+			scripts.add(entry.script);
 		}
 		return scripts.size() == 1 && scripts.get(0).isEmpty() ? null : scripts.toArray(new String[0]);
 	}
@@ -2459,6 +2474,8 @@ public class WebView extends android.widget.AbsoluteLayout implements ViewGroup.
 	static native void native_geolocationFailed(long manager, String message);
 	private native void native_postUrl(long widget, String url, byte[] form, String formId);
 	private native void native_reload(long widget);
+	private static native String native_javaObjectScript(String name, String methodNames);
+	private static native String native_javaBridgeScript();
 	private native void native_addJavascriptInterface(long widget, String name, String methodNames);
 	private native void native_evaluateJavascript(long widget, String script, ValueCallback<String> callback);
 	private native void native_finishJavaBridgeCall(long request, String response);

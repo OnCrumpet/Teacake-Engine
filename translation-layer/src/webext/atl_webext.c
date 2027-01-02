@@ -147,14 +147,28 @@ static void window_object_cleared_cb(WebKitScriptWorld *world, WebKitWebPage *pa
 		return;
 	}
 	guint count = g_ascii_strtoull(count_line, NULL, 10);
+	// all of them first: a script's own requests use the same connection
+	g_autoptr(GPtrArray) scripts = g_ptr_array_new_with_free_func(g_free);
 	for (guint i = 0; i < count; i++) {
-		g_autofree char *script = read_record(&error);
+		char *script = read_record(&error);
 		if (!script) {
 			lost_connection(error);
 			return;
 		}
+		g_ptr_array_add(scripts, script);
+	}
+	for (guint i = 0; i < count; i++) {
+		const char *script = scripts->pdata[i];
 		if (!script[0])
 			continue;
+		if (g_str_has_prefix(script, "/*atl-javabridge*/")) { // JAVA_BRIDGE_SCRIPT: in a world where the page's security policy does not hold
+			static WebKitScriptWorld *bridge_world;
+			if (!bridge_world)
+				bridge_world = webkit_script_world_new_with_name("atl-javabridge");
+			g_autoptr(JSCContext) bridge = webkit_frame_get_js_context_for_script_world(frame, bridge_world);
+			g_autoptr(JSCValue) done = jsc_context_evaluate(bridge, script, -1);
+			continue;
+		}
 		g_autoptr(JSCValue) result = jsc_context_evaluate(context, script, -1);
 		g_autoptr(JSCException) exception = jsc_context_get_exception(context);
 		if (exception) {
