@@ -86,7 +86,7 @@ public final class ATLLoadedAppManager {
 			return true;
 		synchronized (load_lock) {
 			for (ATLLoadedApp other : loaded_apps.values()) {
-				if (loader == other.class_loader)
+				if (other.isLoader(loader))
 					return true;
 			}
 		}
@@ -156,15 +156,16 @@ public final class ATLLoadedAppManager {
 			String apk_path = installed_apk_location.getPath();
 			String lib_path = installed_lib_location.isDirectory() ? installed_lib_location.getPath() : null;
 			try {
-				app = ATLLoadedApp.loadFromPath(apk_path, lib_path, apk_path);
+				boolean runs_here = ATLLoadedApp.play_services.contains(packageName);
+				app = ATLLoadedApp.loadOther(apk_path, lib_path, runs_here);
 				setInstalledPaths(app.pkg);
 				app.pkg.applicationInfo.nativeLibraryDir = lib_path;
 				/* like the linker namespace AOSP creates for the class loader (LoadedApk), so that
 				 * System.loadLibrary() from the package's code can load its libraries */
-				if (lib_path != null)
+				if (runs_here && lib_path != null)
 					native_addLibrarySearchPath(lib_path);
 				/* LoadedApk.makePaths(): and the libraries stored uncompressed in the APK */
-				if (app.pkg.applicationInfo.primaryCpuAbi != null)
+				if (runs_here && app.pkg.applicationInfo.primaryCpuAbi != null)
 					native_addLibrarySearchPath(apk_path + "!/lib/" + app.pkg.applicationInfo.primaryCpuAbi);
 				Slog.i(TAG, "loadApplication(\"" + packageName + "\")");
 				loaded_packages.put(packageName, app.pkg);
