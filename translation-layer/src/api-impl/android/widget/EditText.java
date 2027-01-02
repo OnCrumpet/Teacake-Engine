@@ -724,8 +724,13 @@ public class EditText extends TextView {
 	 * editor does not take it as text. Otherwise AOSP's key listener types a new line. */
 	@Override
 	public boolean onKeyDown(int keyCode, KeyEvent event) {
-		if (!isEnter(keyCode) || !isEnabled())
+		if (!isEnter(keyCode) || !isEnabled()) {
+			/* a key that the app made itself (the buttons of a dial pad) writes by the key listener, as on AOSP; GTK
+			 * writes what the keyboard types */
+			if (isEnabled() && !event.atlIsFromGtk() && getKeyListener() != null && getKeyListener().onKeyDown(this, getText(), keyCode, event))
+				return true;
 			return super.onKeyDown(keyCode, event);
+		}
 		if (event.hasNoModifiers()) {
 			if (mOnEditorActionListener != null && (isSingleLine() || isActionOnEnter() ? enterInSingleLine(event)
 			                                                       : mOnEditorActionListener.onEditorAction(this, getActionIdForEnterEvent(), event))) {

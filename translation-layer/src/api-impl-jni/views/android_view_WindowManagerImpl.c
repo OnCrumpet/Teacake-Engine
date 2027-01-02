@@ -176,14 +176,12 @@ static gboolean is_layer(GtkWidget *container)
 
 /* A window that covers the app's and lets every touch through (WindowManagerImpl.isLayer()): in the overlay around the
  * pages, above them. The keys and the focus stay with the page. */
-static void add_layer(GtkWidget *widget, bool overlay)
+static void add_layer(GtkWidget *widget)
 {
 	GtkWidget *layer = g_object_ref_sink(gtk_overlay_new());
 	gtk_overlay_set_child(GTK_OVERLAY(layer), gtk_widget_get_parent(widget));
 	gtk_widget_set_can_focus(layer, FALSE);
 	g_object_set_data(G_OBJECT(layer), "atl-layer", GINT_TO_POINTER(1));
-	if (overlay)
-		g_object_set_data(G_OBJECT(layer), "overlay", GINT_TO_POINTER(1));
 	gtk_overlay_add_overlay(GTK_OVERLAY(gtk_widget_get_parent(activity_pages_stack())), layer);
 }
 
@@ -209,14 +207,15 @@ static GtkWidget *container_of(jlong widget_ptr)
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEnv *env, jclass clazz, jlong widget_ptr, jobject view, jint type, jboolean layer, jboolean touch_modal, jint gravity, jint x, jint y, jint width, jint height)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	bool overlay = type >= FIRST_SYSTEM_WINDOW;
+	/* a layer alone is nothing to open a window for: a night light app that an alarm starts would cover the screen */
+	bool overlay = type >= FIRST_SYSTEM_WINDOW && !layer;
 	if (overlay)
 		activity_overlay_added();
 	if (!window_manager_class)
 		window_manager_class = _REF(clazz);
 	set_window_size(env, widget);
 	if (layer) {
-		add_layer(widget, overlay);
+		add_layer(widget);
 		return;
 	}
 	GtkPopover *popover = GTK_POPOVER(g_object_ref(gtk_popover_new()));
