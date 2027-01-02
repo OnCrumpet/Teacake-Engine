@@ -568,3 +568,100 @@ char *getcwd(char *buf, size_t size)
 		return NULL;
 	return memcpy(buf, shown, needed);
 }
+
+/* The external storage is the app's data folder, so file managers listed the app's own folders (cache, databases, lib)
+ * beside the user's Music and Pictures. They are left out where the folder is listed under its name as the storage; as
+ * /data/data/<package> it is listed whole. */
+static DIR *storage_listings[16];
+
+static bool is_storage(const char *path)
+{
+	static const char *const names[] = {STORAGE, "/sdcard", "/storage/self/primary", "/mnt/sdcard"};
+	for (int i = 0; path && i < G_N_ELEMENTS(names); i++) {
+		size_t len = strlen(names[i]);
+		if (!strncmp(path, names[i], len) && path[len + strspn(path + len, "/")] == '\0')
+			return true;
+	}
+	return false;
+}
+
+static bool is_private(const char *name)
+{
+	static const char *const names[] = {"cache", "code_cache", "databases", "files", "keystore", "lib", "no_backup", "res",
+	                                    "shared_prefs", "user_de"};
+	for (int i = 0; i < G_N_ELEMENTS(names); i++) {
+		if (!strcmp(name, names[i]))
+			return true;
+	}
+	return g_str_has_prefix(name, "app_") || g_str_has_prefix(name, "atl_") || g_str_has_prefix(name, "atl-") ||
+	       g_str_has_prefix(name, ".atl-") || (name[0] == '.' && g_str_has_suffix(name, ".links"));
+}
+
+DIR *opendir(const char *path)
+{
+	REAL(opendir);
+	DIR *dir = real(path);
+	if (dir && shown_count && is_storage(path)) {
+		for (int i = 0; i < G_N_ELEMENTS(storage_listings); i++) {
+			DIR *none = NULL;
+			if (__atomic_compare_exchange_n(&storage_listings[i], &none, dir, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+				break;
+		}
+	}
+	return dir;
+}
+
+static DIR **storage_listing(DIR *dir)
+{
+	for (int i = 0; i < G_N_ELEMENTS(storage_listings); i++) {
+		if (__atomic_load_n(&storage_listings[i], __ATOMIC_ACQUIRE) == dir)
+			return &storage_listings[i];
+	}
+	return NULL;
+}
+
+int closedir(DIR *dir)
+{
+	REAL(closedir);
+	DIR **listing = dir ? storage_listing(dir) : NULL;
+	if (listing)
+		__atomic_store_n(listing, NULL, __ATOMIC_RELEASE);
+	return real(dir);
+}
+
+struct dirent *readdir(DIR *dir)
+{
+	REAL(readdir);
+	struct dirent *entry = real(dir);
+	if (entry && storage_listing(dir)) {
+		while (entry && is_private(entry->d_name))
+			entry = real(dir);
+	}
+	return entry;
+}
+
+struct dirent64 *readdir64(DIR *dir)
+{
+	REAL(readdir64);
+	struct dirent64 *entry = real(dir);
+	if (entry && storage_listing(dir)) {
+		while (entry && is_private(entry->d_name))
+			entry = real(dir);
+	}
+	return entry;
+}
+
+/* java.io.File.list() */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+int readdir64_r(DIR *dir, struct dirent64 *buffer, struct dirent64 **result)
+{
+	REAL(readdir64_r);
+	int error = real(dir, buffer, result);
+	if (!error && *result && storage_listing(dir)) {
+		while (!error && *result && is_private((*result)->d_name))
+			error = real(dir, buffer, result);
+	}
+	return error;
+}
+#pragma GCC diagnostic pop
