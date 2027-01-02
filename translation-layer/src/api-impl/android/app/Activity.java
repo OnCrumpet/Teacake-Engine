@@ -28,6 +28,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.AttributeSet;
 import android.util.DisplayMetrics;
@@ -2654,6 +2655,37 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		return false;
 	}
 
+	/* Unity starts its game thread in onCreate() and tells it once to begin, in a window (multi-window mode)
+	 * already in onStart(). That message is dropped without a word if the thread has not come as far as its
+	 * message loop yet; on a busy computer about 1 start in 3 stayed black (Daggerfall Unity). */
+	private void waitForUnity() {
+		Class<?> c = getClass();
+		while (c != Activity.class && !c.getName().startsWith("com.unity3d.player."))
+			c = c.getSuperclass();
+		if (c == Activity.class)
+			return;
+		long start = SystemClock.uptimeMillis();
+		while (!unityWaitsForMessages() && SystemClock.uptimeMillis() - start < 1000)
+			SystemClock.sleep(1);
+		Slog.i(TAG, "Unity's thread was ready after " + (SystemClock.uptimeMillis() - start) + " ms");
+	}
+
+	private static boolean unityWaitsForMessages() {
+		Thread[] threads = new Thread[Thread.activeCount() + 16];
+		int count = Thread.enumerate(threads);
+		for (int i = 0; i < count; i++) {
+			/* the thread gives itself its name, so until it runs it has Java's own */
+			String name = threads[i].getName();
+			if (!threads[i].getClass().getName().startsWith("com.unity3d.player.")
+			    || !(name.equals("UnityMain") || name.startsWith("Thread-")))
+				continue;
+			StackTraceElement[] stack = threads[i].getStackTrace();
+			if (stack.length == 0 || !stack[0].getMethodName().startsWith("nativePollOnce"))
+				return false;
+		}
+		return true;
+	}
+
 	@Export
 	void performStart() {
 		if (postCreatePending && window != null && window.peekDecorView() != null) {
@@ -2663,6 +2695,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		dispatchActivityPreStarted();
 		mFragments.noteStateNotSaved();
 		mFragments.execPendingActions();
+		if (postCreatePending)
+			waitForUnity();
 		onStart();
 		mFragments.dispatchStart();
 		mFragments.reportLoaderStart();
