@@ -9,6 +9,7 @@
 #include "../../libandroid/choreographer.h"
 #include "../app/android_app_Activity.h"
 #include "../views/AndroidLayout.h"
+#include "../views/android_view_Display.h"
 #include "../widgets/AtlEdit.h"
 #include "../widgets/WrapperWidget.h"
 
@@ -1462,6 +1463,7 @@ JNIEXPORT void JNICALL Java_android_view_View_nativeInvalidate(JNIEnv *env, jcla
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 
 	wrapper_widget_queue_draw(WRAPPER_WIDGET(gtk_widget_get_parent(widget)));
+	display_page_changed(widget);
 }
 
 JNIEXPORT void JNICALL Java_android_view_View_native_1setAnimating(JNIEnv *env, jobject this, jlong widget_ptr, jboolean animating)
@@ -1612,6 +1614,7 @@ JNIEXPORT void JNICALL Java_android_view_View_native_1requestLayout(JNIEnv *env,
 	GtkWidget *widget = GTK_WIDGET(_PTR(widget_ptr));
 
 	atl_safe_gtk_widget_queue_resize(widget);
+	display_page_changed(widget);
 }
 
 /* we kinda need per-widget css */

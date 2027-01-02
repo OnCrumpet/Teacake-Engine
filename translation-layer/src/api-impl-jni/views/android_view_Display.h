@@ -5,5 +5,6 @@
 
 void display_track_rotation(GtkWindow *window);
 void display_track_vsync(GtkWindow *window);
+void display_page_changed(GtkWidget *widget);
 
 #endif

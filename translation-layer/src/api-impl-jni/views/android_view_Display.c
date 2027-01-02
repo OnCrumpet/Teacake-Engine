@@ -175,6 +175,55 @@ static void before_paint_cb(GdkFrameClock *clock, gpointer user_data)
 	atl_show_frames();
 }
 
+/* AOSP's Choreographer runs the layout and the drawing (CALLBACK_TRAVERSAL) after the animations of the same frame, so
+ * an app's next frame always finds the last one laid out. Here GTK does both in a frame of its own, for which the
+ * app's due messages leave no time once a frame took long: then the app's next frame waits for it. (Miniter, a Compose
+ * app, otherwise built its player twice, as its page had no size yet, and lost the player's picture with that) */
+static GdkFrameClock *page_clock; // of the app's window
+static gboolean page_waits;       // a layout or drawing was asked for since the last frame of GTK
+static gboolean frame_held;       // the app's next frame waits for that
+
+void display_page_changed(GtkWidget *widget)
+{
+	if (!page_waits && page_clock && gtk_widget_get_mapped(widget) && gtk_widget_get_frame_clock(widget) == page_clock)
+		page_waits = TRUE;
+}
+
+static void after_paint_cb(GdkFrameClock *clock, gpointer user_data)
+{
+	if (clock != page_clock)
+		return;
+	page_waits = FALSE;
+	if (!frame_held)
+		return;
+	frame_held = FALSE;
+	JNIEnv *env = get_jni_env();
+	J__Choreographer__onPageDrawn(env);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+}
+
+static void page_clock_gone(gpointer data, GObject *clock)
+{
+	if (page_clock == (GdkFrameClock *)clock) {
+		page_clock = NULL;
+		page_waits = FALSE;
+	}
+}
+
+/* true: Choreographer.onPageDrawn() is called after GTK's next frame */
+JNIEXPORT jboolean JNICALL Java_android_view_Choreographer_native_1holdFrame(JNIEnv *env, jclass class)
+{
+	if (!page_waits || !page_clock)
+		return JNI_FALSE;
+	frame_held = TRUE;
+	/* a view that is never drawn (alpha 0) asks for no frame by itself */
+	gdk_frame_clock_request_phase(page_clock, GDK_FRAME_CLOCK_PHASE_PAINT);
+	return JNI_TRUE;
+}
+
 JNIEXPORT jlong JNICALL Java_android_view_Choreographer_native_1nextVsync(JNIEnv *env, jclass class, jlong last, jlong due)
 {
 	return atl_vsync_next(last, due, ATL_VSYNC_PHASE_JAVA);
@@ -215,7 +264,13 @@ void display_track_vsync(GtkWindow *window)
 	if (!surface || g_object_get_data(G_OBJECT(surface), "atl-vsync"))
 		return;
 	g_object_set_data(G_OBJECT(surface), "atl-vsync", surface);
-	g_signal_connect(gdk_surface_get_frame_clock(surface), "before-paint", G_CALLBACK(before_paint_cb), NULL);
+	GdkFrameClock *clock = gdk_surface_get_frame_clock(surface);
+	g_signal_connect(clock, "before-paint", G_CALLBACK(before_paint_cb), NULL);
+	if (!page_clock) {
+		page_clock = clock;
+		g_object_weak_ref(G_OBJECT(clock), page_clock_gone, NULL);
+		g_signal_connect(clock, "after-paint", G_CALLBACK(after_paint_cb), NULL);
+	}
 	g_signal_connect(surface, "enter-monitor", G_CALLBACK(refresh_rate_monitor_cb), NULL);
 	update_refresh_rate(surface);
 }

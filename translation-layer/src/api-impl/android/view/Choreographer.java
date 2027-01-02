@@ -21,6 +21,7 @@ import android.os.Message;
 import android.os.SystemClock;
 //import android.os.SystemProperties;
 import android.util.Log;
+import android.atl.annotation.Export;
 /**
  * Coordinates the timing of animations, input and drawing.
  * <p>
@@ -63,6 +64,7 @@ import android.util.Log;
  * to which the choreographer belongs.
  * </p>
  */
+@Export
 public final class Choreographer {
 	private static final String TAG = "Choreographer";
 	private static final boolean DEBUG = false;
@@ -102,6 +104,8 @@ public final class Choreographer {
 	private static final long NANOS_PER_MS = 1000000;
 	private static final int MSG_DO_FRAME = 0;
 	private static final int MSG_DO_SCHEDULE_VSYNC = 1;
+	private static final int MSG_HOLD_ENDS = 3;
+	private static final int MSG_HELD_FRAME = 4;
 	private static final int MSG_DO_SCHEDULE_CALLBACK = 2;
 	// All frame callbacks posted by applications have this token.
 	private static final Object FRAME_CALLBACK_TOKEN = new Object() {
@@ -443,6 +447,38 @@ public final class Choreographer {
 			mHandler.sendMessageAtTime(msg, nextFrameTime);
 		}
 	}
+	private static native boolean native_holdFrame();
+
+	/* A window out of sight may get no frames at all (Wayland): the app's frames go on without them after this time */
+	private static final int HOLD_LIMIT_MS = 100;
+	private static boolean sFrameHeld, sWindowStands;
+
+	/* AOSP lays out and draws the views in the frame that changed them, before the next one begins; here GTK does, and
+	 * the main thread's next frame waits for it. */
+	private boolean holdFrame() {
+		if (this != sMainInstance || sWindowStands || !native_holdFrame())
+			return false;
+		sFrameHeld = true;
+		Message msg = mHandler.obtainMessage(MSG_HOLD_ENDS);
+		msg.setAsynchronous(true);
+		mHandler.sendMessageDelayed(msg, HOLD_LIMIT_MS);
+		return true;
+	}
+
+	/* after a frame of GTK that holdFrame() waited for */
+	@Export
+	static void onPageDrawn() {
+		if (!sFrameHeld) {
+			sWindowStands = false;
+			return;
+		}
+		sFrameHeld = false;
+		sMainInstance.mHandler.removeMessages(MSG_HOLD_ENDS);
+		Message msg = sMainInstance.mHandler.obtainMessage(MSG_HELD_FRAME);
+		msg.setAsynchronous(true);
+		sMainInstance.mHandler.sendMessage(msg);
+	}
+
 	void doFrame(long frameTimeNanos, int frame) {
 		final long startNanos;
 		synchronized (mLock) {
@@ -647,6 +683,17 @@ public final class Choreographer {
 		public void handleMessage(Message msg) {
 			switch (msg.what) {
 				case MSG_DO_FRAME:
+					if (!holdFrame())
+						doFrame(mNextFrameTimeNanos, 0);
+					break;
+				case MSG_HELD_FRAME: // not held again, whatever asked for a drawing since
+					doFrame(mNextFrameTimeNanos, 0);
+					break;
+				case MSG_HOLD_ENDS:
+					/* frame_held stays set, so the window's next frame is heard of (onPageDrawn()) */
+					sFrameHeld = false;
+					sWindowStands = true;
+					Log.i(TAG, "The window draws no frames, the app's go on without them");
 					doFrame(mNextFrameTimeNanos, 0);
 					break;
 				case MSG_DO_SCHEDULE_VSYNC:
