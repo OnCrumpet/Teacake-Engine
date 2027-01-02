@@ -1585,7 +1585,7 @@ public class Intent implements Parcelable {
 	}
 
 	public String resolveTypeIfNeeded(ContentResolver resolver) {
-		return type;
+		return component != null ? type : resolveType(resolver);
 	}
 
 	public Set<String> getCategories() {

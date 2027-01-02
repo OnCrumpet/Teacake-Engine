@@ -322,10 +322,17 @@ public final class Bitmap implements Parcelable {
 		if ((usage & android.hardware.HardwareBuffer.USAGE_PROTECTED_CONTENT) != 0) {
 			throw new IllegalArgumentException("Bitmap is not compatible with protected buffers");
 		}
-		long texture = native_wrap_hardware_buffer(hardwareBuffer);
-		if (texture == 0)
-			return null;
-		Bitmap bitmap = new Bitmap(texture, Config.HARDWARE);
+		Bitmap picture = hardwareBuffer.atl_picture(false);
+		Bitmap bitmap;
+		if (picture != null) {
+			bitmap = picture.copy(Config.ARGB_8888, false);
+			bitmap.config = Config.HARDWARE;
+		} else {
+			long texture = native_wrap_hardware_buffer(hardwareBuffer);
+			if (texture == 0)
+				return null;
+			bitmap = new Bitmap(texture, Config.HARDWARE);
+		}
 		bitmap.mutable = false;
 		bitmap.hardwareBuffer = hardwareBuffer.atl_dup();
 		return bitmap;

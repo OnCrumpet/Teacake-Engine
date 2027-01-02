@@ -2104,9 +2104,9 @@ public class PackageManager {
 		}
 		for (PackageParser.Activity activity : pkg.activities) {
 			for (PackageParser.IntentInfo intent : activity.intents) {
-				Slog.i(TAG, intent.toString());
-				if (intent.hasCategory("android.intent.category.LAUNCHER")) {
-					return new Intent("android.intent.action.MAIN", null).setComponent(new ComponentName(packageName, activity.className));
+				if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+					return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
+					    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setComponent(new ComponentName(packageName, activity.className));
 				}
 			}
 		}
@@ -2370,7 +2370,13 @@ public class PackageManager {
 	 */
 	public ServiceInfo getServiceInfo(ComponentName component,
 	                                  int flags) throws NameNotFoundException {
-		for (PackageParser.Service s : ATLLoadedApp.getPrimaryApplication().pkg.services) {
+		PackageParser.Package pkg = ATLLoadedApp.getPrimaryApplication().pkg;
+		if (android.atl.ATLPartner.is(component.getPackageName())) {
+			pkg = ATLLoadedAppManager.getPackageFromPackageName(component.getPackageName());
+			if (pkg == null)
+				throw new NameNotFoundException(component.toString());
+		}
+		for (PackageParser.Service s : pkg.services) {
 			if (s.className.equals(component.getClassName())) {
 				return s.info;
 			}
@@ -2604,6 +2610,11 @@ public class PackageManager {
 		    && android.hardware.camera2.impl.ExternalCameraDevice.needsQuestion();
 	}
 
+	/** @hide ATL: whether the app may know of another installed one */
+	public boolean atlSees(String packageName) {
+		return ATLLoadedAppManager.getPackageFromPackageName(packageName) != null;
+	}
+
 	public int checkPermission(String permName, String pkgName) {
 		if (deniedByUser(permName) || android.atl.AskedPermission.missing(permName))
 			return PERMISSION_DENIED;
@@ -2670,7 +2681,9 @@ public class PackageManager {
 			case "android.permission.READ_PHONE_NUMBERS":
 				return ATLLoadedApp.getPrimaryApplication().pkg.requestedPermissions.contains(permName) && hasSystemFeature(FEATURE_TELEPHONY)
 				    ? PERMISSION_GRANTED : PERMISSION_DENIED;
-			/* the app's own calendar and contacts (ATLPersonalProvider), nothing of the user's */
+			/* the app's own calendar, contacts and call log (ATLPersonalProvider), nothing of the user's */
+			case "android.permission.READ_CALL_LOG":
+			case "android.permission.WRITE_CALL_LOG":
 			case "android.permission.READ_CALENDAR":
 			case "android.permission.WRITE_CALENDAR":
 			case "android.permission.READ_CONTACTS":
@@ -2866,7 +2879,10 @@ public class PackageManager {
 	 * @see #SIGNATURE_UNKNOWN_PACKAGE
 	 */
 	public int checkSignatures(String pkg1, String pkg2) {
-		return -1;
+		PackageParser.Package a = ATLLoadedAppManager.getPackageFromPackageName(pkg1), b = ATLLoadedAppManager.getPackageFromPackageName(pkg2);
+		if (a == null || b == null)
+			return SIGNATURE_UNKNOWN_PACKAGE;
+		return a == b || android.atl.ATLPartner.sameSigner(a, b) ? SIGNATURE_MATCH : SIGNATURE_NO_MATCH;
 	}
 
 	/**
@@ -2890,7 +2906,10 @@ public class PackageManager {
 	 * @see #SIGNATURE_UNKNOWN_PACKAGE
 	 */
 	public int checkSignatures(int uid1, int uid2) {
-		return -1;
+		if (uid1 == uid2)
+			return SIGNATURE_MATCH;
+		String[] a = getPackagesForUid(uid1), b = getPackagesForUid(uid2);
+		return a == null || b == null ? SIGNATURE_UNKNOWN_PACKAGE : checkSignatures(a[0], b[0]);
 	}
 
 	/**
@@ -2907,6 +2926,9 @@ public class PackageManager {
 	 * id, or null if there are no known packages with the given id.
 	 */
 	public String[] getPackagesForUid(int uid) {
+		List<String> others = android.atl.ATLPartner.namesOf(uid);
+		if (!others.isEmpty())
+			return others.toArray(new String[0]);
 		// ATL runs the app and Play Services in one process under one uid (Binder.getCallingUid());
 		// like packages sharing a uid on AOSP, all of them belong to it
 		PackageParser.Package primary = ATLLoadedApp.getPrimaryApplication().pkg;
@@ -2935,6 +2957,9 @@ public class PackageManager {
 	public String getNameForUid(int uid) {
 		// as PackageManagerService: "<sharedUserId>:<uid>" for a uid shared by packages, the package name for
 		// a uid of one package, null for a uid not assigned
+		List<String> others = android.atl.ATLPartner.namesOf(uid);
+		if (!others.isEmpty())
+			return others.get(0);
 		PackageParser.Package primary = ATLLoadedApp.getPrimaryApplication().pkg;
 		if (uid != primary.applicationInfo.uid)
 			return null;
@@ -3195,6 +3220,9 @@ public class PackageManager {
 		List<ResolveInfo> own = ownActivities(intent, flags);
 		if (!own.isEmpty())
 			return own.get(0);
+		own = otherActivities(intent, flags, true);
+		if (!own.isEmpty())
+			return own.get(0);
 		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
 		if (system == null)
 			return null;
@@ -3206,13 +3234,66 @@ public class PackageManager {
 	/* AOSP ComponentResolver.ActivityIntentResolver.newResult() and IntentResolver.queryIntent(): the app's activities whose
 	 * intent filters match, best first (RESOLVE_PRIORITY_SORTER) */
 	private List<ResolveInfo> ownActivities(Intent intent, int flags) {
-		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
 		PackageParser.Package pkg = ATLLoadedApp.getPrimaryApplication().pkg;
-		if (intent.getComponent() == null && intent.getPackage() != null && !intent.getPackage().equals(pkg.packageName)) {
-			pkg = ATLLoadedAppManager.getPackageFromPackageName(intent.getPackage());
+		String other = android.atl.ATLPartner.of(intent);
+		if (other != null || (intent.getComponent() == null && intent.getPackage() != null && !intent.getPackage().equals(pkg.packageName))) {
+			pkg = ATLLoadedAppManager.getPackageFromPackageName(other != null ? other : intent.getPackage());
 			if (pkg == null)
-				return list;
+				return new ArrayList<ResolveInfo>();
 		}
+		return activitiesOf(pkg, intent, flags);
+	}
+
+	/* schemes that programs of the desktop take; the user's choice among them counts */
+	private static final Set<String> desktop_schemes = new HashSet<String>(Arrays.asList(
+	    "http", "https", "ftp", "sftp", "ssh", "smb", "file", "content", "data", "about", "android.resource", "package", "market", "mailto", "tel", "geo",
+	    "sms", "smsto", "mms", "mmsto", "magnet", "xmpp", "sip", "sips", "irc", "ircs", "matrix", "webcal", "rtsp", "rtmp", "rtp", "mms", "udp", "intent"));
+
+	/* a link with a scheme of an app's own, such as unifiedpush://link */
+	private static boolean isLinkToApp(Intent intent) {
+		return Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getScheme() != null && !desktop_schemes.contains(intent.getScheme());
+	}
+
+	/* what a launcher lists */
+	private static boolean isMenuEntry(Intent intent) {
+		return Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER);
+	}
+
+	/* those of the other installed apps, for what only apps know: what Android has an app for is the desktop's here */
+	private static List<ResolveInfo> otherActivities(Intent intent, int flags, boolean visible_only) {
+		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
+		if (intent.getComponent() != null || intent.getPackage() != null || intent.getAction() == null
+		    || (intent.getAction().startsWith("android.") && !isLinkToApp(intent) && !(visible_only && isMenuEntry(intent))))
+			return list;
+		for (String name : ATLLoadedAppManager.getInstalledPackageNames(visible_only)) {
+			if (!android.atl.ATLPartner.is(name) || !ATLLoadedAppManager.mayTake(name, intent))
+				continue;
+			PackageParser.Package pkg = ATLLoadedAppManager.getInstalledPackage(name);
+			if (pkg != null)
+				list.addAll(activitiesOf(pkg, intent, flags));
+		}
+		return list;
+	}
+
+	/** @hide ATL: the activity of another app that startActivity() opens for the intent, null if there is none */
+	public ComponentName atlOtherActivity(Intent intent) {
+		String name = android.atl.ATLPartner.of(intent);
+		PackageParser.Package pkg = name != null ? ATLLoadedAppManager.getInstalledPackage(name) : null;
+		List<ResolveInfo> list = pkg != null ? activitiesOf(pkg, intent, MATCH_DEFAULT_ONLY) : otherActivities(intent, MATCH_DEFAULT_ONLY, false);
+		return list.isEmpty() ? null : new ComponentName(list.get(0).activityInfo.packageName, list.get(0).activityInfo.name);
+	}
+
+	/** @hide ATL: for an intent that nothing takes. One of an app's own making ends in an exception as on Android, and the
+	 * caller says what has to be installed; one of Android's is only logged, since there an app of the system takes it */
+	public static void atlNotHandled(Intent intent) {
+		String action = intent.getAction();
+		if (intent.getComponent() == null && action != null && !action.startsWith("android.") && !action.startsWith("com.android."))
+			throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
+	}
+
+	private static List<ResolveInfo> activitiesOf(PackageParser.Package pkg, Intent intent, int flags) {
+		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
+		boolean other = android.atl.ATLPartner.is(pkg.packageName);
 		if (intent.getComponent() == null && intent.getSelector() != null)
 			intent = intent.getSelector();
 		for (PackageParser.Activity activity : pkg.activities) {
@@ -3224,7 +3305,7 @@ public class PackageManager {
 				list.add(info);
 				break;
 			}
-			if (!atlIsComponentEnabled(activity.info, flags))
+			if (!atlIsComponentEnabled(activity.info, flags) || (other && !activity.info.exported))
 				continue;
 			ResolveInfo best = null;
 			for (PackageParser.IntentInfo filter : activity.intents) {
@@ -3282,6 +3363,14 @@ public class PackageManager {
 		info.exported = true;
 		info.applicationInfo = new ApplicationInfo();
 		info.applicationInfo.packageName = info.packageName;
+		/* the name that apps show on a button */
+		if (info.name.equals("atl.browser"))
+			info.nonLocalizedLabel = "Browser";
+		else if (info.name.equals("atl.home"))
+			info.nonLocalizedLabel = "Home";
+		else if (info.name.equals("atl.desktop"))
+			info.nonLocalizedLabel = "Desktop app";
+		info.applicationInfo.nonLocalizedLabel = info.nonLocalizedLabel;
 		return info;
 	}
 
@@ -3309,6 +3398,8 @@ public class PackageManager {
 
 	/** @hide ATL: the activity of the app itself that startActivity() opens for the intent, null if there is none */
 	public String atlOwnActivity(Intent intent) {
+		if (android.atl.ATLPartner.of(intent) != null)
+			return null;
 		List<ResolveInfo> own = ownActivities(intent, MATCH_DEFAULT_ONLY);
 		return own.isEmpty() ? null : own.get(0).activityInfo.name;
 	}
@@ -3337,7 +3428,7 @@ public class PackageManager {
 
 	/** @hide ATL: whether an activity of the app itself takes the intent */
 	public boolean isOwnActivity(Intent intent) {
-		return !ownActivities(intent, 0).isEmpty();
+		return android.atl.ATLPartner.of(intent) == null && !ownActivities(intent, 0).isEmpty();
 	}
 
 	/**
@@ -3398,6 +3489,7 @@ public class PackageManager {
 		/* AOSP ApplicationPackageManager.queryIntentActivities() returns ParceledListSlice.getList(), which the app
 		 * process unparcels into a new ArrayList (BaseParceledListSlice); apps cast to ArrayList and modify it */
 		List<ResolveInfo> list = ownActivities(intent, flags);
+		list.addAll(otherActivities(intent, flags, true));
 		ActivityInfo system = intent.getComponent() == null ? systemActivity(intent) : null;
 		if (system != null) {
 			ResolveInfo info = new ResolveInfo();
@@ -3514,22 +3606,21 @@ public class PackageManager {
 	 */
 	public List<ResolveInfo> queryBroadcastReceivers(Intent intent,
 	                                                 int flags) {
-		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction())) {
-			ResolveInfo ri = new ResolveInfo();
-			ri.activityInfo.exported = true;
-			/* a modifiable ArrayList as AOSP's ParceledListSlice.getList(), like queryIntentActivities() */
-			return new ArrayList<ResolveInfo>(Arrays.asList(ri));
-		}
-		/* like queryIntentServices(): the receivers of the component's, the intent's or every visible package */
+		/* like queryIntentServices(): the receivers of the component's, the intent's or every visible package, in a
+		 * modifiable ArrayList as AOSP's ParceledListSlice.getList() */
 		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
 		String packageName = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
 		List<String> packageNames = packageName != null ? Collections.singletonList(packageName)
 		                                                : ATLLoadedAppManager.getInstalledPackageNames();
 		for (String name : packageNames) {
+			if (intent.getComponent() == null && !ATLLoadedAppManager.mayTake(name, intent))
+				continue;
 			PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(name);
 			if (pkg == null)
 				continue;
 			for (PackageParser.Activity r : pkg.receivers) {
+				if (!r.info.exported && android.atl.ATLPartner.is(name))
+					continue;
 				/* AntennaPod has an old and a new receiver for media buttons, one of them switched off; Media3 wants one */
 				if (!atlIsComponentEnabled(r.info, flags))
 					continue;
@@ -3545,6 +3636,12 @@ public class PackageManager {
 					list.add(ri);
 				}
 			}
+		}
+		/* push messages through the desktop's own service (KDE's) */
+		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction()) && Context.atlHasDesktopPush()) {
+			ResolveInfo ri = new ResolveInfo();
+			ri.activityInfo.exported = true;
+			list.add(ri);
 		}
 		return list;
 	}
@@ -3613,11 +3710,13 @@ public class PackageManager {
 		List<String> packageNames = packageName != null ? Collections.singletonList(packageName)
 		                                                : ATLLoadedAppManager.getInstalledPackageNames();
 		for (String name : packageNames) {
+			if (intent.getComponent() == null && !ATLLoadedAppManager.mayTake(name, intent))
+				continue;
 			PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(name);
 			if (pkg == null)
 				continue;
 			for (Service s : pkg.services) {
-				if (!atlIsComponentEnabled(s.info, flags))
+				if (!atlIsComponentEnabled(s.info, flags) || (!s.info.exported && android.atl.ATLPartner.is(name)))
 					continue;
 				boolean match = s.getComponentName().equals(intent.getComponent());
 				for (ServiceIntentInfo intentinfo : s.intents) {
@@ -3713,6 +3812,8 @@ public class PackageManager {
 		}
 
 		PackageParser.Provider provider = ATLLoadedAppManager.findForeignProvider(authority);
+		if (provider == null)
+			provider = android.atl.ATLPartner.findProvider(authority);
 		if (provider != null) {
 			return provider.info;
 		}

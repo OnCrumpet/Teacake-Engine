@@ -1040,15 +1040,22 @@ VkResult bionic_vkCreateInstance(VkInstanceCreateInfo *pCreateInfo, const VkAllo
 
 	/* the host knows no Android surface; its loader refuses an extension it does not know */
 	VkInstanceCreateInfo create_info = *pCreateInfo;
-	const char **enabled_exts = g_new(const char *, pCreateInfo->enabledExtensionCount + 3);
-	const char *host_exts[] = {"VK_KHR_wayland_surface", "VK_KHR_xlib_surface", "VK_KHR_surface"};
+	/* the host's surfaces, and what vulkan_swapchain.c needs to share images and fences with GTK */
+	static const char *const host_exts[] = {
+		"VK_KHR_wayland_surface", "VK_KHR_xlib_surface", "VK_KHR_surface", "VK_KHR_get_physical_device_properties2",
+		"VK_KHR_external_memory_capabilities", "VK_KHR_external_semaphore_capabilities", "VK_KHR_external_fence_capabilities",
+	};
+	const char **enabled_exts = g_new(const char *, pCreateInfo->enabledExtensionCount + G_N_ELEMENTS(host_exts));
 	uint32_t count = 0;
 	for (uint32_t i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
 		const char *name = pCreateInfo->ppEnabledExtensionNames[i];
-		if (strcmp(name, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME) && strcmp(name, VK_KHR_SURFACE_EXTENSION_NAME))
+		gboolean ours = !strcmp(name, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+		for (size_t k = 0; k < G_N_ELEMENTS(host_exts); k++)
+			ours |= !strcmp(name, host_exts[k]);
+		if (!ours)
 			enabled_exts[count++] = name;
 	}
-	for (int i = 0; i < 3; i++)
+	for (size_t i = 0; i < G_N_ELEMENTS(host_exts); i++)
 		enabled_exts[count++] = host_exts[i];
 	create_info.enabledExtensionCount = count;
 	create_info.ppEnabledExtensionNames = enabled_exts;

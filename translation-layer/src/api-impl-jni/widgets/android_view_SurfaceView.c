@@ -4,6 +4,7 @@
 #include "../util.h"
 
 #include "../../libandroid/choreographer.h"
+#include "../../libandroid/frame_stream.h"
 #include "WrapperWidget.h"
 #include "marshal.h"
 
@@ -297,6 +298,7 @@ static gboolean update_surface(GtkWidget *dummy)
 		atl_main_thread_in_app(true);
 		if (!d->created) {
 			d->created = TRUE;
+			frame_stream_prepare(gtk_widget_get_display(dummy));
 			J__SurfaceView__surfaceCreated(env, view);
 		}
 		if (d->width != width || d->height != height) {

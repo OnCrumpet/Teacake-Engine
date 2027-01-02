@@ -1,5 +1,6 @@
 package android.view.accessibility;
 
+import android.content.pm.ServiceInfo;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -75,6 +76,14 @@ public class AccessibilityManager {
 	 * the list is empty; ATL has no accessibility services */
 	public List<AccessibilityServiceInfo> getInstalledAccessibilityServiceList() {
 		return Collections.emptyList();
+	}
+
+	public List<ServiceInfo> getAccessibilityServiceList() {
+		return Collections.emptyList();
+	}
+
+	public boolean isAudioDescriptionRequested() {
+		return false;
 	}
 
 	public boolean addAccessibilityStateChangeListener(AccessibilityStateChangeListener listener) {

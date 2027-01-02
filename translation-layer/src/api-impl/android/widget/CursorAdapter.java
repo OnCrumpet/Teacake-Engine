@@ -36,7 +36,7 @@ import android.view.ViewGroup;
  * not work if the merged Cursors have overlapping values in their "_id"
  * columns.
  */
-public abstract class CursorAdapter extends BaseAdapter implements Filterable, CursorFilter.CursorFilterClient {
+public abstract class CursorAdapter extends BaseAdapter implements Filterable, CursorFilter.CursorFilterClient, ThemedSpinnerAdapter {
 	/**
 	 * This field should be made private, so it is hidden from the SDK.
 	 * {@hide}

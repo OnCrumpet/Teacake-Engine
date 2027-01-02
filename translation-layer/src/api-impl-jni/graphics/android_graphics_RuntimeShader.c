@@ -17,6 +17,9 @@
  * a context. The picture comes back as a GdkTexture in main memory, so that every renderer can draw it. */
 
 #define GL_FUNCTIONS(F) \
+	F(BINDATTRIBLOCATION, BindAttribLocation) F(BINDBUFFER, BindBuffer) F(BLENDFUNC, BlendFunc) F(BUFFERDATA, BufferData) F(CLEAR, Clear) \
+	F(CLEARCOLOR, ClearColor) F(DISABLE, Disable) F(DISABLEVERTEXATTRIBARRAY, DisableVertexAttribArray) F(DRAWELEMENTS, DrawElements) \
+	F(ENABLE, Enable) F(ENABLEVERTEXATTRIBARRAY, EnableVertexAttribArray) F(GENBUFFERS, GenBuffers) F(VERTEXATTRIBPOINTER, VertexAttribPointer) \
 	F(ACTIVETEXTURE, ActiveTexture) F(ATTACHSHADER, AttachShader) F(BINDFRAMEBUFFER, BindFramebuffer) F(BINDTEXTURE, BindTexture) \
 	F(BINDVERTEXARRAY, BindVertexArray) F(COMPILESHADER, CompileShader) F(CREATEPROGRAM, CreateProgram) F(CREATESHADER, CreateShader) \
 	F(DELETESHADER, DeleteShader) F(DRAWARRAYS, DrawArrays) F(FRAMEBUFFERTEXTURE2D, FramebufferTexture2D) F(GENFRAMEBUFFERS, GenFramebuffers) \
@@ -48,7 +51,18 @@ struct input {
 	gboolean linear;
 };
 
+/* the triangles of android.graphics.Mesh */
+struct mesh {
+	const char *vertex_shader;
+	jint attributes[16]; // type of MeshSpecification, offset
+	int attribute_count, stride;
+	const void *vertices, *indices;
+	int vertex_count, index_count;
+	gboolean strip;
+};
+
 struct job {
+	const struct mesh *mesh; // or NULL for the whole area
 	const char *source;
 	int width, height;
 	float origin[2], scale[2];
@@ -77,7 +91,7 @@ static const char *const vertex_source =
 
 /* the functions that AGSL has and GLSL has not. The pixels are cairo's, B G R A in memory */
 static const char *const prelude =
-	"uniform vec2 atl_origin;\nuniform vec2 atl_scale;\nout vec4 atl_color;\n"
+	"uniform vec2 atl_origin;\nuniform vec2 atl_scale;\n"
 	EACH_TYPE("T atl_saturate(T x) { return clamp(x, 0., 1.); }")
 	"vec4 atl_unpremul(vec4 c) { return vec4(c.rgb / max(c.a, 0.0001), c.a); }\n"
 	"vec3 atl_toLinearSrgb(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }\n"
@@ -88,7 +102,7 @@ static const char *const prelude =
 	"	return textureLod(s, q / size.xy, 0.).bgra;\n"
 	"}\n#line 1\n";
 static const char *const postlude =
-	"\nvoid main() { atl_color = clamp(atl_main(atl_origin + gl_FragCoord.xy / atl_scale), 0., 1.).bgra; }\n";
+	"\nout vec4 atl_color;\nvoid main() { atl_color = clamp(atl_main(atl_origin + gl_FragCoord.xy / atl_scale), 0., 1.).bgra; }\n";
 
 static gboolean es;
 
@@ -108,20 +122,27 @@ static GLuint compile(GLenum type, const char *const *parts, int count)
 }
 
 /* 0 for a program that does not compile */
-static GLuint program_for(const char *source)
+static GLuint program_for(const struct mesh *mesh, const char *source)
 {
 	static GHashTable *programs;
 	gpointer known;
 	if (!programs)
 		programs = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
-	if (g_hash_table_lookup_extended(programs, source, NULL, &known))
+	g_autofree char *key = g_strconcat(mesh ? mesh->vertex_shader : "", source, NULL);
+	if (g_hash_table_lookup_extended(programs, key, NULL, &known))
 		return GPOINTER_TO_UINT(known);
 	const char *header = es ? es_header : gl_header;
-	GLuint vertex = compile(GL_VERTEX_SHADER, (const char *const[]){header, vertex_source}, 2);
+	GLuint vertex = mesh ? compile(GL_VERTEX_SHADER, (const char *const[]){header, prelude, mesh->vertex_shader}, 3)
+	                     : compile(GL_VERTEX_SHADER, (const char *const[]){header, vertex_source}, 2);
 	GLuint fragment = compile(GL_FRAGMENT_SHADER, (const char *const[]){header, prelude, source, postlude}, 4);
 	GLuint program = glCreateProgram();
 	glAttachShader(program, vertex);
 	glAttachShader(program, fragment);
+	for (int i = 0; mesh && i < mesh->attribute_count; i++) {
+		char name[16];
+		snprintf(name, sizeof(name), "atl_in%d", i);
+		glBindAttribLocation(program, i, name);
+	}
 	glLinkProgram(program);
 	glDeleteShader(vertex);
 	glDeleteShader(fragment);
@@ -129,7 +150,7 @@ static GLuint program_for(const char *source)
 	glGetProgramiv(program, GL_LINK_STATUS, &ok);
 	if (!ok)
 		program = 0;
-	g_hash_table_insert(programs, g_strdup(source), GUINT_TO_POINTER(program));
+	g_hash_table_insert(programs, g_steal_pointer(&key), GUINT_TO_POINTER(program));
 	return program;
 }
 
@@ -234,11 +255,45 @@ static void set_input(GLuint program, int unit, const struct input *input)
 	glUniform4f(glGetUniformLocation(program, size), width, height, input->tile[0] == 3, input->tile[1] == 3);
 }
 
+/* each triangle over those before it, as on Android */
+static void draw_mesh(const struct mesh *mesh)
+{
+	static GLuint buffers[2];
+	GLenum mode = mesh->strip ? GL_TRIANGLE_STRIP : GL_TRIANGLES;
+	if (!buffers[0])
+		glGenBuffers(2, buffers);
+	glClearColor(0, 0, 0, 0);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)mesh->vertex_count * mesh->stride, mesh->vertices, GL_STREAM_DRAW);
+	for (int i = 0; i < mesh->attribute_count; i++) {
+		int type = mesh->attributes[2 * i];
+		const void *offset = (const void *)(gintptr)mesh->attributes[2 * i + 1];
+		if (type == 4) // UBYTE4
+			glVertexAttribPointer(i, 4, GL_UNSIGNED_BYTE, GL_TRUE, mesh->stride, offset);
+		else
+			glVertexAttribPointer(i, type + 1, GL_FLOAT, GL_FALSE, mesh->stride, offset);
+		glEnableVertexAttribArray(i);
+	}
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+	if (mesh->indices) {
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)mesh->index_count * 2, mesh->indices, GL_STREAM_DRAW);
+		glDrawElements(mode, mesh->index_count, GL_UNSIGNED_SHORT, NULL);
+	} else {
+		glDrawArrays(mode, 0, mesh->vertex_count);
+	}
+	glDisable(GL_BLEND);
+	for (int i = 0; i < mesh->attribute_count; i++)
+		glDisableVertexAttribArray(i);
+}
+
 static void run(struct job *job)
 {
 	static GLuint target;
 	static int target_width, target_height;
-	GLuint program = program_for(job->source);
+	GLuint program = program_for(job->mesh, job->source);
 	if (!program)
 		return;
 	if (!target)
@@ -261,7 +316,10 @@ static void run(struct job *job)
 	for (int i = 0; i < job->input_count; i++)
 		set_input(program, i, &job->inputs[i]);
 	glViewport(0, 0, job->width, job->height);
-	glDrawArrays(GL_TRIANGLES, 0, 3);
+	if (job->mesh)
+		draw_mesh(job->mesh);
+	else
+		glDrawArrays(GL_TRIANGLES, 0, 3);
 	job->pixels = g_try_malloc((gsize)job->width * job->height * 4);
 	if (job->pixels)
 		glReadPixels(0, 0, job->width, job->height, GL_RGBA, GL_UNSIGNED_BYTE, job->pixels);
@@ -292,7 +350,8 @@ static gpointer work(gpointer data)
 /* the picture of the shader for width x height pixels from the origin on, 0 if it cannot be drawn */
 JNIEXPORT jlong JNICALL Java_android_graphics_RuntimeShader_native_1render(JNIEnv *env, jclass class, jstring source, jint width, jint height,
                                                                          jfloat x, jfloat y, jfloat scale_x, jfloat scale_y, jobjectArray names, jobjectArray values,
-                                                                         jobjectArray input_names, jlongArray surfaces, jfloatArray matrices, jintArray tiles)
+                                                                         jobjectArray input_names, jlongArray surfaces, jfloatArray matrices, jintArray tiles, jstring vertex_shader, jintArray attributes,
+                                                                         jint stride, jobject vertices, jint vertex_count, jobject indices, jint index_count, jint mode)
 {
 	struct uniform uniforms[(*env)->GetArrayLength(env, names) + 1];
 	struct input inputs[MAX_INPUTS] = {0};
@@ -333,6 +392,15 @@ JNIEXPORT jlong JNICALL Java_android_graphics_RuntimeShader_native_1render(JNIEn
 	}
 	const char *utf = (*env)->GetStringUTFChars(env, source, NULL);
 	job.source = utf;
+	struct mesh mesh = {.stride = stride, .vertex_count = vertex_count, .index_count = index_count, .strip = mode};
+	if (vertex_shader) {
+		mesh.vertex_shader = (*env)->GetStringUTFChars(env, vertex_shader, NULL);
+		mesh.attribute_count = MIN((*env)->GetArrayLength(env, attributes) / 2, 8);
+		(*env)->GetIntArrayRegion(env, attributes, 0, 2 * mesh.attribute_count, mesh.attributes);
+		mesh.vertices = (*env)->GetDirectBufferAddress(env, vertices);
+		mesh.indices = indices ? (*env)->GetDirectBufferAddress(env, indices) : NULL;
+		job.mesh = &mesh;
+	}
 
 	g_mutex_lock(&mutex);
 	if (!thread)
@@ -350,6 +418,8 @@ JNIEXPORT jlong JNICALL Java_android_graphics_RuntimeShader_native_1render(JNIEn
 	g_mutex_unlock(&mutex);
 
 	(*env)->ReleaseStringUTFChars(env, source, utf);
+	if (vertex_shader)
+		(*env)->ReleaseStringUTFChars(env, vertex_shader, mesh.vertex_shader);
 	for (int i = 0; i < job.uniform_count; i++) {
 		g_free(uniforms[i].name);
 		g_free(uniforms[i].values);

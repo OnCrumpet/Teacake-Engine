@@ -48,7 +48,11 @@ public final class ImageDecoder implements AutoCloseable {
 		android.content.res.Resources mResources;
 		int mDensity = Bitmap.DENSITY_NONE;
 
+		/* from the start each time */
 		abstract InputStream open() throws IOException;
+
+		/* after an image was made of it */
+		void done() {}
 	}
 
 	private static class ByteArraySource extends Source {
@@ -99,6 +103,67 @@ public final class ImageDecoder implements AutoCloseable {
 				throw e;
 			} catch (Exception e) {
 				throw new IOException(e);
+			}
+		}
+	}
+
+	/* As in AOSP the file is asked for once per image and closed after it; Coil gives the same descriptor each time. */
+	private static class DescriptorSource extends Source {
+		private final java.util.concurrent.Callable<android.content.res.AssetFileDescriptor> mOpener;
+		private android.content.res.AssetFileDescriptor mFile;
+		private long mStart;
+		private byte[] mData; // of a pipe, which can be read only once
+
+		DescriptorSource(java.util.concurrent.Callable<android.content.res.AssetFileDescriptor> opener) {
+			mOpener = opener;
+		}
+
+		@Override
+		InputStream open() throws IOException {
+			if (mFile == null) {
+				try {
+					mFile = mOpener.call();
+				} catch (IOException e) {
+					throw e;
+				} catch (Exception e) {
+					throw new IOException(e);
+				}
+				if (mFile == null)
+					throw new java.io.FileNotFoundException("no data for the source");
+				try {
+					mStart = mFile.getStartOffset();
+					if (mStart == 0 && mFile.getDeclaredLength() < 0) // the whole file from where it stands
+						mStart = android.system.Os.lseek(mFile.getFileDescriptor(), 0, android.system.OsConstants.SEEK_CUR);
+					else
+						android.system.Os.lseek(mFile.getFileDescriptor(), 0, android.system.OsConstants.SEEK_CUR);
+				} catch (android.system.ErrnoException e) {
+					try (InputStream in = new FileInputStream(mFile.getFileDescriptor())) {
+						mData = in.readAllBytes();
+					}
+				}
+			}
+			if (mData != null)
+				return new ByteArrayInputStream(mData);
+			android.os.ParcelFileDescriptor file = mFile.getParcelFileDescriptor().dup();
+			try {
+				android.system.Os.lseek(file.getFileDescriptor(), mStart, android.system.OsConstants.SEEK_SET);
+			} catch (android.system.ErrnoException e) {
+				file.close();
+				throw new IOException(e);
+			}
+			return new android.os.ParcelFileDescriptor.AutoCloseInputStream(file);
+		}
+
+		@Override
+		void done() {
+			android.content.res.AssetFileDescriptor file = mFile;
+			mFile = null;
+			mData = null;
+			try {
+				if (file != null)
+					file.close();
+			} catch (IOException e) {
+				/* nothing was written */
 			}
 		}
 	}
@@ -291,10 +356,7 @@ public final class ImageDecoder implements AutoCloseable {
 
 	/** Create a new {@link Source Source} from a {@link java.util.concurrent.Callable} that returns a new AssetFileDescriptor each time it is called. */
 	public static Source createSource(final java.util.concurrent.Callable<android.content.res.AssetFileDescriptor> callable) {
-		return new StreamSource(() -> {
-			android.content.res.AssetFileDescriptor afd = callable.call();
-			return afd != null ? afd.createInputStream() : null;
-		});
+		return new DescriptorSource(callable);
 	}
 
 	/**
@@ -484,33 +546,55 @@ public final class ImageDecoder implements AutoCloseable {
 	}
 
 	private static Bitmap decodeBitmapImpl(Source src, OnHeaderDecodedListener listener) throws IOException {
-		BitmapFactory.Options opts = new BitmapFactory.Options();
-		Bitmap decoded;
-		try (InputStream is = src.open()) {
-			decoded = BitmapFactory.decodeStream(is, null, opts);
+		try {
+			return decodeBitmapOnce(src, listener);
+		} finally {
+			src.done();
 		}
-		if (decoded == null) {
-			throw new DecodeException(DecodeException.SOURCE_MALFORMED_DATA, null, src);
+	}
+
+	private static Bitmap decodeBitmapOnce(Source src, OnHeaderDecodedListener listener) throws IOException {
+		/* the size alone first: the listener may ask for a small picture of a large photo, which is decoded small then */
+		BitmapFactory.Options opts = new BitmapFactory.Options();
+		Bitmap decoded = null;
+		if (listener != null) {
+			opts.inJustDecodeBounds = true;
+			try (InputStream is = src.open()) {
+				BitmapFactory.decodeStream(is, null, opts);
+			}
+			opts.inJustDecodeBounds = false;
+		}
+		if (listener == null || opts.outWidth <= 0 || opts.outHeight <= 0) {
+			decoded = decodeWhole(src, opts);
+			opts.outWidth = decoded.getWidth();
+			opts.outHeight = decoded.getHeight();
 		}
 
 		/* SkAndroidCodec applies the EXIF orientation, so the header reports the oriented size */
-		Matrix orientation = null;
+		int exifOrientation = ExifInterface.ORIENTATION_NORMAL;
 		try (InputStream is = src.open()) {
-			orientation = orientationMatrix(new ExifInterface(is).getAttributeInt(
-			    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL));
+			exifOrientation = new ExifInterface(is).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
 		} catch (IOException | RuntimeException e) {
 			/* not an image with EXIF data */
 		}
-		if (orientation != null) {
-			decoded = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), orientation, true);
-		}
+		Matrix orientation = orientationMatrix(exifOrientation);
+		boolean turned = orientation != null && exifOrientation >= ExifInterface.ORIENTATION_TRANSPOSE;
 
-		ImageDecoder decoder = new ImageDecoder(decoded.getWidth(), decoded.getHeight(), opts.outMimeType);
+		ImageDecoder decoder = new ImageDecoder(turned ? opts.outHeight : opts.outWidth, turned ? opts.outWidth : opts.outHeight, opts.outMimeType);
 		if (listener != null) {
 			decoder.mAnimated = openAnimated(src) != null;
 			listener.onHeaderDecoded(decoder, new ImageInfo(decoder), src);
 		}
-		if (decoder.mDesiredWidth != decoder.mWidth || decoder.mDesiredHeight != decoder.mHeight) {
+		if (decoded == null) {
+			opts.inSampleSize = 1;
+			while (decoder.mWidth / (opts.inSampleSize * 2) >= decoder.mDesiredWidth && decoder.mHeight / (opts.inSampleSize * 2) >= decoder.mDesiredHeight)
+				opts.inSampleSize *= 2;
+			decoded = decodeWhole(src, opts);
+		}
+		if (orientation != null) {
+			decoded = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), orientation, true);
+		}
+		if (decoder.mDesiredWidth != decoded.getWidth() || decoder.mDesiredHeight != decoded.getHeight()) {
 			decoded = Bitmap.createScaledBitmap(decoded, decoder.mDesiredWidth, decoder.mDesiredHeight, true);
 		}
 		/* AOSP ImageDecoder.checkState() */
@@ -546,6 +630,15 @@ public final class ImageDecoder implements AutoCloseable {
 		return decoded;
 	}
 
+	private static Bitmap decodeWhole(Source src, BitmapFactory.Options opts) throws IOException {
+		try (InputStream is = src.open()) {
+			Bitmap bitmap = BitmapFactory.decodeStream(is, null, opts);
+			if (bitmap == null)
+				throw new DecodeException(DecodeException.SOURCE_MALFORMED_DATA, null, src);
+			return bitmap;
+		}
+	}
+
 	/** @hide the Bitmap density of a file that a resource names */
 	public static int resourceDensity(android.util.TypedValue value) {
 		if (value.density == android.util.TypedValue.DENSITY_DEFAULT)
@@ -573,7 +666,13 @@ public final class ImageDecoder implements AutoCloseable {
 	}
 
 	private static Drawable decodeDrawableImpl(Source src, OnHeaderDecodedListener listener) throws IOException {
-		android.atl.AnimatedImage image = openAnimated(src);
+		android.atl.AnimatedImage image = null;
+		try {
+			image = openAnimated(src);
+		} finally {
+			if (image != null)
+				src.done();
+		}
 		if (image == null) {
 			Bitmap bitmap = decodeBitmapImpl(src, listener);
 			if (src.mResources == null)

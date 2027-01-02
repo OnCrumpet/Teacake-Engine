@@ -471,7 +471,9 @@ public final class Choreographer {
 					Log.d(TAG, "Frame time appears to be going backwards.  May be due to a "
 					           + "previously skipped frame.  Waiting for next vsync.");
 				}
-				//scheduleVsyncLocked();
+				// AOSP: scheduleVsyncLocked(). Returning with mFrameScheduled set would end all frames
+				mFrameScheduled = false;
+				scheduleFrameLocked(SystemClock.uptimeMillis());
 				return;
 			}
 			mFrameScheduled = false;

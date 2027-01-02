@@ -500,7 +500,7 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawGlyphs(JNIEnv *e
 	}
 	pango_font_description_set_weight(desc, CLAMP(weight, 100, 1000));
 	pango_font_description_set_style(desc, slant ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL);
-	PangoFont *font = pango_context_load_font(android_paint_pango_context(paint, desc), desc);
+	PangoFont *font = atl_load_font(android_paint_pango_context(paint, desc), desc);
 	pango_font_description_free(desc);
 	if (!font)
 		return;
@@ -1161,18 +1161,33 @@ JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1pop(JNIEnv *env, job
 	}
 }
 
-/* a view's render node (Surface.lockHardwareCanvas() of an ImageReader). GSK draws it with cairo; a node can hold
- * GL textures, which GDK downloads on the main thread and waits for (gdk_gl_texture_run()), so off the main thread
- * that could deadlock: there the node is not drawn. */
+static gboolean has_gpu_texture(GskRenderNode *node)
+{
+	GskRenderNodeType type = gsk_render_node_get_node_type(node);
+	if (type == GSK_TEXTURE_NODE)
+		return !GDK_IS_MEMORY_TEXTURE(gsk_texture_node_get_texture(node));
+	if (type == GSK_TEXTURE_SCALE_NODE)
+		return !GDK_IS_MEMORY_TEXTURE(gsk_texture_scale_node_get_texture(node));
+	gsize count = 0;
+	GskRenderNode **children = gsk_render_node_get_children(node, &count);
+	for (gsize i = 0; i < count; i++)
+		if (has_gpu_texture(children[i]))
+			return TRUE;
+	return FALSE;
+}
+
+/* a view's render node (Surface.lockHardwareCanvas() of an ImageReader, HardwareBufferRenderer). GSK draws it with
+ * cairo; a node can hold GL textures, which GDK downloads on the main thread and waits for (gdk_gl_texture_run()), so
+ * off the main thread that could deadlock: there such a node is not drawn. */
 JNIEXPORT void JNICALL Java_android_atl_CairoCanvas_native_1drawRenderNode(JNIEnv *env, jobject this, jlong canvas_ptr, jlong node_ptr)
 {
 	struct canvas *c = _PTR(canvas_ptr);
 	if (!node_ptr)
 		return;
-	if (main_thread_id && g_thread_self() != main_thread_id) {
+	if (main_thread_id && g_thread_self() != main_thread_id && has_gpu_texture(_PTR(node_ptr))) {
 		static gint warned;
 		if (g_atomic_int_compare_and_exchange(&warned, 0, 1))
-			fprintf(stderr, "CairoCanvas: render nodes are only drawn into a bitmap on the main thread\n");
+			fprintf(stderr, "CairoCanvas: render nodes with GL textures are only drawn into a bitmap on the main thread\n");
 		return;
 	}
 	cairo_save(c->cr);

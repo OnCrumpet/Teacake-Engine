@@ -102,7 +102,7 @@ public class ServiceInfo extends ComponentInfo implements android.os.Parcelable 
 	}
 
 	/* AOSP ServiceInfo.writeToParcel()/ServiceInfo(Parcel)/CREATOR (Android 16): the fields ATL has, in AOSP order.
-	 * Not parcelled (no such field or helper in ATL): mForegroundServiceType */
+	 */
 	public int describeContents() {
 		return 0;
 	}
@@ -112,12 +112,14 @@ public class ServiceInfo extends ComponentInfo implements android.os.Parcelable 
 		super.writeToParcel(dest, parcelableFlags);
 		dest.writeString8(permission);
 		dest.writeInt(flags);
+		dest.writeInt(mForegroundServiceType);
 	}
 
 	private ServiceInfo(android.os.Parcel source) {
 		super(source);
 		permission = source.readString8();
 		flags = source.readInt();
+		mForegroundServiceType = source.readInt();
 	}
 
 	public static final android.os.Parcelable.Creator<ServiceInfo> CREATOR = new android.os.Parcelable.Creator<ServiceInfo>() {
@@ -130,8 +132,10 @@ public class ServiceInfo extends ComponentInfo implements android.os.Parcelable 
 		}
 	};
 
-	/* AOSP: the types of android:foregroundServiceType; ATL's PackageParser does not keep them */
+	/** @hide the types of android:foregroundServiceType, FOREGROUND_SERVICE_TYPE_NONE without it */
+	public int mForegroundServiceType;
+
 	public int getForegroundServiceType() {
-		return 0; // FOREGROUND_SERVICE_TYPE_NONE
+		return mForegroundServiceType;
 	}
 }

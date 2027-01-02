@@ -127,7 +127,54 @@ public class AccountManager {
 			if (type == null || type.equals(list[i]))
 				accounts.add(new Account(list[i + 1], list[i]));
 		}
+		for (Account account : chosen()) {
+			if ((type == null || type.equals(account.type)) && !accounts.contains(account))
+				accounts.add(account);
+		}
 		return accounts.toArray(new Account[0]);
+	}
+
+	/* ---- the accounts of other installed apps (Nextcloud's, for its Notes). On Android one service keeps those of all apps and an
+	 * app sees another one's only after the user chose it in the system's dialog. Here each app keeps its own: the dialog
+	 * runs in the app that the accounts belong to, and the one that asked remembers what was chosen */
+
+	private static final String CHOSEN = "atl_chosen_accounts";
+
+	private List<Account> chosen() {
+		List<Account> accounts = new ArrayList<>();
+		for (String entry : mContext.getSharedPreferences(CHOSEN, Context.MODE_PRIVATE).getStringSet("accounts", new java.util.HashSet<>())) {
+			String[] parts = entry.split("\n", 3); // type, app, name
+			if (parts.length == 3 && android.atl.ATLPartner.is(parts[1]))
+				accounts.add(new Account(parts[2], parts[0]));
+		}
+		return accounts;
+	}
+
+	private static boolean isChooser(Intent intent) {
+		return intent.getComponent() != null && ChooseTypeAndAccountActivity.class.getName().equals(intent.getComponent().getClassName());
+	}
+
+	/** @hide the intent of newChooseAccountIntent() with the app that the accounts belong to, if that is another one */
+	public Intent atlChooser(Intent intent) {
+		String[] types = isChooser(intent) ? intent.getStringArrayExtra(EXTRA_ALLOWABLE_ACCOUNT_TYPES_STRING_ARRAY) : null;
+		if (types == null)
+			return intent;
+		for (AuthenticatorDescription authenticator : getAuthenticatorTypes()) {
+			if (Arrays.asList(types).contains(authenticator.type) && android.atl.ATLPartner.is(authenticator.packageName))
+				return new Intent(intent).setClassName(authenticator.packageName, intent.getComponent().getClassName());
+		}
+		return intent;
+	}
+
+	/** @hide another app's dialog was answered */
+	public void atlChosen(Intent intent, Intent result) {
+		String name = result.getStringExtra(KEY_ACCOUNT_NAME), type = result.getStringExtra(KEY_ACCOUNT_TYPE);
+		if (!isChooser(intent) || !android.atl.ATLPartner.is(intent.getComponent().getPackageName()) || name == null || type == null)
+			return;
+		android.content.SharedPreferences preferences = mContext.getSharedPreferences(CHOSEN, Context.MODE_PRIVATE);
+		java.util.HashSet<String> entries = new java.util.HashSet<>(preferences.getStringSet("accounts", new java.util.HashSet<>()));
+		entries.add(type + "\n" + intent.getComponent().getPackageName() + "\n" + name);
+		preferences.edit().putStringSet("accounts", entries).commit();
 	}
 
 	/* AOSP getAccountsByTypeAndFeatures(): the accounts of the type whose authenticator says it has all the
@@ -919,8 +966,7 @@ public class AccountManager {
 		                              addAccountAuthTokenType, addAccountRequiredFeatures, addAccountOptions);
 	}
 
-	/* AOSP: only builds the Intent for the system activity named by config_chooseTypeAndAccountActivity; ATL has no
-	 * such activity, so starting it fails like on a device without it */
+	/* AOSP: only builds the Intent for the system activity named by config_chooseTypeAndAccountActivity (atlChooser()) */
 	public static Intent newChooseAccountIntent(Account selectedAccount, List<Account> allowableAccounts,
 	                                            String[] allowableAccountTypes, String descriptionOverrideText,
 	                                            String addAccountAuthTokenType, String[] addAccountRequiredFeatures,

@@ -187,12 +187,14 @@ static void start_exit_watchdog(void)
 		pthread_detach(thread);
 }
 
+void send_last_words(void);
+
 gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 {
 	/* the window of another process of the app (android:process): its activities end with it, the process
 	 * ends unless it has services (ATLProcess.onActivitiesGone()); the window hides, it is shown again for the
 	 * next activity that comes */
-	if (getenv("ATL_PROCESS_NAME")) {
+	if (getenv("ATL_PROCESS_NAME") || activity_is_partner()) {
 		activity_close_all();
 		gtk_widget_set_visible(GTK_WIDGET(self), FALSE);
 		J__ATLProcess__onActivitiesGone(env);
@@ -205,6 +207,7 @@ gboolean app_exit(GtkWindow *self, JNIEnv *env) // TODO: do more cleanup?
 	if (activity_window_close_request())
 		return TRUE;
 	start_exit_watchdog();
+	send_last_words();
 	activity_close_all();
 	/* popups (PopupWindow, WindowManager windows) are popovers in AtlPages next to the
 	 * activities' pages; they go first, as AOSP removes the remaining windows of a closed app */
@@ -258,6 +261,11 @@ static void link_download_dir(void)
 	if (!target || !strcmp(target, g_get_home_dir()))
 		return;
 	char *link = g_strdup_printf("%s/Download", app_data_dir);
+	/* it leads somewhere else since the last start once the user lets the app have all of Downloads, or no more */
+	char *before = g_file_read_link(link, NULL);
+	if (before && strcmp(before, target))
+		unlink(link);
+	g_free(before);
 	if (g_file_test(target, G_FILE_TEST_IS_DIR) && !g_file_test(link, G_FILE_TEST_EXISTS) && symlink(target, link))
 		fprintf(stderr, "can't link %s to %s (%s)\n", link, target, strerror(errno));
 	g_free(link);
@@ -430,6 +438,28 @@ enum titlebar_kind {
 	TITLEBAR_SYSTEM,
 	TITLEBAR_SYSTEM_NAVIGATION,
 };
+
+/* the screen of the computer, in the units of GTK's windows */
+static gboolean screen_size(int *width, int *height)
+{
+	GdkDisplay *display = gdk_display_get_default();
+	GdkMonitor *monitor = display ? g_list_model_get_item(gdk_display_get_monitors(display), 0) : NULL;
+	if (!monitor)
+		return FALSE;
+	GdkRectangle geometry;
+	gdk_monitor_get_geometry(monitor, &geometry);
+	g_object_unref(monitor);
+	*width = geometry.width;
+	*height = geometry.height;
+	return geometry.width > 0 && geometry.height > 0;
+}
+
+/* a phone: a screen narrower than the 600 dp from which Android speaks of a tablet */
+static gboolean is_phone(void)
+{
+	int width, height;
+	return screen_size(&width, &height) && MIN(width, height) < 600;
+}
 
 static enum titlebar_kind titlebar_kind(void)
 {
@@ -676,6 +706,7 @@ static void update_animator_duration_scale(GtkSettings *settings)
  * family "Roboto Condensed", the family name of the condensed Roboto fonts; the rule below makes
  * it Roboto at width 75 (the Condensed instances of the variable font). */
 #define ROBOTO_FONT "Roboto-Regular.ttf"
+#define APP_FONTS 4096
 static void add_android_fonts(void)
 {
 	char *installed = atl_install_path(ATL_DATADIR "/atl/fonts/" ROBOTO_FONT);
@@ -693,6 +724,15 @@ static void add_android_fonts(void)
 			fprintf(stderr, "add_android_fonts: %s not found, Roboto is used only if it is installed\n", ROBOTO_FONT);
 	}
 	g_free(installed);
+	/* room for the app's fonts, as the list must not move while other threads read it (publish_font()) */
+	FcFontSet *fonts = FcConfigGetFonts(config, FcSetApplication);
+	if (fonts && fonts->sfont < APP_FONTS) {
+		FcPattern **room = realloc(fonts->fonts, APP_FONTS * sizeof(*room));
+		if (room) {
+			fonts->fonts = room;
+			fonts->sfont = APP_FONTS;
+		}
+	}
 	FcConfigParseAndLoadFromMemory(config, (const FcChar8 *)
 	    "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig>"
 	    "<match target=\"pattern\"><test name=\"family\"><string>Roboto Condensed</string></test>"
@@ -972,6 +1012,14 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	char *apk_classpath = g_strjoinv(":", apk_classpaths);
 	g_free(apk_classpaths);
 
+	/* The app reads the size of its first window before there is one, and chooses its layout by it: on a phone, whose
+	 * shell makes all windows as large as the screen, it took the one for tablets */
+	int screen_width, screen_height;
+	if (screen_size(&screen_width, &screen_height)) {
+		d->window_width = MIN(d->window_width, screen_width);
+		d->window_height = MIN(d->window_height, screen_height);
+	}
+
 	JNIEnv *env = jvm ? get_jni_env() /* forked from the zygote, which started the runtime */ : start_runtime(apk_classpath, apk_name, d, FALSE);
 
 	/* like Android's RuntimeInit.commonInit(): process-wide setup before any app code runs */
@@ -1030,8 +1078,25 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	/* AOSP: apps start in touch mode (config_defaultInTouchMode) and show no focus until a key moves it; GTK shows it at first */
 	gtk_window_set_focus_visible(GTK_WINDOW(window), FALSE);
 	atl_display_info_init(window);
+	const char *disable_decoration_env = getenv("ATL_DISABLE_WINDOW_DECORATIONS");
+	gboolean decorated;
+	if (disable_decoration_env)
+		decorated = !strcmp(disable_decoration_env, "0") || !strcmp(disable_decoration_env, "false");
+	else { // by default only enable decorations if there are any action buttons to show in the title bar
+		char *decoration_layout;
+		g_object_get(G_OBJECT(gtk_settings_get_default()), "gtk-decoration-layout", &decoration_layout, NULL);
+		GString *gstring = g_string_new_take(decoration_layout);
+		g_string_replace(gstring, "appmenu", "", 0); // ignore appmenu button
+		g_string_replace(gstring, "menu", "", 0);    // ignore menu button
+		g_string_replace(gstring, ":", "", 0);       // ignore separation colon
+		decorated = gstring->len > 0;
+		g_string_free(gstring, TRUE);
+	}
 	GtkWidget *navigation_bar = NULL;
-	if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {
+	if (!decorated && titlebar_kind() != TITLEBAR_SYSTEM_NAVIGATION && is_phone()) {
+		/* Phosh's windows have no buttons and so no title bar: back is in a bar like Android's */
+		gtk_window_set_child(GTK_WINDOW(window), navigation_bar_around(GTK_WINDOW(window), activity_pages_new(), &navigation_bar));
+	} else if (titlebar_kind() == TITLEBAR_SYSTEM_NAVIGATION) {
 		navigation_bar = navigation_bar_new();
 		GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
 		GtkWidget *pages = activity_pages_new();
@@ -1049,26 +1114,21 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	activity_window_add_key_controller(GTK_WINDOW(window));
 	atl_window_android_touch_targets(GTK_WINDOW(window));
 
-	const char *disable_decoration_env = getenv("ATL_DISABLE_WINDOW_DECORATIONS");
-	gboolean decorated;
-	if (disable_decoration_env)
-		decorated = !strcmp(disable_decoration_env, "0") || !strcmp(disable_decoration_env, "false");
-	else { // by default only enable decorations if there are any action buttons to show in the title bar
-		char *decoration_layout;
-		g_object_get(G_OBJECT(gtk_settings_get_default()), "gtk-decoration-layout", &decoration_layout, NULL);
-		GString *gstring = g_string_new_take(decoration_layout);
-		g_string_replace(gstring, "appmenu", "", 0); // ignore appmenu button
-		g_string_replace(gstring, "menu", "", 0);    // ignore menu button
-		g_string_replace(gstring, ":", "", 0);       // ignore separation colon
-		decorated = gstring->len > 0;
-		g_string_free(gstring, TRUE);
-	}
 	gtk_window_set_decorated(GTK_WINDOW(window), decorated);
 
 	if (getenv("ATL_FORCE_FULLSCREEN"))
 		gtk_window_fullscreen(GTK_WINDOW(window));
 
 	// Load default css stylesheet
+	G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	if (!gdk_display_is_composited(gdk_display_get_default())) {
+		/* X11 without a compositor: the room of a menu's shadow and its round corners would be black */
+		GtkCssProvider *opaque = gtk_css_provider_new();
+		gtk_css_provider_load_from_string(opaque, "popover > contents { box-shadow: none; border-radius: 0; }");
+		gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(opaque), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+		g_object_unref(opaque);
+	}
+	G_GNUC_END_IGNORE_DEPRECATIONS
 	GtkCssProvider *cssProvider = gtk_css_provider_new();
 	gtk_css_provider_load_from_resource(cssProvider, "/com/gitlab/android-translation-layer/android-translation-layer/default-stylesheet.css");
 	gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(cssProvider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -1118,6 +1178,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		gtk_widget_measure(navigation_bar, GTK_ORIENTATION_VERTICAL, -1, NULL, &natural_height, NULL, NULL);
 		bars_height += natural_height;
 	}
+	if (jvm) /* the zygote did not know the window */
+		_SET_STATIC_INT_FIELD(_CACHED_CLASS(Display), "window_width", d->window_width);
 	if (d->window_height > bars_height)
 		_SET_STATIC_INT_FIELD(_CACHED_CLASS(Display), "window_height", d->window_height - bars_height);
 	else
@@ -1176,6 +1238,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	/* started for an alarm that is due while the app is not open (apk_starter/alarms.py): as after its window was closed
 	 * (activity_window_close_request()), no activity and no window until one is started */
 	gboolean alarm_start = !atl_process_name && getenv("ATL_ALARM_START") != NULL;
+	/* started as another app uses it (ATLPartner.java) */
+	gboolean partner_start = !atl_process_name && !alarm_start && getenv("ATL_PARTNER_START") != NULL;
 
 	if (!d->apk_instrumentation_class && !d->install && !d->install_internal && !atl_process_name) {
 		J__AlarmManager__restore(env);
@@ -1187,7 +1251,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	}
 
 	// construct main Activity
-	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name && !alarm_start) {
+	if (!d->apk_instrumentation_class && !d->install_internal && !atl_process_name && !alarm_start && !partner_start) {
 		activity_object = J__Activity__createMainActivity(env, _JSTRING(d->apk_main_activity_class),
 		                                                  _INTPTR(window), (uri_option && *uri_option) ? _JSTRING(uri_option) : NULL);
 		if ((*env)->ExceptionCheck(env)) {
@@ -1362,6 +1426,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	gtk_widget_add_controller(window, GTK_EVENT_CONTROLLER(drop_target));
 	if (alarm_start)
 		activity_window_start_closed();
+	else if (partner_start)
+		activity_partner_start();
 	else if (!atl_process_name)
 		gtk_window_present(GTK_WINDOW(window));
 
@@ -1376,7 +1442,7 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 	if (!atl_process_name && getenv("ATL_NEW_MENU_ENTRY"))
 		atl_new_menu_entry();
 
-	if (!atl_process_name && !alarm_start) // in another process, once its window shows (Activity.nativeShowWindowFor())
+	if (!atl_process_name && !alarm_start && !partner_start) // in another process, once its window shows (Activity.nativeShowWindowFor())
 		update_config_for_window(GTK_WINDOW(window));
 
 	if (!d->apk_instrumentation_class && app_icon_path) {
@@ -1419,8 +1485,8 @@ static void open(GtkApplication *app, GFile **files, gint nfiles, const gchar *h
 		g_timeout_add(10, G_SOURCE_FUNC(hacky_on_window_focus_changed_callback), env);
 	}
 
+	J__ATLProcess__onApplicationCreated(env);
 	if (atl_process_name) {
-		J__ATLProcess__onApplicationCreated(env);
 		return; // the window stays hidden and keeps the application running
 	}
 

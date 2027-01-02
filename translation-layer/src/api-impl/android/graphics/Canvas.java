@@ -26,6 +26,16 @@ public class Canvas {
 		}
 	}
 
+	/* A canvas without a bitmap keeps its state and draws nowhere, as Skia's on an empty bitmap. Apps make one to learn
+	 * from overridden methods what Layout.draw() draws where (Turn the Page). */
+	private static class Nowhere {
+		static final Bitmap bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+	}
+
+	private Bitmap target() {
+		return bitmap != null ? bitmap : Nowhere.bitmap;
+	}
+
 	public Canvas(Bitmap bmp) {
 		this.bitmap = bmp;
 		bind();
@@ -36,11 +46,11 @@ public class Canvas {
 	 * bitmap's lock held before each operation, it marks the pixels changed. The surface only changes when the
 	 * bitmap is reconfigured or recycled; the canvas then starts afresh on the new one, as AOSP's setBitmap(). */
 	private void bind() {
-		long surface = bitmap.getSurfaceForWrite();
+		long surface = target().getSurfaceForWrite();
 		if (surface != this.surface) {
 			gsk_canvas = new android.atl.CairoCanvas(surface);
-			gsk_canvas.width = bitmap.getWidth();
-			gsk_canvas.height = bitmap.getHeight();
+			gsk_canvas.width = getWidth();
+			gsk_canvas.height = getHeight();
 			gsk_canvas.clipped = true;
 			this.surface = surface;
 		}
@@ -60,20 +70,20 @@ public class Canvas {
 	}
 
 	public int save() {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.save();
 		}
 	}
 	public void restore() {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.restore();
 		}
 	}
 
 	public int getSaveCount() {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.getSaveCount();
 		}
@@ -114,7 +124,7 @@ public class Canvas {
 	 * @param paint  The paint used to draw the rect
 	 */
 	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawRect(left, top, right, bottom, paint);
 		}
@@ -127,7 +137,7 @@ public class Canvas {
 	 * @param degrees The amount to rotate, in degrees
 	 */
 	public void rotate(float degrees) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.rotate(degrees);
 		}
@@ -156,7 +166,7 @@ public class Canvas {
 	 * @param paint The paint used for the text (e.g. color, size, style)
 	 */
 	public void drawText(String text, float x, float y, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawText(text, x, y, paint);
 		}
@@ -252,7 +262,7 @@ public class Canvas {
 	 */
 	public void drawGlyphs(int[] glyphIds, int glyphIdOffset, float[] positions, int positionOffset, int glyphCount, android.graphics.fonts.Font font, Paint paint) {
 		checkGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, paint);
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawGlyphs(glyphIds, glyphIdOffset, positions, positionOffset, glyphCount, font, paint);
 		}
@@ -381,7 +391,7 @@ public class Canvas {
 	 * @param sy The amount to scale in Y
 	 */
 	public /*native*/ void scale(float sx, float sy) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.scale(sx, sy);
 		}
@@ -455,7 +465,7 @@ public class Canvas {
 
 	/** @hide all others end here */
 	protected void drawBitmap(Bitmap bitmap, Rect src, float left, float top, float right, float bottom, Paint paint) {
-		synchronized (this.bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawBitmap(bitmap, src, new RectF(left, top, right, bottom), paint);
 		}
@@ -582,7 +592,7 @@ public class Canvas {
 	 * @param paint  The paint used to draw the line
 	 */
 	public void drawLine(float startX, float startY, float stopX, float stopY, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawLine(startX, startY, stopX, stopY, paint);
 		}
@@ -593,7 +603,7 @@ public class Canvas {
 	}
 
 	public void drawLines(float[] points, int offset, int count, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawLines(points, offset, count, paint);
 		}
@@ -609,7 +619,7 @@ public class Canvas {
 	}
 
 	public void drawPath(Path path, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawPath(path, paint);
 		}
@@ -623,7 +633,7 @@ public class Canvas {
 	}
 
 	public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			/* a shader fills the rounded rectangle (GskCanvas.drawRoundRect()), as in hwui */
 			bind();
 			gsk_canvas.drawRoundRect(left, top, right, bottom, rx, ry, paint);
@@ -635,7 +645,7 @@ public class Canvas {
 	}
 
 	public void getMatrix(Matrix matrix) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.getMatrix(matrix);
 		}
@@ -648,21 +658,21 @@ public class Canvas {
 	}
 
 	public void translate(float dx, float dy) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.translate(dx, dy);
 		}
 	}
 
 	public void drawCircle(float cx, float cy, float radius, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawCircle(cx, cy, radius, paint);
 		}
 	}
 
 	public void drawOval(float left, float top, float right, float bottom, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawOval(left, top, right, bottom, paint);
 		}
@@ -675,7 +685,7 @@ public class Canvas {
 	}
 
 	public void concat(Matrix matrix) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.concat(matrix);
 		}
@@ -731,7 +741,7 @@ public class Canvas {
 
 	/* AOSP: a layer of its own (GskCanvas.saveLayer()), also when drawing into a bitmap */
 	public int saveLayer(RectF bounds, Paint paint, int flags) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.saveLayer(bounds, paint, flags);
 		}
@@ -742,7 +752,7 @@ public class Canvas {
 	}
 
 	public int saveLayer(float left, float top, float right, float bottom, Paint paint) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.saveLayer(left, top, right, bottom, paint);
 		}
@@ -794,7 +804,7 @@ public class Canvas {
 	}
 
 	public boolean clipRect(float left, float top, float right, float bottom) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.clipRect(left, top, right, bottom);
 		}
@@ -809,7 +819,7 @@ public class Canvas {
 	}
 
 	public boolean clipPath(Path path) {
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.clipPath(path);
 		}
@@ -894,7 +904,7 @@ public class Canvas {
 
 	public boolean getClipBounds(Rect outRect) {
 		if (bitmap != null) {
-			synchronized (bitmap) {
+			synchronized (target()) {
 				bind();
 				return gsk_canvas.getClipBounds(outRect);
 			}
@@ -908,6 +918,10 @@ public class Canvas {
 		// GskColorNode needs a fixed size. Draw a large rectangle to fill the whole viewport.
 		// Values should not be near MAXINT to avoid overflow in the renderer.
 		drawRect(-100000, -100000, 100000, 100000, paint);
+	}
+
+	public void drawMesh(Mesh mesh, BlendMode blendMode, Paint paint) {
+		throw new RuntimeException("software rendering doesn't support meshes");
 	}
 
 	public void drawPicture(Picture picture) {
@@ -972,7 +986,7 @@ public class Canvas {
 	public void atl_drawRenderNode(RenderNode node) {
 		if (bitmap == null)
 			return;
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			gsk_canvas.drawRenderNode(node);
 		}
@@ -1014,7 +1028,7 @@ public class Canvas {
 	public boolean quickReject(float left, float top, float right, float bottom) {
 		if (bitmap == null)
 			return false;
-		synchronized (bitmap) {
+		synchronized (target()) {
 			bind();
 			return gsk_canvas.quickReject(left, top, right, bottom);
 		}

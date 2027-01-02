@@ -1130,8 +1130,9 @@ struct main_frame_load {
 	guint serial;
 };
 
-static void main_frame_load_free(struct main_frame_load *load)
+static gboolean main_frame_load_free_idle(gpointer user_data)
 {
+	struct main_frame_load *load = user_data;
 	JNIEnv *env = get_jni_env();
 	(*env)->DeleteGlobalRef(env, load->this);
 	g_object_unref(load->web_view);
@@ -1141,6 +1142,13 @@ static void main_frame_load_free(struct main_frame_load *load)
 	if (load->response)
 		g_bytes_unref(load->response);
 	g_free(load);
+	return G_SOURCE_REMOVE;
+}
+
+/* whoever is done last with the task frees this, also its thread, which Java no longer knows then */
+static void main_frame_load_free(struct main_frame_load *load)
+{
+	g_idle_add(main_frame_load_free_idle, load);
 }
 
 static void main_frame_ask(GTask *task, gpointer source, gpointer task_data, GCancellable *cancellable)

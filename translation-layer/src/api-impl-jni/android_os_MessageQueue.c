@@ -43,6 +43,11 @@ GThread *main_thread_id;
 pthread_t atl_main_thread; // 0 until it is known
 ALooper *main_thread_looper;
 
+/* a message came since the last dispatch began. The Java side decides how long to sleep under its lock, but the time is
+ * set here after it let go of it: without this, the time could replace the wake of another thread in between, and the
+ * message waited as long as the next one in the queue */
+static gint woken;
+
 /**
  * callback to execute java handlers on glib managed thread loops
  */
@@ -54,6 +59,7 @@ static gboolean dispatch_func(GSource *source, GSourceFunc callback, gpointer us
 	JNIEnv *env;
 	(*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_1_6);
 	g_source_set_ready_time(source, -1); // clear previous timeout
+	g_atomic_int_set(&woken, 0);
 	J__Looper__dispatchMainMessages(env);
 	exit_on_exception(env);
 	return G_SOURCE_CONTINUE;
@@ -192,6 +198,8 @@ JNIEXPORT jboolean JNICALL Java_android_os_MessageQueue_nativePollOnce(JNIEnv *e
 		if (timeout_millis) {
 			if (timeout_millis != -1) // -1 means no more messages
 				g_source_set_ready_time(source, g_source_get_time(source) + timeout_millis * 1000L);
+			if (g_atomic_int_get(&woken))
+				g_source_set_ready_time(source, 0);
 			return true; // indicate that java side should return to block in glib managed loop
 		} else {
 			return false;
@@ -237,6 +245,7 @@ JNIEXPORT void JNICALL Java_android_os_MessageQueue_nativeWake(JNIEnv *env, jcla
 	struct native_message_queue *message_queue = _PTR(ptr);
 
 	if (message_queue->is_main_thread) {        // thread loop is managed by glib
+		g_atomic_int_set(&woken, 1);
 		g_source_set_ready_time(source, 0); // immediately
 		g_main_context_wakeup(NULL);        // wake glib poll (needed when called from non-main thread)
 		return;

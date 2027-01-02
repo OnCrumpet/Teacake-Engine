@@ -18,6 +18,23 @@ public final class RecordingCanvas extends GskCanvas {
 		this.node = node;
 	}
 
+	/* clears what the node is drawn on, too, when that is a buffer (HardwareBufferRenderer) */
+	@Override
+	public void drawRect(float left, float top, float right, float bottom, Paint paint) {
+		BlendMode mode = paint != null ? paint.getBlendMode() : null;
+		if (mode == BlendMode.CLEAR || mode == BlendMode.SRC) {
+			RectF area = new RectF(left, top, right, bottom);
+			Rect clip = new Rect();
+			if (width <= 0 || height <= 0 || getClipBounds(clip) && area.intersect(clip.left, clip.top, clip.right, clip.bottom)) {
+				Matrix matrix = new Matrix();
+				getMatrix(matrix);
+				matrix.mapRect(area);
+				node.addErasure(area);
+			}
+		}
+		super.drawRect(left, top, right, bottom, paint);
+	}
+
 	@Override
 	public void drawRenderNode(android.view.RenderNode renderNode) {
 		node.addChild(snapshot, renderNode);

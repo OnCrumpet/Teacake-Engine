@@ -28,6 +28,7 @@
 
 #include "../api-impl-jni/util.h"
 #include "choreographer.h"
+#include "frame_stream.h"
 #include "hardware_buffer.h"
 #include "native_window.h"
 #include "ndk_jni.h"
@@ -275,8 +276,8 @@ void (*bionic_eglGetProcAddress(char const *procname))(void)
 		/* EGL_KHR_get_all_proc_addresses: the same functions as the exported ones, which know the back buffer of
 		 * an ANativeWindow surface as framebuffer 0 (Flutter's Impeller loads all GL functions this way) */
 		void *function = framebuffer_function(procname);
-		/* and the functions of EGL itself (ANGLE loads them this way too) */
-		if (!function && !strncmp(procname, "egl", 3))
+		/* and the functions of EGL itself (ANGLE loads them this way too), and those of gles1_draw_texture.c */
+		if (!function && (!strncmp(procname, "egl", 3) || (!strncmp(procname, "glDrawTex", 9) && eglGetProcAddress(procname))))
 			function = egl_function(procname);
 		if (function)
 			return (void (*)(void))function;
@@ -1514,6 +1515,12 @@ void atl_main_thread_in_app(bool in_app)
 	for (GSList *waiter = frame_waiters; waiter; waiter = waiter->next)
 		g_async_queue_push(waiter->data, MAIN_THREAD_IN_APP);
 	g_mutex_unlock(&frame_waiters_lock);
+	frame_stream_main_thread_in_app();
+}
+
+int64_t atl_main_thread_in_app_since(void)
+{
+	return atomic_load(&main_in_app_since);
 }
 
 static void wait_for_frame(ATLSurface *atl_surface)
@@ -1708,6 +1715,35 @@ void bionic_glGetIntegerv(GLenum pname, GLint *data)
 		*data = 0;
 }
 
+/* Reading the pixel below in a shader (GL_EXT_shader_framebuffer_fetch) gave Flutter a black one on Mesa's software
+ * renderer, though the same shader is right in a program of its own; the cause is not known. Apps have to do without it
+ * on many phones, and then copy the picture. */
+#define FETCH "GL_EXT_shader_framebuffer_fetch"
+
+const GLubyte *bionic_glGetString(GLenum name)
+{
+	const char *all = (const char *)glGetString(name);
+	if (!all || name != GL_EXTENSIONS || !strstr(all, FETCH))
+		return (const GLubyte *)all;
+	g_autoptr(GString) shown = g_string_new(NULL);
+	g_auto(GStrv) names = g_strsplit(all, " ", -1);
+	for (char **n = names; *n; n++) {
+		if (**n && !g_str_has_prefix(*n, FETCH))
+			g_string_append_printf(shown, "%s ", *n);
+	}
+	return (const GLubyte *)g_intern_string(shown->str); // the app keeps the address
+}
+
+const GLubyte *bionic_glGetStringi(GLenum name, GLuint index)
+{
+	static const GLubyte *(*real)(GLenum, GLuint);
+	if (!real)
+		real = (__typeof__(real))eglGetProcAddress("glGetStringi");
+	const GLubyte *one = real(name, index);
+	/* the number of extensions stays: another name, which every driver here has, stands in its place */
+	return one && name == GL_EXTENSIONS && g_str_has_prefix((const char *)one, FETCH) ? (const GLubyte *)"GL_OES_element_index_uint" : one;
+}
+
 static bool default_framebuffer_bound(GLenum target)
 {
 	GLint bound = 0;
@@ -1797,6 +1833,8 @@ static void *framebuffer_function(const char *name)
 	} functions[] = {
 		{"glBindFramebuffer", bionic_glBindFramebuffer},
 		{"glGetIntegerv", bionic_glGetIntegerv},
+		{"glGetString", bionic_glGetString},
+		{"glGetStringi", bionic_glGetStringi},
 		{"glDrawBuffers", bionic_glDrawBuffers},
 		{"glDrawBuffersEXT", bionic_glDrawBuffersEXT},
 		{"glReadBuffer", bionic_glReadBuffer},

@@ -919,6 +919,18 @@ def test_start_marks_its_app_as_first_while_it_prepares(box, monkeypatch):
     assert not dexopt.urgent_active(paths)
 
 
+def test_two_apps_started_at_once_do_not_stop_each_other(box):
+    """Each start pauses the compiles of the others, but not the compile that another start waits for."""
+    from apk_starter import dexopt
+    paths = apk_starter.paths.Paths.from_env(box.env)
+    with dexopt.urgent(paths, "/a.apk"):
+        assert dexopt.urgent_active(paths, own="/b.apk") and not dexopt.urgent_active(paths, own="/a.apk")
+        with dexopt.urgent(paths, "/b.apk"):
+            assert not dexopt.urgent_active(paths, own="/a.apk")
+            assert not dexopt.urgent_active(paths, own="/b.apk")
+            assert dexopt.urgent_active(paths, own="/c.apk") and dexopt.urgent_active(paths)
+
+
 def test_opening_an_apk_file_compiles_quick_first_and_full_in_the_background(box, monkeypatch):
     """Double click on an APK: the install makes only what the start needs, with this app first; FULL follows."""
     from apk_starter import dexopt

@@ -2039,6 +2039,11 @@ public class KeyEvent extends InputEvent implements Parcelable {
 	 * group hands it down (View.dispatchKeyEvent()) */
 	int atlFromGtk;
 
+	/** @hide the user's keyboard sent it, not the app */
+	public boolean atlIsFromGtk() {
+		return atlFromGtk != 0;
+	}
+
 	public interface Callback {
 		/**
 		 * Called when a key down event has occurred.  If you return true,

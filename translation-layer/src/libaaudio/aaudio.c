@@ -747,7 +747,16 @@ static void *callback_thread(void *arg)
 			}
 			if (avail < stream->buffer_capacity && stream->buffer_capacity - avail + num_frames > atomic_load(&stream->buffer_size)) {
 				start_if_primed(stream, num_frames);
-				snd_pcm_wait(stream->pcm, 100);
+				/*
+				 * The device counts as ready as soon as it has room for a burst. With a buffer size below
+				 * the capacity (Oboe takes two bursts) it is ready all the time, so wait for the clock.
+				 */
+				if (avail < stream->frames_per_burst) {
+					snd_pcm_wait(stream->pcm, 100);
+				} else {
+					int64_t excess = stream->buffer_capacity - avail + num_frames - atomic_load(&stream->buffer_size);
+					usleep(CLAMP(excess * 1000000 / stream->sample_rate, 1000, 100000));
+				}
 				continue;
 			}
 		} else {

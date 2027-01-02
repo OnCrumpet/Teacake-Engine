@@ -1313,6 +1313,19 @@ msgstr ""
 "{app} には ARM プロセッサー用のコードしか含まれていないため、このコンピュー"
 "ターでは動作しません。"
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use {other}?"
+msgstr "{app} に {other} の使用を許可しますか?"
+
+#: src/apk_starter/install_request.py
+msgid "The two apps can then work together and pass things to each other."
+msgstr "2 つのアプリが連携し、データを受け渡しできるようになります。"
+
+#: src/apk_starter/gui.py
+msgid "Uses other apps"
+msgstr "使用する他のアプリ"
+
 #~ msgid "Options"
 #~ msgstr "オプション"
 

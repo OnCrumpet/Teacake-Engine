@@ -1555,7 +1555,7 @@ public class Window {
 		// HACK: disable transparent background for WhatsApp dialogs
 		// For some unknown reason, the language picker in WhatsApp doesn't render the BottomSheet background currently.
 		if (!"com.whatsapp".equals(context.getPackageName()))
-			remove_gtk_background(native_window);
+			remove_gtk_background(native_window, (params.flags & WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0);
 		decorView.setBackgroundDrawable(drawable);
 	}
 
@@ -2145,7 +2145,7 @@ public class Window {
 	public native void set_layout(long native_window, int width, int height);
 	private static native void set_jobject(long ptr, Window obj);
 	private static native void native_set_embedded(long decor_widget);
-	private native void remove_gtk_background(long native_window);
+	private native void remove_gtk_background(long native_window, boolean wallpaper);
 	private native void set_screen_brightness(float brightness);
 	private native void native_set_drop_target(long decor_widget);
 	private native boolean native_capture_pointer(long decor_widget);

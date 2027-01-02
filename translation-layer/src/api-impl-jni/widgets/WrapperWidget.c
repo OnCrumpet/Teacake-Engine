@@ -425,6 +425,9 @@ static gboolean parent_clips_children(GtkWidget *wrapper)
 {
 	GtkWidget *parent = gtk_widget_get_parent(wrapper);
 	parent = parent ? gtk_widget_get_parent(parent) : NULL;
+	/* the view of a window with room for shadows around it: nothing but the window itself clips it */
+	if (parent && GTK_IS_POPOVER(parent) && gtk_widget_has_css_class(parent, "atl-shadow"))
+		return FALSE;
 	return !parent || !WRAPPER_IS_WIDGET(parent) || WRAPPER_WIDGET(parent)->clip_children;
 }
 
@@ -1357,12 +1360,17 @@ static void focus_changed_cb(GtkWidget *widget, GParamSpec *pspec, WrapperWidget
  * would then reach the new view, already rooted by addView(), and root it again (assertion "priv->root == NULL" in
  * gtk_widget_root(), Telegram). In AOSP, ViewGroup.dispatchAttachedToWindow() walks the children it had before and
  * a view added meanwhile is attached by addView() alone. So while GTK roots the subtree of a view, the attach
- * callbacks of the views in it wait, in the order GTK rooted them, until the whole subtree is rooted. */
+ * callbacks of the views in it wait until the whole subtree is rooted. They then come in AOSP's order, a view before
+ * its children: Conductor's pages wait for their deepest view from the moment the page itself is attached, and
+ * otherwise were never told that they are shown. */
 static int rooting_depth = 0;
 static GPtrArray *attach_pending = NULL;
 
 static void wrapper_widget_root(GtkWidget *widget)
 {
+	if (!attach_pending)
+		attach_pending = g_ptr_array_new();
+	g_ptr_array_add(attach_pending, g_object_ref(widget));
 	rooting_depth++;
 	GTK_WIDGET_CLASS(wrapper_widget_parent_class)->root(widget);
 	rooting_depth--;
@@ -1389,13 +1397,9 @@ static void root_changed_cb(WrapperWidget *wrapper, GParamSpec *pspec, gpointer 
 		return;
 
 	if (root) {
-		if (rooting_depth > 0) { // an ancestor is still being rooted
-			if (!attach_pending)
-				attach_pending = g_ptr_array_new();
-			g_ptr_array_add(attach_pending, g_object_ref(wrapper));
+		if (rooting_depth > 0) // an ancestor is still being rooted
 			return;
-		}
-		/* the subtree of this view is rooted: first the views in it, then the view itself (as before) */
+		/* the subtree of this view is rooted: the view itself, then the views in it */
 		while (attach_pending && attach_pending->len) {
 			GPtrArray *pending = attach_pending;
 			attach_pending = NULL;
@@ -1525,7 +1529,10 @@ void wrapper_widget_set_jobject(WrapperWidget *wrapper, JNIEnv *env, jobject job
 
 	if (traits & VIEW_TAKES_KEYS) {
 		wrapper_widget_add_key_controller(wrapper, FALSE);
-		gtk_widget_set_focusable(GTK_WIDGET(wrapper), TRUE);
+		/* the keys of an EditText pass its wrapper on their way; were that focusable as well, a dialog that gives
+		 * its first field the focus would stop at the wrapper, and nothing could be typed (Orgzly) */
+		if (!ATL_IS_EDIT(wrapper->child))
+			gtk_widget_set_focusable(GTK_WIDGET(wrapper), TRUE);
 	}
 	g_signal_connect(wrapper, "notify::root", G_CALLBACK(root_changed_cb), NULL);
 	g_signal_connect(wrapper, "notify::has-focus", G_CALLBACK(focus_changed_cb), wrapper);

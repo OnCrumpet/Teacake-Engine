@@ -64,8 +64,12 @@ void atl_safe_gtk_widget_set_visible(GtkWidget *widget, gboolean visible);
 void atl_safe_gtk_widget_queue_allocate(GtkWidget *widget);
 void atl_safe_gtk_widget_queue_resize(GtkWidget *widget);
 void atl_unref_on_main_thread(gpointer object);
+GskPath *atl_path_ref(GskPath *path);
+void atl_path_unref(GskPath *path);
 void atl_paintable_invalidate(GdkPaintable *paintable, gboolean size);
 PangoContext *atl_pango_context(void);
+PangoFontDescription *atl_full_font_description(PangoContext *context, const PangoFontDescription *desc);
+PangoFont *atl_load_font(PangoContext *context, const PangoFontDescription *desc);
 GskTransform *atl_transform_matrix(GskTransform *next, const graphene_matrix_t *matrix, float center_x, float center_y);
 /* A view scaled to less is not to be seen. cairo cannot draw a picture in it: its number format overflows, and it stops
  * drawing the whole window. */
@@ -74,6 +78,7 @@ static inline float atl_view_scale(float factor)
 {
 	return isfinite(factor) && fabsf(factor) >= ATL_MIN_VIEW_SCALE ? factor : 0;
 }
+gboolean atl_draws_with_cairo(void);
 cairo_t *atl_snapshot_append_cairo(GtkSnapshot *snapshot, const graphene_rect_t *bounds);
 void atl_snapshot_append_texture(GtkSnapshot *snapshot, GdkTexture *texture, const graphene_rect_t *bounds);
 void atl_snapshot_texture_scale(float scale_x, float scale_y);
@@ -150,5 +155,7 @@ jobject intent_deserialize(JNIEnv *env, GVariant *variant);
 void atl_widget_set_css(GtkWidget *widget, const char *slot, const char *css);
 
 int atl_text_slack(void); // android_text_Layout.c
+
+void atl_prepare_secret_store(void); // android_accounts_AccountManager.c
 
 #endif

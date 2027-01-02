@@ -109,8 +109,11 @@ def test_what_gtk_draws_with(tmp_path):
     (tmp_path / "dri").mkdir()
     (tmp_path / "dri/renderD128").touch()
     env = {}
-    choose_graphics(env, tmp_path)
+    choose_graphics(env, tmp_path, lambda paths, env: False)
     assert env == {}
+    choose_graphics(env, tmp_path, lambda paths, env: True) # a chip that GTK no longer draws with
+    assert env == {"GSK_RENDERER": "cairo", "GDK_DISABLE": "vulkan"}
+    env = {}
     (tmp_path / "nvidiactl").touch()
     choose_graphics(env, tmp_path)
     assert env == {"GSK_RENDERER": "gl", "GDK_DISABLE": "vulkan"}

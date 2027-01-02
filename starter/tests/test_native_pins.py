@@ -24,7 +24,7 @@ def test_a_changed_manifest_commit_is_reported(tmp_path):
         shutil.copy(w, tmp_path / "native/subprojects" / w.name)
     shutil.copy(REPO / "native/tool-jars.txt", tmp_path / "native/tool-jars.txt")
     text = (REPO / "io.github.Jimbambuli.ApkStarter.yml").read_text(encoding="utf-8")
-    wrap = (REPO / "native/subprojects/android_translation_layer.wrap").read_text(encoding="utf-8")
+    wrap = (REPO / "native/subprojects/wolfssl.wrap").read_text(encoding="utf-8")
     url = re.search(r"^url = (\S+)", wrap, re.M).group(1)
     rev = re.search(r"^revision = (\w+)", wrap, re.M).group(1)
     old = "commit: " + rev

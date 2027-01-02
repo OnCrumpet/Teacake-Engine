@@ -214,6 +214,8 @@ public class Layout {
 			if (paras == null) {
 				if (!native_get_placeholder(layout, start - textStart, place))
 					continue;
+				for (int k = 1; k < 4; k++)
+					place[k] -= topPadding;
 			} else {
 				Para p = paraOfOffset(start);
 				if (!native_get_placeholder(p.layout, start - p.start, place))
@@ -605,12 +607,13 @@ public class Layout {
 				drawPango(canvas, p.layout, p.start, p.x, lineShifts[p.firstLine], lines < p.lineCount ? native_get_line_bottom(p.layout, lines - 1) : -1);
 			} else {
 				for (int l = 0; l < lines; l++) {
+					if (!(canvas instanceof GskCanvas)) {
+						drawOnCanvas(canvas, p.layout, p.start, l, p.x, lineShifts[p.firstLine + l]);
+						continue;
+					}
 					canvas.save();
 					canvas.translate(p.x, lineShifts[p.firstLine + l]);
-					if (canvas instanceof GskCanvas)
-						native_draw_line(p.layout, ((GskCanvas)canvas).snapshot, paint.paint, l);
-					else
-						drawOnCanvas(canvas, p.layout, p.start, l);
+					native_draw_line(p.layout, ((GskCanvas)canvas).snapshot, paint.paint, l);
 					canvas.restore();
 				}
 			}
@@ -619,31 +622,51 @@ public class Layout {
 
 	/* AOSP TextLine on a canvas that is not the window's own, as Compose's TextAndroidCanvas, which hands every call to
 	 * the real one: run by run Canvas.drawText() with the paint as the spans of the run change it. The Pango layout
-	 * begins at offset base of the text; onlyLine -1: all of its lines. */
-	private void drawOnCanvas(Canvas canvas, long pango, int base, int onlyLine) {
-		if (replacementText == null || replacementText.getSpans(base, replacementText.length(), CharacterStyle.class).length == 0) {
-			native_draw_custom_canvas(pango, canvas, paint, onlyLine);
+	 * begins at offset base of the text; onlyLine -1: all of its lines. The place is in the calls and not in the
+	 * canvas' matrix, since apps read it there: a canvas of their own only takes down what is drawn (Turn the Page). */
+	private void drawOnCanvas(Canvas canvas, long pango, int base, int onlyLine, int dx, int dy) {
+		if (!justify && (replacementText == null || replacementText.getSpans(base, replacementText.length(), CharacterStyle.class).length == 0)) {
+			native_draw_custom_canvas(pango, canvas, paint, onlyLine, source.toString(), base, dx, dy);
 			return;
 		}
-		String text = replacementText.toString();
+		String text = source.toString();
 		int[] metrics = new int[3];
 		int last = onlyLine >= 0 ? onlyLine : native_get_line_count(pango) - 1;
 		for (int line = Math.max(0, onlyLine); line <= last; line++) {
 			float[] runs = native_get_line_runs(pango, line);
 			native_get_line_metrics(pango, line, metrics);
-			for (int i = 0; i < runs.length; i += 4)
-				drawRun(canvas, text, base + (int)runs[i], base + (int)runs[i + 1], runs[i + 2], runs[i + 3], metrics);
+			metrics[2] += dy;
+			for (int i = 0; i < runs.length; i += 4) {
+				int start = base + (int)runs[i], end = runs[i + 1] < 0 ? -1 : base + (int)runs[i + 1];
+				float width = runs[i + 3], x = dx + runs[i + 2];
+				/* what has one style is one run */
+				while (end >= 0 && i + 4 < runs.length && runs[i + 5] >= 0 && base + (int)runs[i + 4] == end && !styleChanges(start, base + (int)runs[i + 5])) {
+					i += 4;
+					end = base + (int)runs[i + 1];
+					width += runs[i + 3];
+				}
+				drawRun(canvas, text, start, end, x, width, metrics);
+			}
 		}
 	}
 
+	private boolean styleChanges(int start, int end) {
+		return replacementText != null && replacementText.nextSpanTransition(start, end, CharacterStyle.class) < end;
+	}
+
+	/* end < 0: the ellipsis, in the style of the first character that it stands for */
 	private void drawRun(Canvas canvas, String text, int start, int end, float x, float width, int[] metrics) {
+		boolean ellipsis = end < 0;
+		if (ellipsis)
+			end = Math.min(start + 1, text.length());
 		for (int i = 0; i < runSpans.length; i++) {
 			if (start >= runStarts[i] && start < runEnds[i])
 				return; // drawReplacements() draws it
 		}
 		TextPaint wp = new TextPaint();
 		wp.set(paint);
-		for (CharacterStyle span : replacementText.getSpans(start, end, CharacterStyle.class)) {
+		CharacterStyle[] spans = replacementText != null ? replacementText.getSpans(start, end, CharacterStyle.class) : new CharacterStyle[0];
+		for (CharacterStyle span : spans) {
 			if (!(span instanceof ReplacementSpan) && replacementText.getSpanStart(span) < end && replacementText.getSpanEnd(span) > start)
 				span.updateDrawState(wp);
 		}
@@ -653,19 +676,41 @@ public class Layout {
 			background.setColor(wp.bgColor);
 			canvas.drawRect(x, baseline + metrics[0], x + width, baseline + metrics[1], background);
 		}
-		canvas.drawText(text, start, end, x, baseline + wp.baselineShift, wp);
+		if (justify && !ellipsis)
+			justifyRun(wp, text, start, end, width);
+		if (ellipsis)
+			canvas.drawText("\u2026", 0, 1, x, baseline + wp.baselineShift, wp);
+		else
+			canvas.drawText(text, start, end, x, baseline + wp.baselineShift, wp);
+	}
+
+	/* TextLine.justify(): the spaces take up what is missing to the run's width; that at the end of a line has none */
+	private static void justifyRun(TextPaint wp, String text, int start, int end, float width) {
+		while (end > start && text.charAt(end - 1) == ' ')
+			end--;
+		int spaces = 0;
+		for (int i = start; i < end; i++) {
+			if (text.charAt(i) == ' ' || text.charAt(i) == '\u00a0')
+				spaces++;
+		}
+		float missing = spaces > 0 ? width - wp.measureText(text, start, end) : 0;
+		if (missing > 0.5f)
+			wp.setWordSpacing(missing / spaces);
 	}
 
 	/* the Pango layout, which begins at offset start of the text, at (x, y); with a bottom >= 0 only the lines above it (maxLines) */
 	private void drawPango(Canvas canvas, long pango, int start, int x, int y, int bottom) {
 		canvas.save();
-		canvas.translate(x, y);
-		if (bottom >= 0)
-			canvas.clipRect(-1e6f, -1e6f, 1e6f, bottom);
-		if (canvas instanceof GskCanvas)
+		if (canvas instanceof GskCanvas) {
+			canvas.translate(x, y);
+			if (bottom >= 0)
+				canvas.clipRect(-1e6f, -1e6f, 1e6f, bottom);
 			native_draw(pango, ((GskCanvas)canvas).snapshot, paint.paint);
-		else
-			drawOnCanvas(canvas, pango, start, -1);
+		} else {
+			if (bottom >= 0)
+				canvas.clipRect(-1e6f, -1e6f, 1e6f, y + bottom);
+			drawOnCanvas(canvas, pango, start, -1, x, y);
+		}
 		canvas.restore();
 	}
 
@@ -831,17 +876,18 @@ public class Layout {
 	}
 
 	private void drawLayout(Canvas canvas) {
-		if (topPadding != 0) {
+		boolean move = topPadding != 0 && canvas instanceof GskCanvas;
+		if (move) {
 			canvas.save();
 			canvas.translate(0, -topPadding);
 		}
 		if (!(canvas instanceof GskCanvas))
-			drawOnCanvas(canvas, layout, textStart, -1);
+			drawOnCanvas(canvas, layout, textStart, -1, 0, -topPadding);
 		else if (!native_draw_lines(layout, ((GskCanvas)canvas).snapshot, paint.paint, Integer.MAX_VALUE, null, 0))
 			native_draw(layout, ((GskCanvas)canvas).snapshot, paint.paint);
-		drawReplacements(canvas);
-		if (topPadding != 0)
+		if (move)
 			canvas.restore();
+		drawReplacements(canvas);
 	}
 
 	public void draw(Canvas canvas, Path selectionHighlight, Paint paint, int selectionOffset) {
@@ -1602,7 +1648,7 @@ public class Layout {
 	protected native void native_set_ellipsize(long layout, int ellipsize_mode, float ellipsize_width);
 	protected native int native_get_ellipsis_count(long layout, int line);
 	protected native void native_draw(long layout, long snapshot, long paint);
-	protected native void native_draw_custom_canvas(long layout, Canvas canvas, Paint paint, int onlyLine);
+	protected native void native_draw_custom_canvas(long layout, Canvas canvas, Paint paint, int onlyLine, String whole, int base, int dx, int dy);
 	private static native float[] native_get_line_runs(long layout, int line);
 	private native void native_draw_line(long layout, long snapshot, long paint, int line);
 	private static native boolean native_draw_lines(long layout, long snapshot, long paint, int lines, int[] shifts, int firstShift);

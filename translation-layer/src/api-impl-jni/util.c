@@ -297,6 +297,48 @@ void atl_unref_on_main_thread(gpointer object)
 extern GtkWidget *window;
 extern GThread *main_thread_id;
 
+/* GskPath counts its references without atomic operations, and GTK's nodes hold such references, which the main
+ * thread takes and drops while it draws. So only the main thread changes the count of a path that it may know: other
+ * threads get a copy of their own and leave dropping theirs to the main loop. Android's apps draw the same path on
+ * several threads, mostly icons that share their shapes. */
+static GMutex dropped_paths_lock;
+static GPtrArray *dropped_paths;
+
+static gboolean drop_paths_idle(gpointer data)
+{
+	g_mutex_lock(&dropped_paths_lock);
+	GPtrArray *paths = g_steal_pointer(&dropped_paths);
+	g_mutex_unlock(&dropped_paths_lock);
+	g_ptr_array_unref(paths);
+	return G_SOURCE_REMOVE;
+}
+
+/* a reference for a node or another Path, to be dropped with atl_path_unref(), or with gsk_path_unref() right away
+ * on the same thread */
+GskPath *atl_path_ref(GskPath *path)
+{
+	if (!main_thread_id || g_thread_self() == main_thread_id)
+		return gsk_path_ref(path);
+	GskPathBuilder *builder = gsk_path_builder_new();
+	gsk_path_builder_add_path(builder, path);
+	return gsk_path_builder_free_to_path(builder);
+}
+
+void atl_path_unref(GskPath *path)
+{
+	if (!main_thread_id || g_thread_self() == main_thread_id) {
+		gsk_path_unref(path);
+		return;
+	}
+	g_mutex_lock(&dropped_paths_lock);
+	if (!dropped_paths) {
+		dropped_paths = g_ptr_array_new_with_free_func((GDestroyNotify)gsk_path_unref);
+		g_idle_add(drop_paths_idle, NULL);
+	}
+	g_ptr_array_add(dropped_paths, path);
+	g_mutex_unlock(&dropped_paths_lock);
+}
+
 static GPrivate thread_pango_context = G_PRIVATE_INIT(g_object_unref);
 
 struct atl_display_info atl_display_info;
@@ -381,6 +423,11 @@ static GdkTexture *texture_in_cairo_format(GdkTexture *texture)
 	GdkTexture *converted = gdk_memory_texture_new(gdk_texture_get_width(texture), gdk_texture_get_height(texture), format, bytes, stride);
 	g_bytes_unref(bytes);
 	return converted;
+}
+
+gboolean atl_draws_with_cairo(void)
+{
+	return draws_with_cairo();
 }
 
 /* a decoded image in the format that is drawn without another copy of it; takes the texture */
@@ -709,6 +756,24 @@ PangoContext *atl_pango_context(void)
 }
 
 static GPrivate thread_hinted_pango_context = G_PRIVATE_INIT(g_object_unref);
+
+/* The description on top of the context's, as a PangoLayout takes it. pango_context_load_font() and
+ * pango_context_get_metrics() don't do that: for a description without a family, which is Android's default font, they
+ * answered for the desktop's (DejaVu Sans) and not for Roboto. */
+PangoFontDescription *atl_full_font_description(PangoContext *context, const PangoFontDescription *desc)
+{
+	PangoFontDescription *full = pango_font_description_copy(pango_context_get_font_description(context));
+	pango_font_description_merge(full, desc, TRUE);
+	return full;
+}
+
+PangoFont *atl_load_font(PangoContext *context, const PangoFontDescription *desc)
+{
+	PangoFontDescription *full = atl_full_font_description(context, desc);
+	PangoFont *font = pango_context_load_font(context, full);
+	pango_font_description_free(full);
+	return font;
+}
 
 /* Like atl_pango_context(), with the same font map, resolution and font options, but slight hinting: for the text of
  * a Paint with HINTING_ON in a font that hints itself (android_paint_pango_context()). With full or medium hinting

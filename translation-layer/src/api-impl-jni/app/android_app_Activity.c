@@ -1,5 +1,6 @@
 #include <gtk/gtk.h>
 #include <gdk/wayland/gdkwayland.h>
+#include <X11/Xatom.h>
 #include <gdk/x11/gdkx.h>
 #include <libportal/portal.h>
 
@@ -21,11 +22,20 @@ extern GtkWindow *window;
 static GList *activity_backlog = NULL;
 static jobject activity_current = NULL;
 
+/* another app uses this one (ATLPartner.java), which the user did not open: it has no window until an activity is asked for,
+ * and ends when it is not used any more */
+static gboolean partner_start = FALSE;
+
 /* in another process of the app (android:process, see ATLProcess.java) every activity was started by one of
  * another process: on Android that one is below it in the same task, so back goes to it */
 static gboolean starter_below(void)
 {
-	return getenv("ATL_PROCESS_NAME") != NULL;
+	return getenv("ATL_PROCESS_NAME") != NULL || partner_start;
+}
+
+gboolean activity_is_partner(void)
+{
+	return partner_start;
 }
 
 /* the activity change that plays window animations: from which activity, and whether the new one
@@ -948,6 +958,13 @@ static gboolean window_hidden = FALSE;
  * not the Home button, so no onUserLeaveHint() and no picture-in-picture, which would open a new window
  * (e.g. Firefox with a fullscreen video) for an app the user just closed */
 static gboolean task_removing = FALSE;
+/* A link went to the desktop's browser and the user went there. On Android the browser covers the app, whose activity stops and
+ * starts again when the user returns; apps wait for that, e.g. to ask whether the login in the browser is done (Nextcloud).
+ * Here the window stays in sight, so it only counts as hidden while it is without the focus after a link was opened. */
+#define LINK_LEAVES_US     (120 * G_USEC_PER_SEC)
+#define LEFT_FOR_LINK_MS   300
+static gint64 link_opened = 0;
+static gboolean window_left = FALSE;
 
 static void window_set_hidden(gboolean hidden)
 {
@@ -957,14 +974,14 @@ static void window_set_hidden(gboolean hidden)
 	window_hidden = hidden;
 	if (hidden && activity_current) {
 		jobject activity = activity_current;
-		gboolean auto_pip = !task_removing && J__Activity__autoEnterPictureInPicture(env, activity);
+		gboolean auto_pip = !task_removing && !window_left && J__Activity__autoEnterPictureInPicture(env, activity);
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
 			auto_pip = FALSE;
 		}
 		if (!auto_pip) {
-			activity_pause(env, activity, !task_removing);
+			activity_pause(env, activity, !task_removing && !window_left);
 			activity_stop(env, activity, true);
 		}
 	} else if (!hidden) {
@@ -997,7 +1014,46 @@ static void update_window_hidden(GdkToplevel *toplevel)
 {
 	GdkToplevelState state = gdk_toplevel_get_state(toplevel);
 	if (!window_closed)
-		window_set_hidden(window_stalled || !!(state & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)));
+		window_set_hidden(window_stalled || window_left || !!(state & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)));
+}
+
+/* One of the app's windows has the focus, as the events tell: the window's state GDK_TOPLEVEL_STATE_FOCUSED says "focused" for
+ * ever with window managers that do not tell (Openbox), and a GtkEventControllerFocus needs a focused widget in the window. */
+static gboolean window_has_focus = FALSE;
+
+static gboolean leave_for_link(gpointer user_data)
+{
+	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
+	if (surface && link_opened && !window_has_focus) {
+		link_opened = 0;
+		window_left = TRUE;
+		update_window_hidden(GDK_TOPLEVEL(surface));
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static void window_returned(void)
+{
+	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
+	if (!window_left)
+		return;
+	window_left = FALSE;
+	if (surface)
+		update_window_hidden(GDK_TOPLEVEL(surface));
+}
+
+static gboolean on_any_event(GSignalInvocationHint *hint, guint count, const GValue *values, gpointer user_data)
+{
+	GdkEvent *event = g_value_peek_pointer(&values[1]);
+	GdkEventType type = gdk_event_get_event_type(event);
+	if (type == GDK_FOCUS_CHANGE) {
+		window_has_focus = gdk_focus_event_get_in(event);
+		if (!window_has_focus && link_opened && g_get_monotonic_time() - link_opened < LINK_LEAVES_US)
+			g_timeout_add(LEFT_FOR_LINK_MS, leave_for_link, NULL); // not for a menu or a dialog that closes again
+	}
+	if (type == GDK_BUTTON_PRESS || type == GDK_TOUCH_BEGIN || type == GDK_KEY_PRESS || (type == GDK_FOCUS_CHANGE && window_has_focus))
+		window_returned();
+	return G_SOURCE_CONTINUE;
 }
 
 static void on_window_state_changed(GdkToplevel *toplevel, GParamSpec *pspec, gpointer user_data)
@@ -1049,6 +1105,8 @@ static void on_frame_clock_after_paint(GdkFrameClock *clock, GdkSurface *surface
  * (its process keeps running, e.g. for the music it plays, see Service.startForeground()), the window hides and
  * the task's activities are destroyed; the window comes back with activity_window_present() (MPRIS Raise), and
  * the app ends once no foreground service is left. */
+static gboolean window_ready_when_sized(gpointer user_data);
+
 gboolean activity_window_close_request(void)
 {
 	if (app_quitting || foreground_services <= 0)
@@ -1079,6 +1137,20 @@ gboolean activity_window_close_request(void)
 
 void activity_window_present(void)
 {
+	if (partner_start && !activity_backlog) { // now the user opens the app itself
+		partner_start = FALSE;
+		window_closed = TRUE;
+		gtk_window_set_modal(window, FALSE);
+		GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+		if (surface && GDK_IS_X11_SURFACE(surface)) // no longer above the app that used it
+			XDeleteProperty(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)), gdk_x11_surface_get_xid(surface),
+			                XA_WM_TRANSIENT_FOR);
+		if (!gtk_widget_get_realized(GTK_WIDGET(window))) {
+			gtk_widget_realize(GTK_WIDGET(window));
+			update_config_for_window(window);
+			g_timeout_add(10, window_ready_when_sized, NULL);
+		}
+	}
 	gtk_window_present(window);
 	if (window_closed) {
 		window_closed = FALSE;
@@ -1118,6 +1190,29 @@ static gboolean alarm_start_check(gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
+static gboolean partner_check(gpointer user_data)
+{
+	if (!partner_start) // the user opened it, now it ends with its window
+		return G_SOURCE_REMOVE;
+	JNIEnv *env = get_jni_env();
+	gboolean busy = activity_backlog || foreground_services > 0 || J__AlarmManager__isBusy(env) || J__ATLPartner__isUsed(env);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
+	if (busy)
+		return G_SOURCE_CONTINUE;
+	partner_start = FALSE;
+	activity_app_quit();
+	return G_SOURCE_REMOVE;
+}
+
+void activity_partner_start(void)
+{
+	partner_start = TRUE;
+	g_timeout_add_seconds(ALARM_START_CHECK_SECONDS, partner_check, NULL);
+}
+
 /* the start for an alarm: the app runs as if its window had been closed while a foreground service goes on */
 void activity_window_start_closed(void)
 {
@@ -1135,6 +1230,8 @@ JNIEXPORT jboolean JNICALL Java_android_app_Activity_nativeIsWindowClosed(JNIEnv
 void activity_app_quit(void)
 {
 	app_quitting = TRUE;
+	if (!gtk_widget_get_realized(GTK_WIDGET(window))) // gtk_window_close() does nothing for one that never showed
+		gtk_widget_realize(GTK_WIDGET(window));
 	gtk_window_close(window);
 }
 
@@ -1172,6 +1269,9 @@ void activity_window_ready(void)
 		g_signal_connect(surface, "notify::state", G_CALLBACK(on_window_state_changed), NULL);
 		g_signal_connect(gdk_surface_get_frame_clock(surface), "after-paint", G_CALLBACK(on_frame_clock_after_paint), surface);
 		g_signal_connect(surface, "event", G_CALLBACK(on_surface_event), NULL);
+		static gulong hook;
+		if (!hook)
+			hook = g_signal_add_emission_hook(g_signal_lookup("event", GDK_TYPE_SURFACE), 0, on_any_event, NULL, NULL);
 		g_object_set_data(G_OBJECT(surface), "atl-watches-state", GINT_TO_POINTER(1));
 	}
 }
@@ -1366,8 +1466,26 @@ static void on_window_key_released(GtkEventControllerKey *controller, guint keyv
 		                    FLAG_FROM_SYSTEM, atl_android_unicode_char(keyval), down_time);
 }
 
+/* F11 is the desktop's key for fullscreen. It is taken before the app, as the system keys are on a phone: games take
+ * every key they are given, also those they do nothing with. */
+static gboolean on_fullscreen_key(GtkEventControllerKey *controller, guint keyval, guint keycode, GdkModifierType state, gpointer user_data)
+{
+	if (keyval != GDK_KEY_F11 || (state & (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK)))
+		return GDK_EVENT_PROPAGATE;
+	GtkWindow *window = GTK_WINDOW(gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(controller)));
+	if (gtk_window_is_fullscreen(window))
+		gtk_window_unfullscreen(window);
+	else
+		gtk_window_fullscreen(window);
+	return GDK_EVENT_STOP;
+}
+
 void activity_window_add_key_controller(GtkWindow *window)
 {
+	GtkEventController *fullscreen = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(fullscreen, GTK_PHASE_CAPTURE);
+	g_signal_connect(fullscreen, "key-pressed", G_CALLBACK(on_fullscreen_key), NULL);
+	gtk_widget_add_controller(GTK_WIDGET(window), fullscreen);
 	GtkEventController *controller = gtk_event_controller_key_new();
 	g_signal_connect(controller, "key-pressed", G_CALLBACK(on_window_key_pressed), NULL);
 	g_signal_connect(controller, "key-released", G_CALLBACK(on_window_key_released), NULL);
@@ -1556,7 +1674,9 @@ JNIEXPORT jstring JNICALL Java_android_app_Activity_nativeWaitWindowHandle(JNIEn
 	g_mutex_lock(&export_lock);
 	while (export_pending && g_cond_wait_until(&export_cond, &export_lock, end))
 		;
-	jstring handle = exported_handle ? _JSTRING(exported_handle) : NULL;
+	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
+	g_autofree char *x11_handle = surface && GDK_IS_X11_SURFACE(surface) ? g_strdup_printf("x11:%lx", gdk_x11_surface_get_xid(surface)) : NULL;
+	jstring handle = exported_handle ? _JSTRING(exported_handle) : x11_handle ? _JSTRING(x11_handle) : NULL;
 	g_mutex_unlock(&export_lock);
 	return handle;
 }
@@ -1656,7 +1776,10 @@ void atl_new_menu_entry(void)
 static void child_window_show(void)
 {
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(window));
-	if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_WAYLAND_TOPLEVEL(surface))
+	if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_X11_SURFACE(surface) && g_str_has_prefix(starter_handle, "x11:"))
+		XSetTransientForHint(gdk_x11_display_get_xdisplay(gdk_surface_get_display(surface)), gdk_x11_surface_get_xid(surface),
+		                     g_ascii_strtoull(starter_handle + 4, NULL, 16));
+	else if (!gtk_widget_get_visible(GTK_WIDGET(window)) && starter_handle && GDK_IS_WAYLAND_TOPLEVEL(surface))
 		gdk_wayland_toplevel_set_transient_for_exported(GDK_TOPLEVEL(surface), starter_handle);
 	gtk_window_present(window);
 	/* like main.c, the package name as application ID for the window's icon (GTK sets its own when it maps) */
@@ -1671,7 +1794,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeShowWindowFor(JNIEnv *env
 		return;
 	}
 	if (!gtk_widget_get_realized(GTK_WIDGET(window))) {
-		gtk_window_set_modal(window, TRUE);
+		gtk_window_set_modal(window, parent_handle != NULL); // another app's page may open by itself
 		gtk_widget_realize(GTK_WIDGET(window));
 		update_config_for_window(window);
 		g_timeout_add(10, window_ready_when_sized, NULL);
@@ -2476,6 +2599,7 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeOpenURI(JNIEnv *env, jcla
 	}
 
 	const char *uri = (*env)->GetStringUTFChars(env, uriString, NULL);
+	link_opened = g_get_monotonic_time();
 	if (portal) {
 		xdp_portal_open_uri(portal, NULL, uri, XDP_OPEN_URI_FLAG_NONE, NULL, NULL, NULL);
 	} else {

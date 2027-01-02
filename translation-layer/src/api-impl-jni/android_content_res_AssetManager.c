@@ -119,6 +119,36 @@ static void overlay_style_values(uint32_t *out_values, jsize count)
 	}
 }
 
+/* A color resource may be an attribute of the theme (<color name="app">?android:attr/colorAccent</color>).
+ * Such a value comes out of ApplyStyle() and ResolveAttrs() as the attribute; AOSP's drawables look it up
+ * in applyTheme(), here it is looked up at once. */
+static void resolve_theme_attributes(struct AssetManager *asset_manager, struct Theme *theme, uint32_t *out_values, jsize count)
+{
+	if (!theme)
+		return;
+	for (jsize i = 0; i < count; i++) {
+		uint32_t *v = out_values + i * STYLE_NUM_ENTRIES;
+		for (int rounds = 0; v[STYLE_TYPE] == TYPE_ATTRIBUTE && v[STYLE_DATA] && rounds < 20; rounds++) {
+			struct Res_value value;
+			struct ResTable_config config = {0};
+			uint32_t flags = 0;
+			uint32_t ref = 0;
+			ApkAssetsCookie cookie = Theme_getAttribute(theme, v[STYLE_DATA], &value, &flags);
+			if (cookie == -1)
+				break;
+			cookie = AssetManager_resolveReference(asset_manager, cookie, &value, &config, &flags, &ref);
+			if (cookie == -1)
+				break;
+			v[STYLE_TYPE] = value.dataType;
+			v[STYLE_DATA] = value.data;
+			v[STYLE_ASSET_COOKIE] = JAVA_COOKIE(cookie);
+			v[STYLE_RESOURCE_ID] = ref;
+			v[STYLE_CHANGING_CONFIGURATIONS] |= flags;
+			v[STYLE_DENSITY] = config.density;
+		}
+	}
+}
+
 JNIEXPORT jlong JNICALL Java_android_content_res_AssetManager_openAsset(JNIEnv *env, jobject this, jstring _file_name, jint mode)
 {
 	const char *file_name = _CSTRING(_file_name);
@@ -495,6 +525,7 @@ JNIEXPORT jboolean JNICALL Java_android_content_res_AssetManager_resolveAttrs(JN
 	                        (uint32_t *)values, values_len,
 	                        (uint32_t *)attrs, attrs_len,
 	                        (uint32_t *)out_values, (uint32_t *)out_indices);
+	resolve_theme_attributes(asset_manager, theme, (uint32_t *)out_values, attrs_len);
 	overlay_style_values((uint32_t *)out_values, attrs_len);
 	if (out_indices)
 		(*env)->ReleasePrimitiveArrayCritical(env, out_java_indices, out_indices, 0);
@@ -542,6 +573,7 @@ JNIEXPORT void JNICALL Java_android_content_res_AssetManager_applyStyle(JNIEnv *
 	jint *attrs = (*env)->GetIntArrayElements(env, java_attrs, 0);
 
 	ApplyStyle(theme, parser, def_style_attr, def_style_res, (uint32_t *)attrs, attrs_len, (uint32_t *)_PTR(out_values), (uint32_t *)_PTR(out_indices));
+	resolve_theme_attributes(asset_manager, theme, (uint32_t *)_PTR(out_values), attrs_len);
 	overlay_style_values((uint32_t *)_PTR(out_values), attrs_len);
 
 	(*env)->ReleaseIntArrayElements(env, java_attrs, attrs, JNI_ABORT);

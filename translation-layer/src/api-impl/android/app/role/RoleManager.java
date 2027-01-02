@@ -16,15 +16,19 @@
 
 package android.app.role;
 
+import android.atl.ATLLoadedApp;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageParser;
 import android.text.TextUtils;
 
 /**
  * The public part of AOSP 14 RoleManager (packages/modules/Permission). ATL has no role service and no
  * PermissionController: of the roles only SMS is available, when the device can send SMS (AOSP roles.xml:
  * requiredFeature/the SMS capability); it is held by the running app when the app qualifies for it
- * (SmsApplication), like ATL grants permissions that the manifest asks for. No other role is available.
+ * (SmsApplication), like ATL grants permissions that the manifest asks for. A dialer holds its role too: dialers show
+ * nothing before they have it, and their calls go to the desktop's program for calls (TelecomManager.placeCall()). No
+ * other role is available.
  */
 public final class RoleManager {
 	public static final String ROLE_ASSISTANT = "android.app.role.ASSISTANT";
@@ -53,15 +57,38 @@ public final class RoleManager {
 		return intent;
 	}
 
+	/** @hide an app asked to be the one for text messages, which this computer cannot send (Toast tells the reason) */
+	public static boolean sSmsMissing;
+
 	public boolean isRoleAvailable(String roleName) {
 		if (TextUtils.isEmpty(roleName))
 			throw new IllegalArgumentException("roleName cannot be null or empty");
-		return ROLE_SMS.equals(roleName) && mContext.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_MESSAGING);
+		if (ROLE_DIALER.equals(roleName))
+			return atlIsDialer(mContext);
+		if (!ROLE_SMS.equals(roleName))
+			return false;
+		boolean available = mContext.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY_MESSAGING);
+		sSmsMissing = !available;
+		return available;
 	}
 
 	public boolean isRoleHeld(String roleName) {
 		if (TextUtils.isEmpty(roleName))
 			throw new IllegalArgumentException("roleName cannot be null or empty");
+		if (ROLE_DIALER.equals(roleName))
+			return atlIsDialer(mContext);
 		return ROLE_SMS.equals(roleName) && com.android.internal.telephony.SmsApplication.isDefaultSmsApplication(mContext, mContext.getPackageName());
+	}
+
+	/** @hide the app has what roles.xml requires of a dialer: a page that dials */
+	public static boolean atlIsDialer(Context context) {
+		PackageParser.Package pkg = ATLLoadedApp.getPrimaryPackage();
+		if (!pkg.packageName.equals(context.getPackageName()))
+			return false;
+		for (PackageParser.Activity activity : pkg.activities)
+			for (PackageParser.ActivityIntentInfo filter : activity.intents)
+				if (filter.matchAction(Intent.ACTION_DIAL) && filter.hasCategory(Intent.CATEGORY_DEFAULT) && pkg.requestedPermissions.contains(android.Manifest.permission.CALL_PHONE))
+					return true;
+		return false;
 	}
 }

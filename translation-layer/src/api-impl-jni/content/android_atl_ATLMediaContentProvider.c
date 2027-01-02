@@ -17,3 +17,12 @@ JNIEXPORT jstring JNICALL Java_android_atl_ATLMediaContentProvider_native_1syste
 	g_free(dir);
 	return result;
 }
+
+/* the user's folder whose files an external storage directory, as "Pictures", has links to */
+JNIEXPORT jstring JNICALL Java_android_atl_ATLMediaContentProvider_native_1user_1folder(JNIEnv *env, jclass class, jstring name_jstr)
+{
+	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
+	const char *folder = saved_files_user_folder(name);
+	(*env)->ReleaseStringUTFChars(env, name_jstr, name);
+	return folder ? _JSTRING(folder) : NULL;
+}

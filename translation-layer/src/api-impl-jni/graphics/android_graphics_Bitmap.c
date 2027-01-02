@@ -272,6 +272,9 @@ JNIEXPORT void JNICALL Java_android_graphics_Bitmap_native_1set_1pixels(JNIEnv *
 		for (int col = 0; col < width; col++) {
 			if (format == CAIRO_FORMAT_A8)
 				dst[x + col] = (uint32_t)src[col] >> 24;
+			else if (format == CAIRO_FORMAT_RGB24)
+				/* Skia drops the alpha for an opaque bitmap: PassAndroid's barcodes are 0x000000 and 0xffffff without one */
+				((uint32_t *)dst)[x + col] = 0xff000000 | (uint32_t)src[col];
 			else
 				((uint32_t *)dst)[x + col] = color_to_pixel(src[col], format);
 		}

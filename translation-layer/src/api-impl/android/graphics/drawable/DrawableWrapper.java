@@ -214,10 +214,8 @@ public abstract class DrawableWrapper extends Drawable implements Drawable.Callb
 
     @Override
     public void invalidateDrawable(@NonNull Drawable who) {
-        final Callback callback = getCallback();
-        if (callback != null) {
-            callback.invalidateDrawable(this);
-        }
+        /* not only the callback: GTK keeps what this drawable's own paintable showed (an animation in a button's icon) */
+        invalidateSelf();
     }
 
     @Override

@@ -9,7 +9,9 @@ keeps what is built, so the next build only does what changed; the first one
 takes about an hour.
 """
 
+import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +26,32 @@ MIRRORS = {
     "https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz": "http://archive.ubuntu.com/ubuntu/pool/main/libm/libmd/libmd_1.1.0.orig.tar.xz",
     "https://libbsd.freedesktop.org/releases/libbsd-0.12.2.tar.xz": "http://archive.ubuntu.com/ubuntu/pool/main/libb/libbsd/libbsd_0.12.2.orig.tar.xz",
 }
+
+
+def packed(folder, work):
+    """A folder as an archive that is the same whenever its files are: flatpak-builder builds a plain folder anew each
+    time, and everything after it. Takes the files as they are now, but nothing that Git ignores."""
+    git = ["git", "-C", str(folder)]
+    env = {**os.environ, "GIT_INDEX_FILE": str(work / "index")}
+    for person in "AUTHOR", "COMMITTER":
+        env |= {f"GIT_{person}_NAME": "-", f"GIT_{person}_EMAIL": "-", f"GIT_{person}_DATE": "@0 +0000"}
+
+    def read(*command):
+        return subprocess.run([*git, *command], check=True, env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+    read("read-tree", "HEAD")
+    read("add", "--all", ".")
+    tree = read("write-tree", f"--prefix={read('rev-parse', '--show-prefix')}")
+    archive = work / "sources" / f"{folder.name}-{tree}.tar"
+    if not archive.exists():
+        archive.parent.mkdir(exist_ok=True)
+        for old in archive.parent.glob(f"{folder.name}-*"):
+            old.unlink()
+        # the files have the time of their commit, so it is one with a fixed time
+        # from the top: in a folder, git archive takes only what is below that path, which this tree does not have
+        top = ("-C", read("rev-parse", "--show-toplevel"))
+        read(*top, "archive", "--format=tar", "--prefix=source/", "-o", str(archive), read("commit-tree", tree, "-m", "-"))
+    return {"type": "archive", "path": str(archive), "sha256": hashlib.sha256(archive.read_bytes()).hexdigest()}
 
 
 def run(*command, **options):
@@ -41,6 +69,8 @@ def main():
             if mirror := MIRRORS.get(part.get("url")):
                 part["mirror-urls"] = [part["url"]]
                 part["url"] = mirror
+            if part["type"] == "dir":
+                part |= packed((source / part.pop("path")).resolve(), work)
             # A commit says it all, and stays valid when its branch moves on.
             if part.get("commit"):
                 part.pop("branch", None)

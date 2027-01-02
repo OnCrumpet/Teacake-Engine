@@ -707,6 +707,11 @@ JNIEXPORT jint JNICALL Java_android_media_AudioTrack_native_1getPlaybackHeadPosi
 	snd_pcm_sframes_t delay;
 	if (snd_pcm_delay(pcm_handle, &delay) < 0)
 		delay = 0; // e.g. right after flush(): nothing queued
+	/* right after the start PulseAudio does not know its latency yet, but what waits in the buffer has not been played */
+	snd_pcm_uframes_t buffer_size, period_size;
+	snd_pcm_sframes_t avail = snd_pcm_avail(pcm_handle);
+	if (avail >= 0 && snd_pcm_get_params(pcm_handle, &buffer_size, &period_size) == 0 && delay < (snd_pcm_sframes_t)buffer_size - avail)
+		delay = buffer_size - avail;
 	unuse_pcm(env, this);
 
 	return delay;

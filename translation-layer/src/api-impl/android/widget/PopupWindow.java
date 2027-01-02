@@ -8,6 +8,7 @@ import android.content.res.TypedArray;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.animation.Animator;
@@ -306,8 +307,12 @@ public class PopupWindow {
 		 * widget with a parent where it is (PopupWindow(View) followed by setBackgroundDrawable()) */
 		gtk(() -> native_setContentView(popover, 0));
 		/* AOSP draws the background drawable as the window's background; the frame of the GTK theme stands in
-		 * for it, so without a background or with a transparent one only the content shows */
-		gtk(() -> native_setTransparentBackground(popover, background != null ? background.getOpacity() == PixelFormat.TRANSPARENT : !mStyleBackground));
+		 * for it, so without a background or with a transparent one only the content shows. A background with
+		 * an empty margin of its own (an InsetDrawable) must not get a frame around that margin */
+		boolean frameless = background != null
+		                        ? background.getOpacity() == PixelFormat.TRANSPARENT || background instanceof InsetDrawable
+		                        : !mStyleBackground;
+		gtk(() -> native_setTransparentBackground(popover, frameless));
 		if (contentView == null)
 			return;
 		if (contentView.getParent() instanceof ViewGroup)

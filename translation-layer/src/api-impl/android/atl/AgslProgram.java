@@ -65,6 +65,7 @@ public class AgslProgram {
 
 	private AgslProgram(String agsl) {
 		ArrayList<String> tokens = new ArrayList<>(); // without comments, white space is one blank or line end
+		agsl = separateOverloads(agsl);
 		Matcher matcher = TOKEN.matcher(agsl);
 		while (matcher.find()) {
 			String token = matcher.group();
@@ -119,6 +120,52 @@ public class AgslProgram {
 		glsl = out.toString();
 		inputs = shaders.toArray(new String[0]);
 	}
+
+	private static final Pattern FUNCTION = Pattern.compile("\\b\\w+\\s+(\\w+)\\s*\\(([^()]*)\\)\\s*\\{");
+
+	/* Functions that differ only in half and float would be the same in GLSL, which has no half. The ones with half get
+	 * another name, and so do their calls: those with an argument that was declared as half. */
+	private static String separateOverloads(String agsl) {
+		if (!agsl.contains("half"))
+			return agsl;
+		HashMap<String, HashSet<String>> signatures = new HashMap<>();
+		HashSet<String> names = new HashSet<>();
+		Matcher function = FUNCTION.matcher(agsl);
+		while (function.find()) {
+			StringBuilder types = new StringBuilder();
+			for (String parameter : function.group(2).split(",")) {
+				Matcher type = HALF_OR_FLOAT.matcher(parameter);
+				types.append(type.find() ? type.group() : parameter).append(',');
+			}
+			String key = function.group(1) + "(" + types.toString().replace("half", "float");
+			if (!signatures.containsKey(key))
+				signatures.put(key, new HashSet<String>());
+			signatures.get(key).add(types.toString());
+			if (signatures.get(key).size() > 1)
+				names.add(function.group(1));
+		}
+		for (String name : names) {
+			StringBuilder out = new StringBuilder();
+			Matcher use = Pattern.compile("\\b" + name + "\\s*\\(").matcher(agsl);
+			int done = 0;
+			while (use.find()) {
+				int end = use.end();
+				for (int depth = 1; end < agsl.length() && depth > 0; end++)
+					depth += agsl.charAt(end) == '(' ? 1 : agsl.charAt(end) == ')' ? -1 : 0;
+				boolean half = false;
+				Matcher word = WORD.matcher(agsl.substring(use.end(), end));
+				while (!half && word.find())
+					half = word.group().startsWith("half") || Pattern.compile("\\bhalf[234]?\\s+" + word.group() + "\\b").matcher(agsl).find();
+				out.append(agsl, done, use.start()).append(name).append(half ? "_atl_half(" : "(");
+				done = use.end();
+			}
+			agsl = out.append(agsl, done, agsl.length()).toString();
+		}
+		return agsl;
+	}
+
+	private static final Pattern HALF_OR_FLOAT = Pattern.compile("\\b(half|float)[x234]*\\b");
+	private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*");
 
 	/* color.rgb1: a vector with constants among the components */
 	private static final Pattern CONSTANT_SWIZZLE = Pattern.compile("(?=.*[01])[xyzwrgbastpq01]{1,4}");

@@ -55,10 +55,16 @@ public abstract class Service extends ContextWrapper implements android.content.
 	 * its window is closed, as an Android app's process keeps running for its foreground service */
 	private static int foreground_services = 0;
 	private boolean foreground = false;
+	private int foregroundServiceType;
 
 	/* AOSP Service.startForeground(): ActiveServices.setServiceForegroundInnerLocked() posts the notification
 	 * (ServiceRecord.postNotification()); a new id replaces the notification of the old one */
 	public final void startForeground(int id, Notification notification) {
+		startForeground(id, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST);
+	}
+
+	/* the types are the ones of the manifest unless the app names some of them */
+	public final void startForeground(int id, Notification notification, int foregroundServiceType) {
 		android.util.Log.d("Service", "startForeground(" + id + ", " + notification + ") called");
 		if (id == 0) { // AOSP ActiveServices: no foreground service at all, whatever the notification
 			stopForeground(true);
@@ -76,11 +82,15 @@ public abstract class Service extends ContextWrapper implements android.content.
 		this.notification_id = id;
 		notification.flags |= Notification.FLAG_FOREGROUND_SERVICE; // AOSP ActiveServices.setServiceForegroundInnerLocked()
 		notificationManager.notify(id, notification);
+		this.foregroundServiceType = foregroundServiceType == android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST ? manifestServiceType() : foregroundServiceType;
 		setForeground(true);
 	}
 
-	public final void startForeground(int id, Notification notification, int foregroundServiceType) {
-		startForeground(id, notification);
+	private int manifestServiceType() {
+		for (android.content.pm.PackageParser.Service service : get_atl_loaded_app().pkg.services)
+			if (service.className.equals(getClass().getName()))
+				return service.info.getForegroundServiceType();
+		return 0;
 	}
 
 	@Deprecated
@@ -99,7 +109,11 @@ public abstract class Service extends ContextWrapper implements android.content.
 	}
 
 	public final int getForegroundServiceType() {
-		return 0;
+		return foreground ? foregroundServiceType : 0;
+	}
+
+	public final boolean atl_isForeground() {
+		return foreground;
 	}
 
 	private void setForeground(boolean foreground) {

@@ -12,10 +12,10 @@
 extern GtkWidget *window;
 extern pthread_t atl_main_thread; // android_os_MessageQueue.c
 
-/* fontconfig is not thread-safe for changes: the configuration is shared by every font map, and Pango
- * matches in threads of its own ("[pango] fontconfig") while the main thread prepares its work. An app font
- * is therefore added on the main thread only, once per file, and the main thread's font map told then; those of the
- * other threads look at the number of added fonts (atl_pango_context()). */
+/* The configuration of fontconfig is shared by every font map, and Pango matches in threads of its own ("[pango]
+ * fontconfig") while the main thread prepares its work. An app font is added on the main thread only, once per file,
+ * and the main thread's font map told then; those of the other threads look at the number of added fonts
+ * (atl_pango_context()). */
 static GMutex app_fonts_lock;
 static GCond app_fonts_cond;
 static GHashTable *app_fonts; /* path of a font file -> whether it is added already */
@@ -25,26 +25,47 @@ int atl_app_fonts_added;
  * two a text gets is chance: the app's fonts go by family names of their own. */
 #define APP_FAMILY "app "
 
-static void name_app_font(const char *path)
+/* Threads that match fonts go through the configuration's fonts without a lock. So a font is complete when it gets
+ * there, and the list stays where it is (add_android_fonts() made room for more than an app has). */
+static void publish_font(FcFontSet *fonts, FcPattern *font)
+{
+	if (fonts->nfont == fonts->sfont) {
+		FcFontSetAdd(fonts, font);
+	} else {
+		fonts->fonts[fonts->nfont] = font;
+		g_atomic_int_inc(&fonts->nfont);
+	}
+}
+
+/* FcConfigAppFontAddFile(), with the name of its own */
+static void add_named_app_font(const char *path)
 {
 	FcFontSet *fonts = FcConfigGetFonts(FcConfigGetCurrent(), FcSetApplication);
-	for (int i = fonts ? fonts->nfont - 1 : -1; i >= 0; i--) {
-		FcChar8 *file, *family;
-		if (FcPatternGetString(fonts->fonts[i], FC_FILE, 0, &file) != FcResultMatch || strcmp((const char *)file, path)
-		    || FcPatternGetString(fonts->fonts[i], FC_FAMILY, 0, &family) != FcResultMatch)
-			continue;
-		char *name = g_strconcat(APP_FAMILY, (const char *)family, NULL);
-		FcPatternDel(fonts->fonts[i], FC_FAMILY);
-		FcPatternDel(fonts->fonts[i], FC_FAMILYLANG);
-		FcPatternAddString(fonts->fonts[i], FC_FAMILY, (const FcChar8 *)name);
-		g_free(name);
+	if (!fonts) { // without Roboto
+		FcConfigAppFontAddFile(FcConfigGetCurrent(), (const FcChar8 *)path);
+		return;
 	}
+	FcFontSet *read = FcFontSetCreate();
+	FcFileScan(read, NULL, NULL, NULL, (const FcChar8 *)path, FcFalse);
+	for (int i = 0; i < read->nfont; i++) {
+		FcPattern *font = read->fonts[i];
+		FcChar8 *family;
+		if (FcPatternGetString(font, FC_FAMILY, 0, &family) == FcResultMatch) {
+			char *name = g_strconcat(APP_FAMILY, (const char *)family, NULL);
+			FcPatternDel(font, FC_FAMILY);
+			FcPatternDel(font, FC_FAMILYLANG);
+			FcPatternAddString(font, FC_FAMILY, (const FcChar8 *)name);
+			g_free(name);
+		}
+		FcPatternReference(font);
+		publish_font(fonts, font);
+	}
+	FcFontSetDestroy(read);
 }
 
 static gboolean add_app_font(gpointer path)
 {
-	FcConfigAppFontAddFile(FcConfigGetCurrent(), path);
-	name_app_font(path);
+	add_named_app_font(path);
 	PangoFontMap *font_map = pango_cairo_font_map_get_default();
 	if (PANGO_IS_FC_FONT_MAP(font_map))
 		pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(font_map));

@@ -36,6 +36,7 @@ import android.text.TextWatcher;
 import android.text.method.DialerKeyListener;
 import android.text.method.DigitsKeyListener;
 import android.text.method.KeyListener;
+import android.text.method.TextKeyListener;
 import android.text.method.LinkMovementMethod;
 import android.text.method.MovementMethod;
 import android.text.method.PasswordTransformationMethod;
@@ -185,9 +186,10 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 				singleLine |= inputType != EditorInfo.TYPE_NULL && !isMultilineInputType(inputType);
 			} else if (inputType != EditorInfo.TYPE_NULL) {
 				setRawInputType(inputType);
-				setKeyFilter(keyFilterFor(inputType));
+				useInputType(inputType);
 				singleLine = !isMultilineInputType(inputType);
 			} else if (a.getBoolean(com.android.internal.R.styleable.TextView_editable, getDefaultEditable())) {
+				mKeyListener = TextKeyListener.getInstance();
 				setRawInputType(EditorInfo.TYPE_CLASS_TEXT);
 			}
 			setImeOptions(a.getInt(com.android.internal.R.styleable.TextView_imeOptions, mImeOptions));
@@ -404,9 +406,26 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		}
 	}
 
+	/* AOSP draws the hint while the text is empty, in the hint's color: fields that open a picker when touched are
+	 * often plain TextViews (Orgzly's "Tags" and "State"). EditText has its widget's placeholder for it. */
+	private boolean mShowsHint;
+
 	private void updateNativeText() {
 		if (mParagraphSelection != null)
 			mParagraphSelection.onTextChanged();
+		boolean showsHint = mTransformed.length() == 0 && !TextUtils.isEmpty(mHint) && !(this instanceof EditText);
+		if (showsHint != mShowsHint) {
+			mShowsHint = showsHint;
+			updateTextColors();
+		}
+		if (showsHint) {
+			showParagraphLayout(false);
+			if (mHint instanceof Spanned)
+				setPangoMarkup((Spanned)mHint);
+			else
+				gtk(() -> native_setText(mShowsHint ? mHint.toString() : mTransformed.toString()));
+			return;
+		}
 		/* (Button and EditText have widgets of their own, not the label) */
 		if (mTransformed instanceof Spanned && !(this instanceof EditText) && hasParagraphSpans((Spanned)mTransformed)) {
 			showParagraphLayout(true);
@@ -926,6 +945,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	private native void native_setPaintFlags(int flags);
 
 	public native final void native_setTextColor(int color);
+	private native void native_setShadow(float radius, float dx, float dy, int color);
 	public void setTextColor(int color) {
 		setTextColor(ColorStateList.valueOf(color));
 	}
@@ -942,7 +962,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		final int color = colors.getColorForState(getDrawableState(), 0);
 		final boolean changed = color != mCurTextColor;
 		mCurTextColor = color;
-		gtk(() -> native_setTextColor(color));
+		final int shown = mShowsHint ? getCurrentHintTextColor() : color;
+		gtk(() -> native_setTextColor(shown));
 		if (changed)
 			invalidate();
 	}
@@ -950,7 +971,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	@Override
 	protected void drawableStateChanged() {
 		super.drawableStateChanged();
-		if (colors.isStateful())
+		if (colors.isStateful() || (mShowsHint && hint_colors != null && hint_colors.isStateful()))
 			updateTextColors();
 
 		/* AOSP TextView.drawableStateChanged() */
@@ -1035,7 +1056,7 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		final boolean wasPassword = isPasswordInputType(getInputType());
 		final boolean wasVisiblePassword = isVisiblePasswordInputType(getInputType());
 		setRawInputType(type);
-		setKeyFilter(keyFilterFor(type));
+		useInputType(type);
 		final boolean isPassword = isPasswordInputType(type);
 		boolean forceUpdate = false;
 		if (isPassword) {
@@ -1090,10 +1111,11 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 
-	// the hint is not shown, but the colors are kept for getHintTextColors()
 	private ColorStateList hint_colors = null;
 	public void setHintTextColor(ColorStateList colorStateList) {
 		hint_colors = colorStateList;
+		if (mShowsHint)
+			updateTextColors();
 	}
 	public void setHintTextColor(int i) {
 		setHintTextColor(ColorStateList.valueOf(i));
@@ -1591,12 +1613,17 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	public void setEditableFactory(Editable.Factory factory) {
 		mEditableFactory = factory;
-		setText(text);
+		setText(currentText());
 	}
 
 	public void setSpannableFactory(Spannable.Factory factory) {
 		mSpannableFactory = factory;
-		setText(text);
+		setText(currentText());
+	}
+
+	/* AOSP's mText; EditText keeps its text elsewhere, and getText() may be overridden by the app */
+	CharSequence currentText() {
+		return text;
 	}
 
 	public int getInputType() { return mInputType; }
@@ -1911,11 +1938,28 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 			updateMarquee();
 	}
 
+	private int mLastWidthSpec, mLastHeightSpec;
+
+	/* whether the view took its size from its text, with room to spare */
+	private static boolean isOwnSize(int size, int spec) {
+		int mode = MeasureSpec.getMode(spec);
+		return mode == MeasureSpec.UNSPECIFIED || (mode == MeasureSpec.AT_MOST && size < MeasureSpec.getSize(spec));
+	}
+
 	private void autoSizeText() {
 		int width = mHorizontallyScrolling ? 1024 * 1024 : getMeasuredWidth() - getTotalPaddingLeft() - getTotalPaddingRight();
 		int height = getMeasuredHeight() - getExtendedPaddingBottom() - getExtendedPaddingTop();
 		if (getMeasuredWidth() <= 0 || width <= 0 || height <= 0)
 			return;
+		/* A view that took its size from the text has room for the text as it is. The label can measure a pixel less than
+		 * the StaticLayout, with which the text got smaller at every layout (the title of Material's date picker). */
+		if (isOwnSize(getMeasuredWidth(), mLastWidthSpec)) {
+			int own = (int)Math.ceil(Layout.getDesiredWidth(mTransformed, getPaint()));
+			if (own <= width + 2)
+				width = Math.max(width, own);
+		}
+		if (isOwnSize(getMeasuredHeight(), mLastHeightSpec))
+			height = Math.max(height, autoSizeLayout(getPaint(), width).getHeight());
 		int low = 1, high = mAutoSizeTextSizesInPx.length - 1, best = 0;
 		TextPaint paint = new TextPaint(getPaint());
 		while (low <= high) {
@@ -1934,16 +1978,20 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		post(this::requestLayout); // GTK forgets a widget that asks for a new size while it is being placed
 	}
 
-	/* AOSP suggestedSizeFitsInSpace() */
-	private boolean textFits(TextPaint paint, int width, int height) {
-		int maxLines = getMaxLines();
-		Layout layout = StaticLayout.Builder.obtain(mTransformed, 0, mTransformed.length(), paint, width)
+	private Layout autoSizeLayout(TextPaint paint, int width) {
+		return StaticLayout.Builder.obtain(mTransformed, 0, mTransformed.length(), paint, width)
 		                    .setLineSpacing(getLineSpacingExtra(), getLineSpacingMultiplier())
 		                    .setIncludePad(getIncludeFontPadding())
 		                    .setBreakStrategy(getBreakStrategy())
 		                    .setHyphenationFrequency(getHyphenationFrequency())
 		                    .setTextDirection(getTextDirectionHeuristic())
 		                    .build();
+	}
+
+	/* AOSP suggestedSizeFitsInSpace() */
+	private boolean textFits(TextPaint paint, int width, int height) {
+		int maxLines = getMaxLines();
+		Layout layout = autoSizeLayout(paint, width);
 		return (maxLines == -1 || layout.getLineCount() <= maxLines) && layout.getHeight() <= height;
 	}
 
@@ -2058,6 +2106,8 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	/* the font padding depends on the font, which may have changed since the last measure */
 	@Override
 	protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+		mLastWidthSpec = widthMeasureSpec;
+		mLastHeightSpec = heightMeasureSpec;
 		if (mParagraphText) {
 			measureParagraphs(widthMeasureSpec, heightMeasureSpec);
 			return;
@@ -3785,12 +3835,16 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return mAutoLinkMask;
 	}
 
-	/* as AOSP: the hint is kept for getHint(); a GtkLabel has no place to show it while the text is empty
-	 * (EditText overrides this with the placeholder of its GtkText) */
+	/* (EditText overrides this with the placeholder of its GtkText) */
 	private CharSequence mHint;
 
 	public void setHint(CharSequence hint) {
 		mHint = TextUtils.stringOrSpannedString(hint);
+		if (mTransformed != null && mTransformed.length() == 0 && !(this instanceof EditText)) {
+			updateNativeText();
+			if (!isLayoutRequested())
+				requestLayout();
+		}
 	}
 
 	public CharSequence getHint() {
@@ -3926,14 +3980,16 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 		return mUseBoundsForWidth;
 	}
 
-	/* AOSP TextView.setShadowLayer(): the shadow of the text (a Paint's); a GtkLabel draws none, the values are kept
-	 * and the paint holds them like AOSP's */
+	/* AOSP TextView.setShadowLayer(): the shadow of the text (a Paint's); the widget draws it by CSS, the paint holds
+	 * the values like AOSP's for apps that draw with it */
 	private float mShadowRadius;
 	private float mShadowDx;
 	private float mShadowDy;
 	private int mShadowColor;
 
 	public void setShadowLayer(float radius, float dx, float dy, int color) {
+		if (radius > 0 || mShadowRadius > 0)
+			gtk(() -> native_setShadow(radius, dx, dy, color));
 		mShadowRadius = radius;
 		mShadowDx = dx;
 		mShadowDy = dy;
@@ -4225,8 +4281,13 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 
 	private void applyKeyListener(KeyListener input) {
 		mKeyListener = input;
-		if (input != null)
-			setRawInputType(input.getInputType());
+		if (input != null) {
+			int type = input.getInputType();
+			/* AOSP setInputTypeSingleLine() */
+			if ((type & EditorInfo.TYPE_MASK_CLASS) == EditorInfo.TYPE_CLASS_TEXT)
+				type = mSingleLine ? type & ~EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE : type | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE;
+			setRawInputType(type);
+		}
 		setKeyFilter(input instanceof InputFilter ? (InputFilter)input : null);
 		onEditableChanged(input != null);
 	}
@@ -4244,6 +4305,23 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	}
 
 	void onEditableChanged(boolean editable) {}
+
+	/* AOSP setInputType(type, direct): every input type has its key listener. Apps take it with getKeyListener(), set
+	 * none so that the text cannot be edited, and give it back later (NotallyX). */
+	private void useInputType(int type) {
+		InputFilter filter = keyFilterFor(type);
+		if (filter != null)
+			mKeyListener = (KeyListener)filter;
+		else if ((type & EditorInfo.TYPE_MASK_CLASS) == EditorInfo.TYPE_CLASS_TEXT)
+			mKeyListener = TextKeyListener.getInstance((type & EditorInfo.TYPE_TEXT_FLAG_AUTO_CORRECT) != 0,
+			                                           (type & EditorInfo.TYPE_TEXT_FLAG_CAP_CHARACTERS) != 0 ? TextKeyListener.Capitalize.CHARACTERS
+			                                           : (type & EditorInfo.TYPE_TEXT_FLAG_CAP_WORDS) != 0 ? TextKeyListener.Capitalize.WORDS
+			                                           : (type & EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES) != 0 ? TextKeyListener.Capitalize.SENTENCES
+			                                                                                                   : TextKeyListener.Capitalize.NONE);
+		else
+			mKeyListener = TextKeyListener.getInstance();
+		setKeyFilter(filter);
+	}
 
 	/* AOSP setInputType(type, direct): numbers and phone numbers take only their own characters. A desktop's keyboard
 	 * has the others too, and apps parse such a field without checking it. */

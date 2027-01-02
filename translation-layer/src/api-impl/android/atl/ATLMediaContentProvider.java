@@ -17,9 +17,12 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.Environment;
+import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.util.Log;
@@ -31,7 +34,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.text.Collator;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -40,6 +42,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -60,6 +64,103 @@ public class ATLMediaContentProvider extends ContentProvider {
 		return true;
 	}
 
+	private static ATLMediaContentProvider sInstance;
+
+	public ATLMediaContentProvider() {
+		sInstance = this;
+	}
+
+	/* On a phone the apps that write files tell MediaProvider, and it tells who observes its URIs. Here the folders of
+	 * the list are watched once the app has an observer. */
+	private static final int FOLDER_EVENTS = FileObserver.CLOSE_WRITE | FileObserver.CREATE | FileObserver.DELETE
+	                                       | FileObserver.MOVED_FROM | FileObserver.MOVED_TO;
+	/* more would take the watches of other programs (fs.inotify.max_user_watches) */
+	private static final int MAX_FOLDERS = 4096;
+	private static Handler sWatcher;
+	private FileObserver folderObserver;
+	private List<File> watchedFolders;
+	private String toldState;
+	private final Runnable folderChange = () -> {
+		try {
+			watchFolders();
+		} catch (RuntimeException e) {
+			Log.w(TAG, "trouble watching the shared storage", e);
+		}
+	};
+
+	/** from ContentResolver.registerContentObserver() for a URI of MediaStore */
+	public static synchronized void watch() {
+		if (sWatcher != null || sInstance == null)
+			return;
+		HandlerThread thread = new HandlerThread("MediaProvider", android.os.Process.THREAD_PRIORITY_BACKGROUND);
+		thread.start();
+		sWatcher = new Handler(thread.getLooper());
+		sWatcher.post(sInstance.folderChange);
+	}
+
+	private void watchFolders() {
+		SQLiteDatabase db = getDatabase();
+		List<File> folders = new ArrayList<>();
+		if (folderObserver != null)
+			scan(db, true, folders);
+		else
+			for (String[] root : getRoots())
+				addFolders(new File(root[0]), folders);
+		/* the directories of the storage hold links to what is in the user's folders, which change first */
+		for (String name : Environment.STANDARD_DIRECTORIES) {
+			String folder = native_user_folder(name);
+			if (folder != null)
+				folders.add(0, new File(folder));
+		}
+		if (folders.size() > MAX_FOLDERS)
+			folders = folders.subList(0, MAX_FOLDERS);
+		if (!folders.equals(watchedFolders)) {
+			FileObserver old = folderObserver;
+			folderObserver = new FileObserver(folders, FOLDER_EVENTS) {
+				@Override
+				public void onEvent(int event, String path) {
+					/* an empty new file is of no interest before it is closed, a new folder is */
+					if (path == null || path.startsWith(".") || (event & FileObserver.CREATE) != 0 && (event & IN_ISDIR) == 0)
+						return;
+					sWatcher.removeCallbacks(folderChange);
+					sWatcher.postDelayed(folderChange, 500);
+				}
+			};
+			folderObserver.startWatching();
+			if (old != null)
+				old.stopWatching();
+			watchedFolders = folders;
+		}
+		String state;
+		try (Cursor c = db.rawQuery("SELECT generation || ' ' || (SELECT COUNT(*) FROM files) FROM local_metadata", null)) {
+			c.moveToFirst();
+			state = c.getString(0);
+		}
+		if (toldState != null && !toldState.equals(state)) {
+			List<Uri> uris = new ArrayList<>();
+			for (String volume : new String[] {MediaStore.VOLUME_EXTERNAL, VOLUME}) {
+				uris.add(MediaStore.Images.Media.getContentUri(volume));
+				uris.add(MediaStore.Video.Media.getContentUri(volume));
+				uris.add(MediaStore.Audio.Media.getContentUri(volume));
+				uris.add(MediaStore.Files.getContentUri(volume));
+			}
+			ATLLoadedApp.getPrimaryApplication().getApplication().getContentResolver().notifyChange(uris, null, 0);
+		}
+		toldState = state;
+	}
+
+	private static final int IN_ISDIR = 0x40000000;
+
+	private static void addFolders(File dir, List<File> folders) {
+		File[] files = dir.listFiles();
+		if (files == null || new File(dir, ".nomedia").exists())
+			return;
+		folders.add(dir);
+		for (File file : files)
+			if (!file.getName().startsWith(".") && file.isDirectory())
+				addFolders(file, folders);
+	}
+
 	/* FileUtils.sAudioTypes */
 	private static final String[][] AUDIO_TYPES = {
 		{    "Ringtones",     "is_ringtone"},
@@ -72,7 +173,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 	};
 
 	private static final String VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY;
-	private static final int DATABASE_VERSION = 1;
+	private static final int DATABASE_VERSION = 2;
 
 	/* LocalUriMatcher */
 	private static final int IMAGES_MEDIA = 1;
@@ -167,11 +268,13 @@ public class ATLMediaContentProvider extends ContentProvider {
 			dir.mkdirs();
 			db = SQLiteDatabase.openOrCreateDatabase(new File(dir, "external.db"), null);
 			if (db.getVersion() != DATABASE_VERSION) {
-				createSchema(db);
+				if (db.getVersion() != 1)
+					createSchema(db);
+				createGenerations(db);
 				db.setVersion(DATABASE_VERSION);
 			}
 			long start = System.currentTimeMillis();
-			scan(db);
+			scan(db, false, new ArrayList<>());
 			Log.i(TAG, "scanned the shared storage in " + (System.currentTimeMillis() - start) + " ms");
 		}
 		return db;
@@ -270,6 +373,33 @@ public class ATLMediaContentProvider extends ContentProvider {
 		           + " GROUP BY genre_id");
 	}
 
+	/* DatabaseHelper's local_metadata and the triggers of createLatestTriggers(): every change gets the next generation,
+	 * so that an app finds what came since its last look (MJ Gallery). The uuid is a part of MediaStore.getVersion():
+	 * a database that was made anew is another one. */
+	private static void createGenerations(SQLiteDatabase db) {
+		db.execSQL("DROP TABLE IF EXISTS local_metadata");
+		db.execSQL("CREATE TABLE local_metadata (generation INTEGER DEFAULT 0, uuid TEXT)");
+		db.execSQL("INSERT INTO local_metadata VALUES (1, '" + java.util.UUID.randomUUID() + "')");
+		db.execSQL("UPDATE files SET generation_added=1, generation_modified=1");
+		db.execSQL("DROP TRIGGER IF EXISTS generation_insert");
+		db.execSQL("DROP TRIGGER IF EXISTS generation_update");
+		db.execSQL("CREATE TRIGGER generation_insert AFTER INSERT ON files BEGIN"
+		           + " UPDATE local_metadata SET generation=generation+1;"
+		           + " UPDATE files SET generation_added=(SELECT generation FROM local_metadata),"
+		           + " generation_modified=(SELECT generation FROM local_metadata) WHERE _id=new._id; END");
+		db.execSQL("CREATE TRIGGER generation_update AFTER UPDATE ON files"
+		           + " WHEN new.generation_modified=old.generation_modified BEGIN"
+		           + " UPDATE local_metadata SET generation=generation+1;"
+		           + " UPDATE files SET generation_modified=(SELECT generation FROM local_metadata) WHERE _id=new._id; END");
+	}
+
+	private String getMetadata(String column) {
+		try (Cursor c = getDatabase().query("local_metadata", new String[] {column}, null, null, null, null, null)) {
+			c.moveToFirst();
+			return c.getString(0);
+		}
+	}
+
 	/* the standard directories of the external storage and their relative path. They hold the user's files as well:
 	 * Download is a link to the user's folder, the others hold links to what is in it (saved_files.c) */
 	private static List<String[]> getRoots() {
@@ -292,13 +422,13 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	/* ModernMediaScanner.scanDirectory(): new and changed files are (re)read, rows of files that are gone are
 	 * deleted; hidden files and directories with .nomedia are left out */
-	private static void scan(SQLiteDatabase db) {
+	private static synchronized void scan(SQLiteDatabase db, boolean again, List<File> folders) {
 		Set<String> present = new HashSet<>();
 		List<String> playlists = new ArrayList<>();
 		db.beginTransaction();
 		try {
 			for (String[] root : getRoots())
-				scanDirectory(db, new File(root[0]), root[1], present, playlists);
+				scanDirectory(db, new File(root[0]), root[1], present, playlists, again, folders);
 			scanSystemSounds(db, present);
 			List<Long> gone = new ArrayList<>();
 			try (Cursor c = db.query("files", new String[] {"_id", "_data"}, null, null, null, null, null)) {
@@ -355,15 +485,16 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists) {
+	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists, boolean again, List<File> folders) {
 		File[] files = dir.listFiles();
 		if (files == null || new File(dir, ".nomedia").exists())
 			return;
+		folders.add(dir);
 		for (File file : files) {
 			if (file.getName().startsWith("."))
 				continue;
 			if (file.isDirectory()) {
-				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists);
+				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists, again, folders);
 				continue;
 			}
 			BasicFileAttributes attrs;
@@ -377,9 +508,11 @@ public class ATLMediaContentProvider extends ContentProvider {
 			String path = file.getAbsolutePath();
 			present.add(path);
 			long dateModified = attrs.lastModifiedTime().toMillis() / 1000;
-			try (Cursor c = db.query("files", new String[] {"_id", "_size", "date_modified", "relative_path"}, "_data=?", new String[] {path}, null, null, null)) {
+			try (Cursor c = db.query("files", new String[] {"_id", "_size", "date_modified", "relative_path", "is_pending"}, "_data=?", new String[] {path}, null, null, null)) {
 				if (c.moveToFirst()) {
 					if (c.getLong(1) == attrs.size() && c.getLong(2) == dateModified && relativePath.equals(c.getString(3)))
+						continue;
+					if (again && c.getInt(4) != 0) // the app is still writing it
 						continue;
 					ContentValues values = scanFile(file, relativePath, attrs);
 					db.update("files", values, "_id=" + c.getLong(0), null);
@@ -555,6 +688,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 				putOptional(values, "height", height);
 				if (isPresent(width) && isPresent(height))
 					values.put("resolution", width + "×" + height);
+				putOptional(values, "orientation", mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION));
 			} else {
 				Integer disc = parseNumerator(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER));
 				Integer track = parseNumerator(mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER));
@@ -623,7 +757,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		String value = values.getAsString(focus);
 		if (TextUtils.isEmpty(value))
 			return;
-		String key = keyFor(value);
+		String key = MediaStore.Audio.keyFor(value);
 		values.put(focusKey, key);
 		if (focusId != null) {
 			long hash = 0xcbf29ce484222325L;
@@ -635,30 +769,6 @@ public class ATLMediaContentProvider extends ContentProvider {
 			// highest bit to ensure we're always unsigned
 			values.put(focusId, hash & ~(1L << 63));
 		}
-	}
-
-	private static final Pattern PATTERN_TRIM_BEFORE = Pattern.compile("(?i)(^(the|an|a) |,\\s*(the|an|a)$|[^\\w\\s]|^\\s+|\\s+$)");
-	private static final Pattern PATTERN_TRIM_AFTER = Pattern.compile("(^(00)+|(00)+$)");
-
-	/* MediaStore.Audio.keyFor() */
-	private static String keyFor(String name) {
-		if (TextUtils.isEmpty(name))
-			return "";
-		if (MediaStore.UNKNOWN_STRING.equals(name))
-			return "01";
-		final boolean sortFirst = name.startsWith("\001");
-		name = PATTERN_TRIM_BEFORE.matcher(name).replaceAll("");
-		if (TextUtils.isEmpty(name))
-			return "";
-		final Collator c = Collator.getInstance(Locale.ROOT);
-		c.setStrength(Collator.PRIMARY);
-		final StringBuilder sb = new StringBuilder();
-		for (byte b : c.getCollationKey(name).toByteArray())
-			sb.append(String.format("%02x", b));
-		name = PATTERN_TRIM_AFTER.matcher(sb.toString()).replaceAll("");
-		if (sortFirst)
-			name = "01" + name;
-		return name;
 	}
 
 	/* FileUtils.extractFileName(): the display name without extension */
@@ -714,8 +824,32 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	/* the query of MediaProvider.queryInternal() and getQueryBuilder(): the table or view of the URI with its
 	 * standard filters, then the app's selection, grouping, sorting and limit straight on SQLite */
+	private static final int STARTUP_TIMEOUT_MILLIS = 300;
+	private static boolean sStarted;
+
+	/* On Android the first answer of the media store comes from a process that may have to start first, and a thread of
+	 * background priority gets little done while the app starts. Here the answer takes 2 ms; Vanilla Music's scanner
+	 * then reports to a service that is not complete yet. So such a thread waits until the main thread is through. */
+	private static void letAppStart() {
+		if (sStarted || Process.getThreadPriority(Process.myTid()) < Process.THREAD_PRIORITY_BACKGROUND || Looper.myLooper() == Looper.getMainLooper())
+			return;
+		CountDownLatch idle = new CountDownLatch(1);
+		Looper.getMainLooper().getQueue().addIdleHandler(() -> {
+			idle.countDown();
+			return false;
+		});
+		new Handler(Looper.getMainLooper()).post(() -> {}); // wakes it if it is idle already
+		try {
+			idle.await(STARTUP_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+		sStarted = true;
+	}
+
 	@Override
 	public Cursor query(Uri uri, String[] projection, Bundle queryArgs, CancellationSignal signal) {
+		letAppStart();
 		queryArgs = queryArgs != null ? queryArgs : Bundle.EMPTY;
 		final int match = MATCHER.match(uri);
 		switch (match) {
@@ -1338,11 +1472,12 @@ public class ATLMediaContentProvider extends ContentProvider {
 
 	private static native void native_update_links();
 	private static native String native_system_dir();
+	private static native String native_user_folder(String name);
 
 	/* ModernMediaScanner.scanFile(): the file's item, in the collection of its type; null if it has none, as a hidden one */
 	private Uri scanFile(File file) {
 		SQLiteDatabase db = getDatabase();
-		scan(db);
+		scan(db, true, new ArrayList<>());
 		String path = file.getPath();
 		try { // the paths of the index are those that the app sees: /sdcard is a link to them
 			String external = Environment.getExternalStorageDirectory().getPath();
@@ -1372,17 +1507,16 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	/* AOSP MediaProvider.call(): the user's folders are read anew for every query, so nothing that an app kept from
-	 * an earlier one holds for longer than the generation, which is the time */
+	/* AOSP MediaProvider.call() */
 	@Override
 	public android.os.Bundle call(String method, String arg, android.os.Bundle extras) {
 		android.os.Bundle result = new android.os.Bundle();
 		switch (method) {
 			case android.provider.MediaStore.GET_VERSION_CALL:
-				result.putString(android.content.Intent.EXTRA_TEXT, "1:atl");
+				result.putString(android.content.Intent.EXTRA_TEXT, DATABASE_VERSION + ":" + getMetadata("uuid"));
 				return result;
 			case android.provider.MediaStore.GET_GENERATION_CALL:
-				result.putLong(android.content.Intent.EXTRA_INDEX, System.currentTimeMillis() / 1000);
+				result.putLong(android.content.Intent.EXTRA_INDEX, Long.parseLong(getMetadata("generation")));
 				return result;
 			case android.provider.MediaStore.SCAN_FILE_CALL:
 				result.putParcelable(android.content.Intent.EXTRA_STREAM, scanFile(new File(arg)));

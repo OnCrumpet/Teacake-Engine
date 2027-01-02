@@ -1306,6 +1306,19 @@ msgid ""
 "computer."
 msgstr "{app} obsahuje kód jen pro procesory ARM a na tomto počítači nepoběží."
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use {other}?"
+msgstr "Povolit aplikaci {app} používat {other}?"
+
+#: src/apk_starter/install_request.py
+msgid "The two apps can then work together and pass things to each other."
+msgstr "Obě aplikace pak mohou spolupracovat a předávat si data."
+
+#: src/apk_starter/gui.py
+msgid "Uses other apps"
+msgstr "Používá jiné aplikace"
+
 #~ msgid "Options"
 #~ msgstr "Možnosti"
 

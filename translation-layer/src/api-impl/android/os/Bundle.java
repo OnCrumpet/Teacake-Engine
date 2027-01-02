@@ -105,16 +105,18 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	}
 
 	public Bundle(Bundle b) {
-
-		mMap = new ArrayMap<String, Object>(b.mMap);
-
+		Parcel packed = atl_copyParcelled(b);
+		if (packed != null)
+			atl_setParcelled(packed);
+		else
+			mMap = new ArrayMap<String, Object>(b.map());
 		mHasFds = b.mHasFds;
 		mFdsKnown = b.mFdsKnown;
 		mClassLoader = b.mClassLoader;
 	}
 
 	public Bundle(PersistableBundle b) {
-		mMap = new ArrayMap<String, Object>(b.mMap);
+		mMap = new ArrayMap<String, Object>(b.map());
 		mClassLoader = getClass().getClassLoader();
 	}
 
@@ -140,14 +142,14 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @hide
 	 */
 	public String getPairValue() {
-		int size = mMap.size();
+		int size = map().size();
 		if (size > 1) {
 			Log.w(TAG, "getPairValue() used on Bundle with multiple pairs.");
 		}
 		if (size == 0) {
 			return null;
 		}
-		Object o = mMap.valueAt(0);
+		Object o = map().valueAt(0);
 		try {
 			return (String)o;
 		} catch (ClassCastException e) {
@@ -202,7 +204,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * AOSP compares a parcelled Bundle by its data, else by its map; ATL's Bundle always has the map.
 	 */
 	public boolean kindofEquals(Bundle other) {
-		return other != null && mMap.equals(other.mMap);
+		return other != null && map().equals(other.map());
 	}
 
 	/**
@@ -216,7 +218,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * Removes all elements from the mapping of this Bundle.
 	 */
 	public void clear() {
-		mMap.clear();
+		map().clear();
 		mHasFds = false;
 		mFdsKnown = true;
 	}
@@ -228,11 +230,11 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 */
 	/** @hide ATL: any value, as it is (ATLExtras) */
 	public void atlPut(String key, Object value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	public void putAll(Bundle map) {
-		mMap.putAll(map.mMap);
+		map().putAll(map.map());
 
 		// fd state is now known if and only if both bundles already knew
 		mHasFds |= map.mHasFds;
@@ -247,8 +249,8 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 			boolean fdFound = false; // keep going until we find one or run out of data
 
 			// It's been unparcelled, so we need to walk the map
-			for (int i = mMap.size() - 1; i >= 0; i--) {
-				Object obj = mMap.valueAt(i);
+			for (int i = map().size() - 1; i >= 0; i--) {
+				Object obj = map().valueAt(i);
 				if (obj instanceof Parcelable) {
 					if ((((Parcelable)obj).describeContents()
 					     & Parcelable.CONTENTS_FILE_DESCRIPTOR)
@@ -308,7 +310,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a byte
 	 */
 	public void putByte(String key, byte value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -319,7 +321,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a char, or null
 	 */
 	public void putChar(String key, char value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -330,7 +332,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a short
 	 */
 	public void putShort(String key, short value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -341,7 +343,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a float
 	 */
 	public void putFloat(String key, float value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -352,7 +354,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a CharSequence, or null
 	 */
 	public void putCharSequence(String key, CharSequence value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -363,7 +365,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a Size object, or null
 	 */
 	public void putSize(String key, Size value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -374,7 +376,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a SizeF object, or null
 	 */
 	public void putSizeF(String key, SizeF value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -382,7 +384,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * desired type exists for the given key or a null value is explicitly associated with the key.
 	 */
 	public Size getSize(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		try {
 			return (Size)o;
 		} catch (ClassCastException e) {
@@ -396,7 +398,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * desired type exists for the given key or a null value is explicitly associated with the key.
 	 */
 	public SizeF getSizeF(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		try {
 			return (SizeF)o;
 		} catch (ClassCastException e) {
@@ -413,7 +415,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a Parcelable object, or null
 	 */
 	public void putParcelable(String key, Parcelable value) {
-		mMap.put(key, value);
+		map().put(key, value);
 		mFdsKnown = false;
 	}
 
@@ -426,7 +428,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value an array of Parcelable objects, or null
 	 */
 	public void putParcelableArray(String key, Parcelable[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 		mFdsKnown = false;
 	}
 
@@ -440,7 +442,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 */
 	public void putParcelableArrayList(String key,
 	                                   ArrayList<? extends Parcelable> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 		mFdsKnown = false;
 	}
 
@@ -448,7 +450,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * {@hide}
 	 */
 	public void putParcelableList(String key, List<? extends Parcelable> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 		mFdsKnown = false;
 	}
 
@@ -462,7 +464,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 */
 	public void putSparseParcelableArray(String key,
 	                                     SparseArray<? extends Parcelable> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 		mFdsKnown = false;
 	}
 
@@ -474,7 +476,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value an ArrayList<Integer> object, or null
 	 */
 	public void putIntegerArrayList(String key, ArrayList<Integer> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -485,7 +487,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value an ArrayList<String> object, or null
 	 */
 	public void putStringArrayList(String key, ArrayList<String> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -496,7 +498,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value an ArrayList<CharSequence> object, or null
 	 */
 	public void putCharSequenceArrayList(String key, ArrayList<CharSequence> value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -507,7 +509,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a Serializable object, or null
 	 */
 	public void putSerializable(String key, Serializable value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -518,7 +520,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a byte array object, or null
 	 */
 	public void putByteArray(String key, byte[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -529,7 +531,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a short array object, or null
 	 */
 	public void putShortArray(String key, short[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -540,7 +542,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a char array object, or null
 	 */
 	public void putCharArray(String key, char[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -551,7 +553,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a float array object, or null
 	 */
 	public void putFloatArray(String key, float[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -562,7 +564,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a CharSequence array object, or null
 	 */
 	public void putCharSequenceArray(String key, CharSequence[] value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -573,7 +575,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value a Bundle object, or null
 	 */
 	public void putBundle(String key, Bundle value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -591,7 +593,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @param value an IBinder object, or null
 	 */
 	public void putBinder(String key, IBinder value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -606,7 +608,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 */
 	@Deprecated
 	public void putIBinder(String key, IBinder value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/**
@@ -629,7 +631,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a byte value
 	 */
 	public Byte getByte(String key, byte defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -661,7 +663,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a char value
 	 */
 	public char getChar(String key, char defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -693,7 +695,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a short value
 	 */
 	public short getShort(String key, short defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -725,7 +727,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a float value
 	 */
 	public float getFloat(String key, float defaultValue) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return defaultValue;
 		}
@@ -746,7 +748,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a CharSequence value, or null
 	 */
 	public CharSequence getCharSequence(String key) {
-		final Object o = mMap.get(key);
+		final Object o = map().get(key);
 		try {
 			return (CharSequence)o;
 		} catch (ClassCastException e) {
@@ -778,7 +780,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a Bundle value, or null
 	 */
 	public Bundle getBundle(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -799,7 +801,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a Parcelable value, or null
 	 */
 	public <T extends Parcelable> T getParcelable(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -836,7 +838,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	}
 
 	private <T> T getTyped(String key, Class<T> clazz) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -856,7 +858,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a Parcelable[] value, or null
 	 */
 	public Parcelable[] getParcelableArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -877,7 +879,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return an ArrayList<T> value, or null
 	 */
 	public <T extends Parcelable> ArrayList<T> getParcelableArrayList(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -899,7 +901,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a SparseArray of T values, or null
 	 */
 	public <T extends Parcelable> SparseArray<T> getSparseParcelableArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -920,7 +922,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a Serializable value, or null
 	 */
 	public Serializable getSerializable(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -941,7 +943,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return an ArrayList<String> value, or null
 	 */
 	public ArrayList<Integer> getIntegerArrayList(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -962,7 +964,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return an ArrayList<String> value, or null
 	 */
 	public ArrayList<String> getStringArrayList(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -983,7 +985,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return an ArrayList<CharSequence> value, or null
 	 */
 	public ArrayList<CharSequence> getCharSequenceArrayList(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1004,7 +1006,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a byte[] value, or null
 	 */
 	public byte[] getByteArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1025,7 +1027,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a short[] value, or null
 	 */
 	public short[] getShortArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1046,7 +1048,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a char[] value, or null
 	 */
 	public char[] getCharArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1067,7 +1069,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a float[] value, or null
 	 */
 	public float[] getFloatArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1088,7 +1090,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return a CharSequence[] value, or null
 	 */
 	public CharSequence[] getCharSequenceArray(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1109,7 +1111,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 * @return an IBinder value, or null
 	 */
 	public IBinder getBinder(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1134,7 +1136,7 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 	 */
 	@Deprecated
 	public IBinder getIBinder(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -1156,25 +1158,43 @@ public final class Bundle extends BaseBundle implements Cloneable, Parcelable {
 		return mask;
 	}
 
-	public void readFromParcel(Parcel in) throws ReflectiveOperationException {
-		in.readMap(mMap, getClassLoader());
+	public void readFromParcel(Parcel in) {
+		Parcel packed = in.atl_readPackedEntries();
+		if (packed != null)
+			atl_setParcelled(packed);
+		else
+			mMap = new ArrayMap<String, Object>();
 		mFdsKnown = false;
 	}
 
 	@Override
+	ClassLoader atl_entriesLoader() {
+		ClassLoader loader = mClassLoader;
+		/* no loader was set: Android knows its own classes alone then, and the system sets the app's for the
+		 * intents it delivers */
+		if (loader == null || loader == Bundle.class.getClassLoader()) {
+			android.atl.ATLLoadedApp app = android.atl.ATLLoadedApp.getPrimaryApplication();
+			if (app != null && app.class_loader != null)
+				loader = app.class_loader;
+		}
+		return loader;
+	}
+
+	@Override
 	public synchronized String toString() {
+		Parcel packed = atl_parcelled();
+		if (packed != null)
+			return "Bundle[mParcelledData.dataSize=" + packed.dataSize() + "]";
 		return "Bundle[" + mMap.toString() + "]";
 	}
 
 	public void writeToParcel(Parcel dest, int flags) {
-		dest.writeMap(mMap);
+		dest.writeBundle(this);
 	}
 
 	public static final Parcelable.Creator<Bundle> CREATOR = new Parcelable.Creator<Bundle>() {
 		public Bundle createFromParcel(Parcel in) {
-			Bundle b = new Bundle();
-			in.readMap(b.mMap, b.getClassLoader());
-			return b;
+			return in.readBundle();
 		}
 
 		public Bundle[] newArray(int size) {

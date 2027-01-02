@@ -280,7 +280,8 @@ public class DateFormat {
 	 * @return the {@link java.text.DateFormat} object that properly formats the date.
 	 */
 	public static java.text.DateFormat getDateFormat(Context context) {
-		return new java.text.SimpleDateFormat();
+		final Locale locale = context.getResources().getConfiguration().locale;
+		return java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, locale);
 	}
 
 	/**
@@ -342,7 +343,8 @@ public class DateFormat {
 	 * @return the {@link java.text.DateFormat} object that formats the date in long form.
 	 */
 	public static java.text.DateFormat getLongDateFormat(Context context) {
-		return java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG);
+		final Locale locale = context.getResources().getConfiguration().locale;
+		return java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG, locale);
 	}
 
 	/**
@@ -352,7 +354,8 @@ public class DateFormat {
 	 * @return the {@link java.text.DateFormat} object that formats the date in long form.
 	 */
 	public static java.text.DateFormat getMediumDateFormat(Context context) {
-		return java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM);
+		final Locale locale = context.getResources().getConfiguration().locale;
+		return java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM, locale);
 	}
 
 	/**
@@ -369,7 +372,10 @@ public class DateFormat {
 	}
 
 	private static String getDateFormatString(Context context) {
-		return "dd. MM. yyyy";
+		java.text.DateFormat format = getDateFormat(context);
+		if (format instanceof java.text.SimpleDateFormat)
+			return ((java.text.SimpleDateFormat)format).toPattern();
+		throw new AssertionError("!(format instanceof SimpleDateFormat)");
 	}
 
 	/**

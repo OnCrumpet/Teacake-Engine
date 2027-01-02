@@ -9,6 +9,8 @@ development.
 
 APK Starter can also be built and installed without Flatpak, from the same sources at the same commits as the
 Flatpak (the manifest is the one place where they are set; `tools/check-native-pins.py` keeps `native/` equal to it).
+In Teacake's engine repository the Flatpak takes the engine's parts from the folders next to this one; the native build
+still downloads them from the original projects, without Teacake's changes.
 
 > **Warning: without the Flatpak sandbox the apps run with all the rights of your user account**: they can read and
 > change all your files, use the network and the devices. None of the limits in «Permissions» above apply. Install

@@ -21,6 +21,8 @@ void activity_overlay_removed(void);
 /* ends the app, even while a foreground service runs */
 void activity_app_quit(void);
 void activity_window_start_closed(void);
+void activity_partner_start(void);
+gboolean activity_is_partner(void);
 /* the window's child: the pages of the activities and the layers for their window animations */
 GtkWidget *activity_pages_new(void);
 /* AtlPages, the activities' windows (see doc/activity-windows.md), and its visible page on top (input and focus) */

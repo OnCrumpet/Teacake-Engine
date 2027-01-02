@@ -62,6 +62,8 @@ class ManifestInfo:
     icon: int | None
     split: str | None = None        # <manifest split="config.x86_64">: a configuration part of a split APK
     link_filters: tuple[LinkFilter, ...] = ()
+    actions: tuple[str, ...] = ()       # of all intent filters
+    authorities: tuple[str, ...] = ()   # of all providers; "?" for one that is a resource
     share_types: tuple[str, ...] = ()   # MIME types of SEND/SEND_MULTIPLE filters in CATEGORY_DEFAULT
     permissions: tuple[str, ...] = ()   # <uses-permission android:name>
     uses_gms: bool = False              # <meta-data android:name="com.google.android.gms.version">: Play Services
@@ -89,6 +91,9 @@ def _parse(data: bytes) -> ManifestInfo:
     found: dict[tuple[str, str], object] = {}
     links: list[LinkFilter] = []
     share: list[str] = []
+    actions: set[str] = set()
+    authorities: set[str] = set()
+    in_filter = False
     permissions: list[str] = []
     uses_gms = False
     web_page = False
@@ -106,6 +111,13 @@ def _parse(data: bytes) -> ManifestInfo:
         elif t == 0x0102:
             tag = strings[struct.unpack_from("<I", data, pos + 20)[0]]
             astart, asize, acount = struct.unpack_from("<3H", data, pos + 24)
+            in_filter = in_filter or tag == "intent-filter"
+            if in_filter and tag == "action":
+                name_ = _link_attrs(data, pos, astart, asize, acount, strings, resmap).get("name")
+                if isinstance(name_, str):
+                    actions.add(name_)
+            if tag == "provider":
+                authorities.update(_authorities(data, pos, astart, asize, acount, strings, resmap))
             if tag in ("activity", "activity-alias"):
                 in_activity = True
             elif tag in ("uses-permission", "uses-permission-sdk-23"):
@@ -161,6 +173,7 @@ def _parse(data: bytes) -> ManifestInfo:
                 found[(tag, field)] = v
         elif t == 0x0103:
             tag = strings[struct.unpack_from("<I", data, pos + 20)[0]]
+            in_filter = in_filter and tag != "intent-filter"
             if tag in ("activity", "activity-alias"):
                 in_activity, flt = False, None
             elif tag == "intent-filter" and flt is not None:
@@ -195,6 +208,8 @@ def _parse(data: bytes) -> ManifestInfo:
         split=split,
         link_filters=tuple(links),
         share_types=tuple(share),
+        actions=tuple(sorted(actions)),
+        authorities=tuple(sorted(authorities)),
         permissions=tuple(permissions),
         uses_gms=uses_gms,
         web_page=web_page,
@@ -202,6 +217,18 @@ def _parse(data: bytes) -> ManifestInfo:
         split_types=types("split_types"),
         split_required=found.get(("application", "split_required")) is True,
     )
+
+
+def _authorities(data: bytes, pos: int, astart: int, asize: int, acount: int, strings: list[str],
+                 resmap: list[int]) -> list[str]:
+    """What <provider android:authorities> names."""
+    for k in range(acount):
+        ao = pos + 16 + astart + asize * k
+        _ns, name, raw, _s, _r, dt, _val = struct.unpack_from("<IIIHBBI", data, ao)
+        if (resmap[name] if name < len(resmap) else 0) != 0x01010018:
+            continue
+        return strings[raw].split(";") if dt == 0x03 and raw != NONE else ["?"]
+    return []
 
 
 def _link_attrs(data: bytes, pos: int, astart: int, asize: int, acount: int, strings: list[str],

@@ -42,7 +42,7 @@ FLATPAK_INFO = Path("/.flatpak-info")
 # ART's instruction set for this computer's processor (platform.machine()) and the features ART passes for it to
 # dex2oat (Runtime::AddCurrentRuntimeFeaturesAsDex2OatArguments: InstructionSetFeatures::FromCppDefines() of its build)
 ISAS = {"x86_64": ("x86_64", "-ssse3,-sse4.1,-sse4.2,-avx,-avx2,-popcnt"),
-        "aarch64": ("arm64", "-a53,-crc,-lse,-fp16,-dotprod")}
+        "aarch64": ("arm64", "a53,-crc,-lse,-fp16,-dotprod")}
 FULL = "speed"          # what ART uses without a filter, i.e. the code quality apps had so far
 PROFILED = "speed-profile"  # in place of FULL for an app that brings a baseline profile, as on Android
 QUICK = "verify"        # Android's install filter without a profile: no AOT code, 6x faster to make
@@ -51,7 +51,7 @@ PAUSE_POLL_S = 0.2      # how often a running compile looks whether an app is be
 
 
 class DexoptError(StarterError):
-    pass
+    log = ""     # everything the compiler wrote, where it is known
 
 
 def _dex_dir(paths: Paths) -> str:
@@ -152,17 +152,22 @@ def urgent(paths: Paths, location: str) -> Iterator[None]:
         yield
 
 
-def urgent_active(paths: Paths, own: str | None = None) -> bool:
-    """Is an app being started? Not counted: the one at `own` (its compile is the one that is wanted)."""
-    for marker in _urgent_dir(paths).glob("*.lock"):
-        if own is not None and marker.name == cache_file(paths, own).name + ".lock":
-            continue
-        with contextlib.suppress(OSError), open(marker, "a") as fd:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return True
+def _held(marker: Path) -> bool:
+    with contextlib.suppress(OSError), open(marker, "a") as fd:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
     return False
+
+
+def urgent_active(paths: Paths, own: str | None = None) -> bool:
+    """Is an app being started, other than the one at `own`? No while that one is being started itself: its compile is
+    the one that is wanted, and two apps started at the same time would stop each other for good."""
+    mine = _urgent_dir(paths) / (cache_file(paths, own).name + ".lock") if own is not None else None
+    if mine is not None and mine.exists() and _held(mine):
+        return False
+    return any(marker != mine and _held(marker) for marker in _urgent_dir(paths).glob("*.lock"))
 
 
 def _run(cmd: list[str], env: Mapping[str, str], idle: bool = False,
@@ -307,7 +312,12 @@ def ship_runtime(paths: Paths) -> None:
         there = dataclasses.replace(paths, cache_home=Path(tmp))
         for f in _shipped_files(paths).values():
             shutil.rmtree(f.parent, ignore_errors=True)
-        ensure_runtime(there, env, print)
+        try:
+            ensure_runtime(there, env, print)
+        except DexoptError as e:
+            # seen once on GitHub's ARM machines: the compiler ended without a readable reason
+            print(f"{e}\n{e.log}\nOnce more:", flush=True)
+            ensure_runtime(there, env, print)
         for location, target in _shipped_files(paths).items():
             made = cache_file(there, location, env)
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -364,7 +374,9 @@ def ensure_runtime(paths: Paths, env: Mapping[str, str], report: Callable[[str],
                      "-cp", f"{jar(paths, 'api-impl.jar')}:{jar(paths, 'framework-res.apk')}"], env)
         if not (cache_file(paths, boot_image(paths), env).is_file()
                 and cache_file(paths, jar(paths, "api-impl.jar"), env).is_file()):
-            raise DexoptError(_failure(proc))
+            error = DexoptError(_failure(proc))
+            error.log = f"exit {proc.returncode}\n" + proc.stderr.decode("utf-8", "replace")[-20000:]
+            raise error
         # not pausable: the start that holds urgent() waits for this (before, the start stopped its own runtime compile for good)
         _dex2oat(paths, env, jar(paths, "ghax.jar"), f"PCL[];PCL[{jar(paths, 'api-impl.jar')}]", FULL, False,
                  pausable=False)

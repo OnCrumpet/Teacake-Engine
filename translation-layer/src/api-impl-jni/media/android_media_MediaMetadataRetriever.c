@@ -26,11 +26,16 @@
 #define METADATA_KEY_YEAR         8
 #define METADATA_KEY_DURATION 9
 #define METADATA_KEY_NUM_TRACKS   10
+#define METADATA_KEY_MIMETYPE     12
 #define METADATA_KEY_HAS_AUDIO    16
 #define METADATA_KEY_HAS_VIDEO    17
 #define METADATA_KEY_VIDEO_WIDTH 18
 #define METADATA_KEY_VIDEO_HEIGHT 19
 #define METADATA_KEY_BITRATE      20
+#define METADATA_KEY_VIDEO_ROTATION 24
+#define METADATA_KEY_VIDEO_FRAME_COUNT 32
+#define METADATA_KEY_SAMPLERATE   38
+#define METADATA_KEY_BITS_PER_SAMPLE 39
 
 /* decode the first frame at or after the seek target; with OPTION_CLOSEST, the first one at or
  * after time_us, otherwise the sync frame the demuxer seeked to */
@@ -97,6 +102,14 @@ static uint32_t *extract_frame(const char *path, struct fd_region *region, int64
 	if (!frame)
 		goto out;
 
+	/* AOSP turns the frame as the video is to be shown; dst_width and dst_height are about the turned one */
+	int rotation = video_rotation(stream->codecpar);
+	gboolean sideways = rotation % 180;
+	if (sideways) {
+		int width = dst_width;
+		dst_width = dst_height;
+		dst_height = width;
+	}
 	int width = frame->width;
 	int height = frame->height;
 	if (dst_width > 0 && dst_height > 0) {
@@ -118,8 +131,21 @@ static uint32_t *extract_frame(const char *path, struct fd_region *region, int64
 	int dst_linesize[4] = {width * 4};
 	sws_scale(sws, (const uint8_t *const *)frame->data, frame->linesize, 0, frame->height, dst_data, dst_linesize);
 	sws_freeContext(sws);
-	*out_width = width;
-	*out_height = height;
+	if (rotation) {
+		uint32_t *turned = g_new(uint32_t, (size_t)width * height);
+		for (int y = 0; y < height; y++) {
+			for (int x = 0; x < width; x++) {
+				size_t to = rotation == 90  ? (size_t)x * height + height - 1 - y
+				          : rotation == 180 ? (size_t)(height - 1 - y) * width + width - 1 - x
+				                            : (size_t)(width - 1 - x) * height + y;
+				turned[to] = pixels[(size_t)y * width + x];
+			}
+		}
+		g_free(pixels);
+		pixels = turned;
+	}
+	*out_width = sideways ? height : width;
+	*out_height = sideways ? width : height;
 
 out:
 	av_frame_free(&frame);
@@ -134,10 +160,10 @@ static const char *get_source(JNIEnv *env, jstring path_jstr, struct fd_region *
 {
 	if (path_jstr)
 		return (*env)->GetStringUTFChars(env, path_jstr, NULL);
-	if (region->length <= 0 || region->length == INT64_MAX) {
-		off_t end = lseek(region->fd, 0, SEEK_END);
-		region->length = end > region->offset ? end - region->offset : 0;
-	}
+	off_t end = lseek(region->fd, 0, SEEK_END); // the length may be unknown, and is then 0x7ffffffffffffff in AOSP
+	int64_t rest = end > region->offset ? end - region->offset : 0;
+	if (region->length <= 0 || region->length > rest)
+		region->length = rest;
 	return NULL;
 }
 
@@ -255,8 +281,21 @@ JNIEXPORT jobjectArray JNICALL Java_android_media_MediaMetadataRetriever_native_
 			snprintf(value, sizeof(value), "%" PRId64, format->bit_rate);
 			set_value(env, values, METADATA_KEY_BITRATE, value);
 		}
-		if (av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0) >= 0)
+		set_value(env, values, METADATA_KEY_MIMETYPE, container_mime(format));
+		int audio_index = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+		if (audio_index >= 0) {
+			AVCodecParameters *par = format->streams[audio_index]->codecpar;
+			int bits = par->bits_per_raw_sample ?: av_get_exact_bits_per_sample(par->codec_id);
 			set_value(env, values, METADATA_KEY_HAS_AUDIO, "yes");
+			if (par->sample_rate > 0) {
+				snprintf(value, sizeof(value), "%d", par->sample_rate);
+				set_value(env, values, METADATA_KEY_SAMPLERATE, value);
+			}
+			if (bits >= 8) {
+				snprintf(value, sizeof(value), "%d", bits);
+				set_value(env, values, METADATA_KEY_BITS_PER_SAMPLE, value);
+			}
+		}
 		/* a cover picture is a video stream to FFmpeg, but not video */
 		int stream_index = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
 		if (stream_index >= 0 && !(format->streams[stream_index]->disposition & AV_DISPOSITION_ATTACHED_PIC)) {
@@ -266,6 +305,12 @@ JNIEXPORT jobjectArray JNICALL Java_android_media_MediaMetadataRetriever_native_
 			set_value(env, values, METADATA_KEY_VIDEO_WIDTH, value);
 			snprintf(value, sizeof(value), "%d", par->height);
 			set_value(env, values, METADATA_KEY_VIDEO_HEIGHT, value);
+			snprintf(value, sizeof(value), "%d", video_rotation(par));
+			set_value(env, values, METADATA_KEY_VIDEO_ROTATION, value);
+			if (format->streams[stream_index]->nb_frames > 0) {
+				snprintf(value, sizeof(value), "%" PRId64, format->streams[stream_index]->nb_frames);
+				set_value(env, values, METADATA_KEY_VIDEO_FRAME_COUNT, value);
+			}
 		}
 	}
 	close_input(format, io);

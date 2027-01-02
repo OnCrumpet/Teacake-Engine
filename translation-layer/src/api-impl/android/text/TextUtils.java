@@ -1462,4 +1462,50 @@ public class TextUtils {
         if (prefix == null || str == null) return str;
         return str.startsWith(prefix) ? str.substring(prefix.length()) : str;
     }
+
+	/* AOSP's Reverser, as a string made at once */
+	public static CharSequence getReverse(CharSequence source, int start, int end) {
+		char[] buf = new char[end - start];
+		for (int i = 0; i < buf.length; i++)
+			buf[i] = Character.isMirrored(source.charAt(end - 1 - i)) ? mirror(source.charAt(end - 1 - i)) : source.charAt(end - 1 - i);
+		return new String(buf);
+	}
+
+	private static char mirror(char c) {
+		int i = "()[]{}<>\u00ab\u00bb".indexOf(c);
+		return i >= 0 ? "()[]{}<>\u00ab\u00bb".charAt(i ^ 1) : c;
+	}
+
+	/* AOSP TextUtils.commaEllipsize(): "Andy, Bob, 2 more" */
+	public static CharSequence commaEllipsize(CharSequence text, TextPaint p, float avail, String oneMore, String more) {
+		int len = text.length();
+		float[] widths = new float[len];
+		p.getTextWidths(text, 0, len, widths);
+		float width = 0;
+		int remaining = 1;
+		for (int i = 0; i < len; i++) {
+			width += widths[i];
+			if (text.charAt(i) == ',')
+				remaining++;
+		}
+		if (width <= avail)
+			return text;
+
+		int ok = 0;
+		String okFormat = "";
+		float w = 0;
+		for (int i = 0; i < len; i++) {
+			w += widths[i];
+			if (text.charAt(i) == ',') {
+				String format = " " + (--remaining == 1 ? oneMore : String.format(more, remaining));
+				if (w + p.measureText(format) <= avail) {
+					ok = i + 1;
+					okFormat = format;
+				}
+			}
+		}
+		SpannableStringBuilder out = new SpannableStringBuilder(okFormat);
+		out.insert(0, text, 0, ok);
+		return out;
+	}
 }

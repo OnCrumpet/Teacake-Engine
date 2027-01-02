@@ -1163,12 +1163,14 @@ public class Paint {
 		elegant_text_height = elegant;
 	}
 
-	/* AOSP Paint.setWordSpacing()/getWordSpacing(): extra advance added at each space; kept, not applied by
-	 * the Pango text path */
+	/* AOSP Paint.setWordSpacing()/getWordSpacing(): extra advance added at each space */
 	private float mWordSpacing;
 
 	public void setWordSpacing(float wordSpacing) {
+		if (wordSpacing == mWordSpacing)
+			return;
 		mWordSpacing = wordSpacing;
+		native_set_word_spacing(paint, wordSpacing);
 	}
 
 	public float getWordSpacing() {
@@ -1276,6 +1278,7 @@ public class Paint {
 	private static native void native_set_text_size(long paint, float size);
 	private static native void native_set_typeface(long paint, String family, int weight, boolean italic, String variations);
 	private static native float native_get_text_size(long paint);
+	private static native void native_set_word_spacing(long paint, float spacing);
 	private static native void native_set_letter_spacing(long paint, float spacing);
 	private static native float native_get_letter_spacing(long paint);
 	private static native void native_set_color_filter(long paint, float[] matrix);

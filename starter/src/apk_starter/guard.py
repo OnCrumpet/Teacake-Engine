@@ -51,8 +51,8 @@ class Guard:
         threading.Thread(target=self._listeners, daemon=True).start()
 
     def close(self) -> None:
+        self._ours.shutdown(socket.SHUT_RDWR)       # first: the thread closes it once the other end is gone
         self.childs.close()
-        self._ours.shutdown(socket.SHUT_RDWR)
 
     def hand_over(self, listener: int) -> None:
         """In the app's process, before exec()."""

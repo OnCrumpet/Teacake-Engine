@@ -1,3 +1,5 @@
+#include <math.h>
+
 #include <gtk/gtk.h>
 #include <hb.h>
 
@@ -80,6 +82,25 @@ JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setTextColor(JNIEnv 
 
 	char *css = g_strdup_printf("color: #%06x%02x;", color & 0xFFFFFF, (color >> 24) & 0xFF);
 	atl_widget_set_css(widget, "atl-css-color", css);
+	g_free(css);
+}
+
+/* AOSP's Paint shadow: none for a radius of 0; its blur has a standard deviation of 0.57735 * radius + 0.5, GTK's of
+ * half the CSS radius. The numbers are written with a dot in every locale. */
+JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setShadow(JNIEnv *env, jobject this, jfloat radius, jfloat dx, jfloat dy, jint color)
+{
+	GtkWidget *widget = GTK_WIDGET(_PTR(_GET_LONG_FIELD(this, "widget")));
+	char x[G_ASCII_DTOSTR_BUF_SIZE], y[G_ASCII_DTOSTR_BUF_SIZE], blur[G_ASCII_DTOSTR_BUF_SIZE];
+
+	if (!(radius > 0) || !isfinite(radius) || !isfinite(dx) || !isfinite(dy)) {
+		atl_widget_set_css(widget, "atl-css-text-shadow", NULL);
+		return;
+	}
+	g_ascii_formatd(x, sizeof(x), "%.2f", dx);
+	g_ascii_formatd(y, sizeof(y), "%.2f", dy);
+	g_ascii_formatd(blur, sizeof(blur), "%.2f", 2 * (0.57735 * radius + 0.5));
+	char *css = g_strdup_printf("text-shadow: %spx %spx %spx #%06x%02x;", x, y, blur, color & 0xFFFFFF, (color >> 24) & 0xFF);
+	atl_widget_set_css(widget, "atl-css-text-shadow", css);
 	g_free(css);
 }
 
@@ -268,9 +289,10 @@ JNIEXPORT jint JNICALL Java_android_widget_TextView_native_1getBaseline(JNIEnv *
 {
 	GtkWidget *widget = _PTR(widget_ptr);
 	if (ATL_IS_EDIT(widget)) {
-		int natural, baseline;
+		int minimum = 0, natural = 0, minimum_baseline = -1, baseline = -1;
 		gboolean multiline = atl_edit_get_multiline(ATL_EDIT(widget));
-		gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, multiline && width > 0 ? width : -1, NULL, &natural, NULL, &baseline);
+		/* without the padding of the widget, which gtk_widget_measure() adds; the caller adds it too */
+		GTK_WIDGET_GET_CLASS(widget)->measure(widget, GTK_ORIENTATION_VERTICAL, multiline && width > 0 ? width : -1, &minimum, &natural, &minimum_baseline, &baseline);
 		/* GtkText centers its line vertically */
 		return baseline < 0 ? -1 : baseline + MAX(height - natural, 0) * (multiline ? atl_edit_get_yalign(ATL_EDIT(widget)) : 0.5f);
 	}
@@ -497,12 +519,13 @@ static void box_set_compound_drawable(GtkWidget *box, gboolean first, jobject dr
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setCompoundDrawables(JNIEnv *env, jobject this, jlong widget_ptr, jobject left, jobject top, jobject right, jobject bottom)
 {
 	GtkWidget *box = GTK_WIDGET(_PTR(widget_ptr));
-	gboolean horizontal = left || right;
-	gtk_orientable_set_orientation(GTK_ORIENTABLE(box), horizontal ? GTK_ORIENTATION_HORIZONTAL : GTK_ORIENTATION_VERTICAL);
+	/* without drawables side by side too, where the text has the whole height for its gravity */
+	gboolean vertical = !left && !right && (top || bottom);
+	gtk_orientable_set_orientation(GTK_ORIENTABLE(box), vertical ? GTK_ORIENTATION_VERTICAL : GTK_ORIENTATION_HORIZONTAL);
 	/* AOSP: the text has the space between the paddings of the drawables, the gravity places it there */
 	GtkLabel *label = box_get_label(env, box);
 	if (label)
-		gtk_widget_set_vexpand(GTK_WIDGET(label), !horizontal && (top || bottom));
+		gtk_widget_set_vexpand(GTK_WIDGET(label), vertical);
 	box_set_compound_drawable(box, TRUE, left ?: top);
 	box_set_compound_drawable(box, FALSE, right ?: bottom);
 }
