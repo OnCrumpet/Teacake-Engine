@@ -2104,9 +2104,9 @@ public class PackageManager {
 		}
 		for (PackageParser.Activity activity : pkg.activities) {
 			for (PackageParser.IntentInfo intent : activity.intents) {
-				Slog.i(TAG, intent.toString());
-				if (intent.hasCategory("android.intent.category.LAUNCHER")) {
-					return new Intent("android.intent.action.MAIN", null).setComponent(new ComponentName(packageName, activity.className));
+				if (intent.hasCategory(Intent.CATEGORY_LAUNCHER)) {
+					return new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
+					    .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setComponent(new ComponentName(packageName, activity.className));
 				}
 			}
 		}
@@ -3254,11 +3254,16 @@ public class PackageManager {
 		return Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getScheme() != null && !desktop_schemes.contains(intent.getScheme());
 	}
 
+	/* what a launcher lists */
+	private static boolean isMenuEntry(Intent intent) {
+		return Intent.ACTION_MAIN.equals(intent.getAction()) && intent.hasCategory(Intent.CATEGORY_LAUNCHER);
+	}
+
 	/* those of the other installed apps, for what only apps know: what Android has an app for is the desktop's here */
 	private static List<ResolveInfo> otherActivities(Intent intent, int flags, boolean visible_only) {
 		List<ResolveInfo> list = new ArrayList<ResolveInfo>();
 		if (intent.getComponent() != null || intent.getPackage() != null || intent.getAction() == null
-		    || (intent.getAction().startsWith("android.") && !isLinkToApp(intent)))
+		    || (intent.getAction().startsWith("android.") && !isLinkToApp(intent) && !(visible_only && isMenuEntry(intent))))
 			return list;
 		for (String name : ATLLoadedAppManager.getInstalledPackageNames(visible_only)) {
 			if (!android.atl.ATLPartner.is(name) || !ATLLoadedAppManager.mayTake(name, intent))
