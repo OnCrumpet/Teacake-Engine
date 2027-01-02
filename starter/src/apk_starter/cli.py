@@ -543,6 +543,7 @@ def _parser() -> argparse.ArgumentParser:
                    help=_("remove all installed apps and their menu entries (before uninstalling the Flatpak)"))
     g.add_argument("--version", action="store_true", help=_("show the version and exit"))
     g.add_argument("--setup-microg", action="store_true", help=_("download microG from its repository, check it and install it (Google services for the apps)"))
+    g.add_argument("--setup-google-play", action="store_true", help=_("download Google's own Play Store, check it and install it, with microG behind it"))
     return p
 
 
@@ -588,8 +589,8 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         # a menu entry started without a link: the desktop drops its %u, so "--uri %u PKG" arrives as "--uri PKG"
         # (GLib, KDE). As Android's launcher intent (no data), that starts the app itself.
         tail, args.uri = [args.uri], None
-    mode = (args.install or args.install_request or args.setup_aurora or args.setup_microg or args.list or args.remove
-            or args.remove_all or args.version)
+    mode = (args.install or args.install_request or args.setup_aurora or args.setup_microg or args.setup_google_play
+            or args.list or args.remove or args.remove_all or args.version)
     more = tail if (args.install or args.install_request) else []       # the further parts of a split APK
     if mode and ((tail and not more) or level is not None or args.sdk is not None or args.size or args.uri):
         parser.error(_("--install, --list, --remove, --remove-all and --version take no other arguments"))
@@ -622,6 +623,10 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
     if args.setup_microg:
         setup_microg(paths, lang_from_env(env), env)
         print(microg_hint())
+        return 0
+    if args.setup_google_play:
+        from . import google_play
+        google_play.setup(paths, env, lang_from_env(env), _stderr, _stderr)
         return 0
     if args.setup_aurora:
         from . import aurora

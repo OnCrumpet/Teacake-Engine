@@ -113,18 +113,19 @@ def download(pkg: str, dest: Path, fetch: Callable[[str, int, Callable[[bytes], 
 
 def setup(paths: Paths, env: Mapping[str, str], lang: str | None, report: Callable[[str], None],
           warn: Callable[[str], None],
-          fetch: Callable[[str, int, Callable[[bytes], None]], None] | None = None) -> ApkInfo:
+          fetch: Callable[[str, int, Callable[[bytes], None]], None] | None = None, companion: bool = True) -> ApkInfo:
     """Download and install what is missing: GmsCore as «microG settings» (list and menu entry), GsfProxy and
     Companion into apps/ only (Companion's own launcher activity is disabled; its settings are in «microG settings»).
-    Returns GmsCore's app."""
+    `companion`: False where Google's Play Store comes in its place. Returns GmsCore's app."""
     from .cli import install_files, parts_dir
     info = None
     with parts_dir(paths) as tmp:
-        if not installed(paths):
+        parts = (GSF, VENDING) if companion else (GSF,)
+        if not paths.meta(GMS).is_file() or not all(paths.apk(pkg).is_file() for pkg in parts):
             report(_("Downloading microG…"))
         # GsfProxy and Companion first: installing GmsCore fails at its menu entry when the launcher portal is
         # missing or refused
-        for pkg in (GSF, VENDING):
+        for pkg in parts:
             if not paths.apk(pkg).is_file():
                 apk = Path(tmp) / f"{pkg}.apk"
                 download(pkg, apk, fetch)
