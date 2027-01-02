@@ -11,24 +11,26 @@ import android.util.Slog;
 import java.util.HashMap;
 
 /**
- * AOSP's IJobService: what a JobService in another process of the app (android:process) gives the JobScheduler, which
- * starts and stops its jobs through it and hears at a callback binder when one is done.
+ * AOSP's IJobService: what a JobService or JobServiceEngine in another process of the app (android:process) gives the
+ * JobScheduler, which starts and stops its jobs through it, hands out the work of enqueue() at a callback binder and
+ * hears there when a job is done.
  */
-final class JobServiceBinder extends Binder {
+abstract class JobServiceBinder extends Binder {
 	private static final String TAG = "JobService";
 
 	static final int START_JOB = IBinder.FIRST_CALL_TRANSACTION;
 	static final int STOP_JOB = IBinder.FIRST_CALL_TRANSACTION + 1;
 	/* to the callback binder */
 	static final int JOB_FINISHED = IBinder.FIRST_CALL_TRANSACTION;
+	static final int DEQUEUE_WORK = IBinder.FIRST_CALL_TRANSACTION + 1;
+	static final int COMPLETE_WORK = IBinder.FIRST_CALL_TRANSACTION + 2;
 
-	private final JobService service;
 	private final Handler handler = new Handler(Looper.getMainLooper());
 	private final HashMap<IBinder, JobParameters> jobs = new HashMap<>();
 
-	JobServiceBinder(JobService service) {
-		this.service = service;
-	}
+	abstract boolean startJob(JobParameters params);
+
+	abstract boolean stopJob(JobParameters params);
 
 	static void writeStart(Parcel data, JobParameters params, IBinder callback) {
 		params.jobInfo.writeToParcel(data, 0);
@@ -52,7 +54,7 @@ final class JobServiceBinder extends Binder {
 					jobs.put(callback, params);
 					params.jobInfo.running = true;
 					/* AOSP JobServiceContext: a job whose onStartJob() returns false is done */
-					if (!service.onStartJob(params))
+					if (!startJob(params))
 						finished(params, false);
 				});
 				return true;
@@ -66,7 +68,7 @@ final class JobServiceBinder extends Binder {
 						return; // done meanwhile
 					params.stopReason = reason;
 					params.callback = null;
-					service.onStopJob(params);
+					stopJob(params);
 				});
 				return true;
 			}

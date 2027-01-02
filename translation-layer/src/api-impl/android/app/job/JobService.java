@@ -36,7 +36,17 @@ public abstract class JobService extends Service {
 		((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(notificationId, notification);
 	}
 
-	private final JobServiceBinder binder = new JobServiceBinder(this);
+	private final JobServiceBinder binder = new JobServiceBinder() {
+		@Override
+		boolean startJob(JobParameters params) {
+			return onStartJob(params);
+		}
+
+		@Override
+		boolean stopJob(JobParameters params) {
+			return onStopJob(params);
+		}
+	};
 
 	@Override
 	public final android.os.IBinder onBind(android.content.Intent intent) {

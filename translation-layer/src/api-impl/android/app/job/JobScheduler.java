@@ -124,23 +124,33 @@ public class JobScheduler {
 			@Override
 			public void run() {
 				try {
-					String className = job.getService().getClassName();
-					Class<?> cls = context.get_atl_loaded_app().loadClass(className);
-					job.running = true;
-					started(job, params);
-					boolean result;
-					if (JobService.class.isAssignableFrom(cls)) {
-						result = jobService(cls.asSubclass(JobService.class)).onStartJob(params);
-					} else {
-						result = engine(cls.asSubclass(android.app.Service.class), job).onStartJob(params);
-					}
-					Slog.i(TAG, "onStartJob() returned " + result);
+					start(job, params, this);
 				} catch (ReflectiveOperationException e) {
 					e.printStackTrace();
 				}
 			}
 		}, job.minLatencyMillis);
 		return 1; //RESULT_SUCCESS
+	}
+
+	/* starts a job in the process that the app's manifest gives its service; restart runs when it is to run again */
+	private void start(JobInfo job, JobParameters params, Runnable restart) throws ReflectiveOperationException {
+		String className = job.getService().getClassName();
+		String process = context.get_atl_loaded_app().serviceProcessName(className);
+		job.running = true;
+		if (process != null && !process.equals(ATLProcess.myProcessName())
+		    && context.get_atl_loaded_app() == ATLLoadedApp.getPrimaryApplication()) {
+			new Elsewhere(job, restart, params).bind();
+			return;
+		}
+		Class<?> cls = context.get_atl_loaded_app().loadClass(className);
+		started(job, params);
+		boolean result;
+		if (JobService.class.isAssignableFrom(cls))
+			result = jobService(cls.asSubclass(JobService.class)).onStartJob(params);
+		else
+			result = engine(cls.asSubclass(android.app.Service.class), job).onStartJob(params);
+		Slog.i(TAG, "onStartJob() returned " + result);
 	}
 
 	private JobService jobService(Class<? extends JobService> cls) throws ReflectiveOperationException {
@@ -195,27 +205,10 @@ public class JobScheduler {
 			if (pendingJobs.get(job.getId()) != job)
 				return; // cancelled meanwhile
 			try {
-				String className = job.getService().getClassName();
-				String process = context.get_atl_loaded_app().serviceProcessName(className);
-				if (process != null && !process.equals(ATLProcess.myProcessName())
-				    && context.get_atl_loaded_app() == ATLLoadedApp.getPrimaryApplication()) {
-					JobParameters params = new JobParameters(job, namespace);
-					params.triggeredContentUris = changedUris;
-					params.triggeredContentAuthorities = changedAuthorities;
-					job.running = true;
-					elsewhere.put(job, new Elsewhere(job, this, params));
-					return;
-				}
-				Class<? extends JobService> cls = context.get_atl_loaded_app()
-				                                      .loadClass(className)
-				                                      .asSubclass(JobService.class);
 				JobParameters params = new JobParameters(job, namespace);
 				params.triggeredContentUris = changedUris;
 				params.triggeredContentAuthorities = changedAuthorities;
-				job.running = true;
-				started(job, params);
-				boolean result = jobService(cls).onStartJob(params);
-				Slog.i(TAG, "onStartJob() returned " + result);
+				start(job, params, this);
 			} catch (ReflectiveOperationException e) {
 				e.printStackTrace();
 			}
@@ -228,14 +221,18 @@ public class JobScheduler {
 	/* AOSP JobServiceContext: binds the service of a job, starts the job and waits for its end */
 	private final class Elsewhere extends android.os.Binder implements android.content.ServiceConnection {
 		private final JobInfo job;
-		private final Start start;
+		private final Runnable restart;
 		private final JobParameters params;
 		private android.os.IBinder service;
 
-		Elsewhere(JobInfo job, Start start, JobParameters params) {
+		Elsewhere(JobInfo job, Runnable restart, JobParameters params) {
 			this.job = job;
-			this.start = start;
+			this.restart = restart;
 			this.params = params;
+		}
+
+		void bind() {
+			elsewhere.put(job, this);
 			if (!context.bindService(new android.content.Intent().setComponent(job.getService()), this, Context.BIND_AUTO_CREATE))
 				done(false);
 		}
@@ -262,11 +259,25 @@ public class JobScheduler {
 
 		@Override
 		protected boolean onTransact(int code, android.os.Parcel data, android.os.Parcel reply, int flags) throws android.os.RemoteException {
-			if (code != JobServiceBinder.JOB_FINISHED)
-				return super.onTransact(code, data, reply, flags);
-			boolean again = data.readInt() != 0;
-			new Handler(Looper.getMainLooper()).post(() -> done(again));
-			return true;
+			switch (code) {
+				case JobServiceBinder.JOB_FINISHED: {
+					boolean again = data.readInt() != 0;
+					new Handler(Looper.getMainLooper()).post(() -> done(again));
+					return true;
+				}
+				case JobServiceBinder.DEQUEUE_WORK: {
+					JobWorkItem work = params.dequeueWork();
+					reply.writeTypedObject(work, 0);
+					if (work == null && params.isFinished())
+						new Handler(Looper.getMainLooper()).post(() -> done(false));
+					return true;
+				}
+				case JobServiceBinder.COMPLETE_WORK:
+					reply.writeInt(params.completeWork(data.readInt()) ? 1 : 0);
+					return true;
+				default:
+					return super.onTransact(code, data, reply, flags);
+			}
 		}
 
 		private void send(int code, android.os.Parcel data) {
@@ -294,10 +305,12 @@ public class JobScheduler {
 			context.unbindService(this);
 			if (pendingJobs.get(job.getId()) != job)
 				return;
+			if (again)
+				params.stopWork();
 			if (again || job.periodicMillis != 0)
-				new Handler(Looper.getMainLooper()).postDelayed(start, again ? job.initialBackoffMillis : job.periodicMillis);
+				new Handler(Looper.getMainLooper()).postDelayed(restart, again ? job.initialBackoffMillis : job.periodicMillis);
 			else
-				pendingJobs.remove(job.getId());
+				params.finish();
 		}
 	}
 

@@ -116,6 +116,10 @@ public class JobParameters implements Parcelable {
 	/* AOSP JobParameters.dequeueWork(): the next work item, or null when there is none left, which ends the job
 	 * (JobServiceContext.doDequeueWork()) once no item is executing any more */
 	public JobWorkItem dequeueWork() {
+		if (remote) {
+			android.os.Parcel reply = callScheduler(JobServiceBinder.DEQUEUE_WORK, 0);
+			return reply != null ? reply.readTypedObject(JobWorkItem.CREATOR) : null;
+		}
 		synchronized (this) {
 			JobWorkItem work = pendingWork.poll();
 			if (work != null) {
@@ -132,11 +136,48 @@ public class JobParameters implements Parcelable {
 
 	/* AOSP JobParameters.completeWork() */
 	public void completeWork(JobWorkItem work) {
-		synchronized (this) {
-			if (!executingWork.remove(work)) {
-				throw new IllegalArgumentException("Given work is not active: " + work);
+		boolean active;
+		if (remote) {
+			android.os.Parcel reply = callScheduler(JobServiceBinder.COMPLETE_WORK, work.mWorkId);
+			active = reply == null || reply.readInt() != 0;
+		} else {
+			synchronized (this) {
+				active = executingWork.remove(work);
 			}
 		}
+		if (!active)
+			throw new IllegalArgumentException("Given work is not active: " + work);
+	}
+
+	/* the same for a job in another process, which has copies of the items */
+	synchronized boolean completeWork(int workId) {
+		return executingWork.removeIf(work -> work.mWorkId == workId);
+	}
+
+	/* AOSP JobStatus: work that a job took and did not complete is handed out again when the job runs again */
+	synchronized void stopWork() {
+		for (int i = executingWork.size(); i-- > 0;)
+			pendingWork.addFirst(executingWork.get(i));
+		executingWork.clear();
+	}
+
+	/* null when the job is over */
+	private android.os.Parcel callScheduler(int code, int workId) {
+		android.os.IBinder callback = this.callback;
+		if (callback == null)
+			return null;
+		android.os.Parcel data = android.os.Parcel.obtain();
+		android.os.Parcel reply = android.os.Parcel.obtain();
+		data.writeInt(workId);
+		try {
+			return callback.transact(code, data, reply, 0) ? reply : null;
+		} catch (android.os.RemoteException e) {
+			return null;
+		}
+	}
+
+	synchronized boolean isFinished() {
+		return finished;
 	}
 
 	/* the job is done (jobFinished() or the last work dequeued): JobScheduler forgets it */
