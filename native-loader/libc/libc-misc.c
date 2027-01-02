@@ -304,6 +304,9 @@ int malloc_iterate(uintptr_t base, size_t size, void (*callback)(uintptr_t base,
  * which kills the process on the first syscall of glibc, GTK or ART it does not know (SIGSYS). The app's code sees a
  * kernel without seccomp filters instead (seccomp() ENOSYS, prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER) EINVAL), as
  * Chromium's SandboxBPF::SupportsSeccompSandbox() expects from such a kernel; ATL's own code is not affected. */
+struct sockaddr;
+int bionic_connect(int fd, const struct sockaddr *address, socklen_t size); /* libc-logd.c */
+
 long bionic_syscall(long number, ...)
 {
 	va_list ap;
@@ -318,6 +321,8 @@ long bionic_syscall(long number, ...)
 		return -1;
 	}
 #endif
+	if (number == SYS_connect) // the ARM translator makes the system calls of its programs here: their liblog looks for the log daemon
+		return bionic_connect(a[0], (const struct sockaddr *)a[1], a[2]);
 	return syscall(number, a[0], a[1], a[2], a[3], a[4], a[5]);
 }
 
