@@ -6488,7 +6488,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	public void setAccessibilityHeading(boolean heading) { accessibilityHeading = heading; }
 
-	public WindowInsets computeSystemWindowInsets(WindowInsets insets, Rect contentInsets) { return insets; }
+	/* AOSP: what the view itself takes of the insets, and what stays for its children. An optional view leaves all of
+	 * them to its children (see fitSystemWindowsInt()). AppCompat asks a view that is not optional to learn whether
+	 * the page goes below its action bar or behind it: where nothing is taken, the bar hides the top of the page
+	 * (Watomatic) */
+	public WindowInsets computeSystemWindowInsets(WindowInsets insets, Rect outLocalInsets) {
+		if ((mViewFlags & OPTIONAL_FITS_SYSTEM_WINDOWS) != 0) {
+			outLocalInsets.setEmpty();
+			return insets;
+		}
+		outLocalInsets.set(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+		                   insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+		return insets.consumeSystemWindowInsets().inset(outLocalInsets.left, outLocalInsets.top, outLocalInsets.right, outLocalInsets.bottom);
+	}
 
 	public boolean isDuplicateParentStateEnabled() { return duplicate_parent_state; }
 
