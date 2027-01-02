@@ -3,11 +3,15 @@ package android.atl;
 import android.accounts.Account;
 import android.accounts.AccountManager;
 import android.accounts.IAccountManagerResponse;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.os.RemoteException;
 import android.util.Slog;
@@ -149,6 +153,28 @@ public final class ATLAccounts {
 			return;
 		for (String app : ATLLoadedApp.google_packages)
 			ATLPartner.tellAccounts(app, names());
+	}
+
+	private static final String DEVICE_SETTINGS = "com.google.android.gsf.gservices";
+	private static boolean telling;
+
+	/** What Google's server says about this device at its registration, such as its number. Google's own services tell apps
+	 * when that changes, microG doesn't: Play, open since before the registration, went on with the number 0 and got
+	 * nothing but errors. microG writes some 1,000 of them one by one; apps hear of them once */
+	public static void deviceSettingChanged(ContentResolver resolver, Uri uri) {
+		if (!DEVICE_SETTINGS.equals(uri.getAuthority()) || !ATLLoadedApp.isSharedServices())
+			return;
+		synchronized (ATLAccounts.class) {
+			if (telling)
+				return;
+			telling = true;
+		}
+		new Handler(Looper.getMainLooper()).postDelayed(() -> {
+			synchronized (ATLAccounts.class) {
+				telling = false;
+			}
+			resolver.notifyChange(Uri.parse("content://" + DEVICE_SETTINGS), null);
+		}, 1000);
 	}
 
 	private static String[] names() {
