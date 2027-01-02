@@ -691,6 +691,24 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		}
 	}
 
+	/* whether the class is the page that the desktop starts the app with (Process.atlFirstPageAsked()) */
+	static boolean atlIsFirstPage(String className) {
+		if (android.atl.ATLProcess.isSecondary())
+			return false;
+		android.content.pm.PackageParser.Package pkg = ATLLoadedApp.getPrimaryApplication().pkg;
+		Intent launch = ATLLoadedApp.getPrimaryApplication().getApplication().getPackageManager().getLaunchIntentForPackage(pkg.packageName);
+		if (launch == null || launch.getComponent() == null)
+			return false;
+		String first = launch.getComponent().getClassName();
+		if (first.equals(className))
+			return true;
+		for (android.content.pm.PackageParser.Activity activity : pkg.activities) {
+			if (activity.className.equals(first))
+				return className.equals(activity.info.targetActivity);
+		}
+		return false;
+	}
+
 	/* the package this activity belongs to: the app, or one that runs in its process (Play Services) */
 	private ATLLoadedApp atlPackage() {
 		ATLLoadedApp app = android.atl.ATLLoadedAppManager.peekAppFromPackageName(getComponentName() != null ? getComponentName().getPackageName() : getPackageName());
@@ -842,9 +860,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			 * caller has returned: started from onCreate(), it must come up after the caller's
 			 * onResume(), not be paused by it; and like AOSP, the caller is paused before the new
 			 * activity is created */
+			final boolean first_page = atlIsFirstPage(intent.getComponent().getClassName());
+			if (first_page)
+				android.os.Process.atlFirstPageAsked(true);
 			new Handler(Looper.getMainLooper()).post(new Runnable() {
 				@Override
 				public void run() {
+					if (first_page)
+						android.os.Process.atlFirstPageAsked(false);
 					nativePauseCurrentActivity(intent);
 					final Activity activity;
 					try {

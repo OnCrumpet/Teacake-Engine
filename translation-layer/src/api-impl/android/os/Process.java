@@ -723,6 +723,28 @@ public class Process {
 	 */
 	public static final native void setArgV0(String text);
 
+	private static int sFirstPages;
+	private static boolean sFirstPageAlarm;
+
+	private static native void native_setRestartAtExit(boolean restart);
+
+	/** An app restarts itself by starting its first page and ending its process right away: Android then starts the page in a
+	 * new process. Called with true when the page was asked for, with false once it is there.
+	 * @hide */
+	public static synchronized void atlFirstPageAsked(boolean asked) {
+		sFirstPages += asked ? 1 : -1;
+		native_setRestartAtExit(sFirstPages > 0 || sFirstPageAlarm);
+	}
+
+	/** Whether an alarm is going to start the first page in a few seconds.
+	 * @hide */
+	public static synchronized void atlFirstPageAlarm(boolean set) {
+		if (set == sFirstPageAlarm)
+			return;
+		sFirstPageAlarm = set;
+		native_setRestartAtExit(sFirstPages > 0 || sFirstPageAlarm);
+	}
+
 	/**
 	 * Kill the process with the given PID.
 	 * Note that, though this API allows us to request to

@@ -2,6 +2,7 @@ package android.app;
 
 import android.atl.ATLLoadedApp;
 import android.atl.annotation.Export;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
@@ -127,8 +128,14 @@ public class AlarmManager {
 	private static void changed() {
 		long delay = CHECK_INTERVAL;
 		synchronized (sAlarms) {
-			for (Alarm alarm : sAlarms.values())
+			boolean restart = false;
+			for (Alarm alarm : sAlarms.values()) {
 				delay = Math.min(delay, alarm.delay());
+				/* many apps restart themselves with an alarm for their first page, a moment before System.exit() */
+				ComponentName page = alarm.operation.isActivity() && alarm.delay() <= 10000 ? alarm.operation.getIntent().getComponent() : null;
+				restart |= page != null && Activity.atlIsFirstPage(page.getClassName());
+			}
+			android.os.Process.atlFirstPageAlarm(restart);
 			sHandler.removeCallbacks(sCheck);
 			if (!sAlarms.isEmpty())
 				sHandler.postDelayed(sCheck, Math.max(0, delay));

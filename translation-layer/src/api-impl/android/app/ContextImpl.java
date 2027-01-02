@@ -657,9 +657,14 @@ public final class ContextImpl extends Context {
 		/* singleTop: only the activity on top of the stack is reused */
 		final boolean reuse_top = !clear_task && ((intent.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0
 		    || launchMode == ActivityInfo.LAUNCH_SINGLE_TOP);
+		final boolean first_page = this.atl_loaded_app == ATLLoadedApp.getPrimaryApplication() && Activity.atlIsFirstPage(className);
+		if (first_page)
+			android.os.Process.atlFirstPageAsked(true);
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
+				if (first_page)
+					android.os.Process.atlFirstPageAsked(false);
 				try {
 					if (clear_task)
 						Activity.nativeClearTaskMark();

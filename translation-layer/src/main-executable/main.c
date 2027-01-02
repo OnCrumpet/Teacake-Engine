@@ -300,6 +300,8 @@ char *construct_classpath(char *prefix, char **cp_array, size_t len)
 #define JDWP_ARG    "-XjdwpOptions:transport=dt_socket,server=y,suspend=y,address="
 #define SDK_INT_ARG "-DBuild.VERSION.SDK_INT="
 
+void atl_exit(int status); // android_os_Process.c
+
 /* -Duser.language= and -Duser.region= options for the user's locale, determined before LC_ALL is overridden */
 static char *locale_options[2];
 
@@ -323,7 +325,7 @@ JNIEnv *create_vm(char *api_impl_jar, char *apk_classpath, char *framework_res_a
 	JNIEnv *env;
 	JavaVMInitArgs args = {
 		.version = JNI_VERSION_1_6,
-		.nOptions = 7,
+		.nOptions = 8,
 	};
 	JavaVMOption *options;
 
@@ -372,6 +374,8 @@ JNIEnv *create_vm(char *api_impl_jar, char *apk_classpath, char *framework_res_a
 	// apps with android:largeHeap lift the growth limit (Context) and get up to 512 MB
 	options[5].optionString = "-Xmx512m";
 	options[6].optionString = "-XX:HeapGrowthLimit=256m";
+	options[7].optionString = "exit"; // for System.exit()
+	options[7].extraInfo = (void *)atl_exit;
 	if (jdwp_port) {
 		strncat(jdwp_option_string, jdwp_port, 5); // 5 chars is enough for a port number, and won't overflow our array
 		options[option_counter++].optionString = "-XjdwpProvider:internal";

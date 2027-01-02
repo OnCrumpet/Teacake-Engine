@@ -318,3 +318,21 @@ JNIEXPORT jintArray JNICALL Java_android_os_Process_getPids(JNIEnv *env, jclass 
 	free(pids);
 	return last;
 }
+
+static int restart_at_exit;
+
+/* System.exit(): ART's hook for it, which is _exit() otherwise */
+void atl_exit(int status)
+{
+	if (__atomic_load_n(&restart_at_exit, __ATOMIC_SEQ_CST) && status != 10 /* an uncaught exception */) {
+		status = android_os_Process_EXIT_RESTART;
+		printf("the app started its first page and ended itself: it restarts (exit %d)\n", status);
+		fflush(stdout);
+	}
+	_exit(status);
+}
+
+JNIEXPORT void JNICALL Java_android_os_Process_native_1setRestartAtExit(JNIEnv *env, jclass this, jboolean restart)
+{
+	__atomic_store_n(&restart_at_exit, restart, __ATOMIC_SEQ_CST);
+}
