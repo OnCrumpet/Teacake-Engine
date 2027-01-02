@@ -25,11 +25,16 @@ class IncompleteDownload(ConnectionError):
     """The server closed the connection before the announced number of bytes arrived."""
 
 
-def _get(url: str, limit: int, sink) -> None:
+def _get(url: str, limit: int, sink, start: int | None = None) -> None:
+    """`start`: only `limit` bytes of the file from there on."""
     import http.client                                  # only here: they would take long at the start of each app
     import urllib.request
-    req = urllib.request.Request(url, headers={"User-Agent": "apk-starter"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+    headers = {"User-Agent": "apk-starter"}
+    if start is not None:
+        headers["Range"] = f"bytes={start}-{start + limit - 1}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=TIMEOUT) as r:
+        if start is not None and r.status != 206:
+            raise ConnectionError(_("the server does not send parts of a file"))
         total = 0
         try:
             while chunk := r.read(1 << 16):

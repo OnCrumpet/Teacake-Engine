@@ -114,4 +114,7 @@ public class BroadcastOptions {
 			b.putInt(KEY_DEFERRAL_POLICY, mDeferralPolicy);
 		return b;
 	}
+
+	/** @hide */
+	public void setBackgroundActivityStartsAllowed(boolean allowed) {}
 }

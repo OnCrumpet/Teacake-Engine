@@ -193,11 +193,6 @@ public class Binder implements IBinder {
 		return true;
 	}
 
-	@Override
-	public boolean equals(Object obj) {
-		return obj instanceof Binder;
-	}
-
     /**
      * Convenience method for running the provided action enclosed in
      * {@link #clearCallingIdentity}/{@link #restoreCallingIdentity}.

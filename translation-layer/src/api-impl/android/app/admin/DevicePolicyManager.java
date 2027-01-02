@@ -841,4 +841,22 @@ public class DevicePolicyManager {
 	public ManagedSubscriptionsPolicy getManagedSubscriptionsPolicy() {
 		return new ManagedSubscriptionsPolicy(ManagedSubscriptionsPolicy.TYPE_ALL_PERSONAL_SUBSCRIPTIONS);
 	}
+
+	/* nobody manages this computer's Android apps */
+	/** @hide */
+	public String getDeviceOwner() { return null; }
+
+	/** @hide */
+	public ComponentName getDeviceOwnerComponentOnAnyUser() { return null; }
+
+	/** @hide */
+	public String getDeviceOwnerNameOnAnyUser() { return null; }
+
+	/** @hide */
+	public ComponentName getProfileOwner() { return null; }
+
+	/** @hide */
+	public String getProfileOwnerNameAsUser(int userId) { return null; }
+
+	public SystemUpdatePolicy getSystemUpdatePolicy() { return null; }
 }

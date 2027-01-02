@@ -38,6 +38,7 @@ apk-starter --list                   # installed apps
 apk-starter --remove PACKAGE [--purge]
 apk-starter --remove-all [--purge]   # remove every installed app and its menu entry
 apk-starter --setup-microg           # download microG from its repository, check it, install it
+apk-starter --setup-google-play      # download Google's own Play Store, check it, install it with microG behind it
 apk-starter --debug @@ app.apk @@    # record the app for atl-doctor, --debug=DIR for a folder
 apk-starter --debug-full @@ app.apk @@  # likewise, the archive keeps everything in plain text (do not pass it on)
 apk-starter --sdk N @@ app.apk @@    # override the SDK level passed to ATL
@@ -93,6 +94,14 @@ Starter, which asks **Install …?** and installs it with a menu entry; the stor
 from Google Play (base and configuration parts) are kept together; apps with native code only for ARM are refused
 with a message. Sign in anonymously in Aurora Store: signing in with your own Google account may break Google's terms
 of service.
+
+### Google Play
+
+**+ → Set up Google Play…** (or `--setup-google-play`) installs Google's own Play Store, with microG in the place of
+Google's other services. It is Google's software under Google's terms and not part of the Flatpak: the starter downloads
+the file, unchanged, out of a package of MindTheGapps on GitHub and checks its SHA-256 checksum and Google's signature.
+It takes the place of microG Companion, which has the same package name. After «Uninstall…», `--setup-microg` puts
+Companion back.
 
 ### microG (Google services for apps)
 

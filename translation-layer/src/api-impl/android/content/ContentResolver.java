@@ -587,10 +587,11 @@ public class ContentResolver {
 	public final int update(Uri uri, ContentValues values, Bundle extras) {
 		Objects.requireNonNull(uri, "uri");
 		ContentProvider provider = providerFor(uri.getAuthority());
-		if (provider != null)
-			return provider.update(uri, values, extras);
-		else
+		if (provider == null)
 			return 0;
+		int rows = provider.update(uri, values, extras);
+		android.atl.ATLAccounts.deviceSettingChanged(this, uri);
+		return rows;
 	}
 
 	public final Bundle call(Uri uri, String method, String arg, Bundle extras) {

@@ -1,11 +1,13 @@
 """microG: GmsCore, GsfProxy and microG Companion, set up like Aurora Store: downloaded from the official microG F-Droid repository,
 checked, installed (Spec 15).
 
-ATL loads Play Services into the app's own process from its installed APKs, which the starter points to apps/
-(ATL_INSTALLED_APKS_DIR, as for app stores), and gives them the data folder <ANDROID_APP_DATA_DIR>/<package>.apk_.
-So the installed microG APKs sit in apps/ (as on Android, Play Services count as installed), and every app, which has
-its own ANDROID_APP_DATA_DIR here, links to ONE shared data folder per microG package: the folder microG uses when
-it is started itself (its settings), so a login or registration there is seen by every app."""
+The installed microG APKs sit in apps/ (as on Android, Play Services count as installed). As on a phone, one microG works
+for all apps (ATL_SHARED_SERVICES): it has a process and an area of its own, is started when an app first needs it
+(partners.py), and keeps the Google login away from the apps. Its data are those of «microG settings».
+
+Without the starter's relay ATL loads Play Services into the app's own process instead, with the data folder
+<ANDROID_APP_DATA_DIR>/<package>.apk_ (link_into). Parts that apps take from microG to run themselves, such as its maps,
+use that folder in both cases."""
 import hashlib
 import json
 import os
@@ -111,18 +113,19 @@ def download(pkg: str, dest: Path, fetch: Callable[[str, int, Callable[[bytes], 
 
 def setup(paths: Paths, env: Mapping[str, str], lang: str | None, report: Callable[[str], None],
           warn: Callable[[str], None],
-          fetch: Callable[[str, int, Callable[[bytes], None]], None] | None = None) -> ApkInfo:
+          fetch: Callable[[str, int, Callable[[bytes], None]], None] | None = None, companion: bool = True) -> ApkInfo:
     """Download and install what is missing: GmsCore as «microG settings» (list and menu entry), GsfProxy and
     Companion into apps/ only (Companion's own launcher activity is disabled; its settings are in «microG settings»).
-    Returns GmsCore's app."""
+    `companion`: False where Google's Play Store comes in its place. Returns GmsCore's app."""
     from .cli import install_files, parts_dir
     info = None
     with parts_dir(paths) as tmp:
-        if not installed(paths):
+        parts = (GSF, VENDING) if companion else (GSF,)
+        if not paths.meta(GMS).is_file() or not all(paths.apk(pkg).is_file() for pkg in parts):
             report(_("Downloading microG…"))
         # GsfProxy and Companion first: installing GmsCore fails at its menu entry when the launcher portal is
         # missing or refused
-        for pkg in (GSF, VENDING):
+        for pkg in parts:
             if not paths.apk(pkg).is_file():
                 apk = Path(tmp) / f"{pkg}.apk"
                 download(pkg, apk, fetch)
@@ -164,28 +167,56 @@ def _settings(file: Path) -> list[ElementTree.Element]:
 def _take_settings(chosen: Path, own: Path) -> None:
     """What was chosen in «microG settings» counts for the app's microG as well; the rest of the app's file stays."""
     new = {e.get("name"): e for e in _settings(chosen) if not OWN_SETTINGS.fullmatch(e.get("name", ""))}
-    old = {e.get("name"): e for e in _settings(own)}
-    both = {**old, **new}
+    _write_settings(own, {**{e.get("name"): e for e in _settings(own)}, **new})
+
+
+def _write_settings(file: Path, both: Mapping[str | None, ElementTree.Element]) -> None:
+    old = {e.get("name"): e for e in _settings(file)}
     if {n: ElementTree.tostring(e) for n, e in old.items()} == {n: ElementTree.tostring(e) for n, e in both.items()}:
         return
     root = ElementTree.Element("map")
     for e in both.values():
         e.tail = None
         root.append(e)
-    own.parent.mkdir(parents=True, exist_ok=True)
-    tmp = own.with_name(f"{own.name}.{os.getpid()}.tmp")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_name(f"{file.name}.{os.getpid()}.tmp")
     tmp.write_bytes(b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ElementTree.tostring(root, "utf-8"))
-    os.replace(tmp, own)
+    os.replace(tmp, file)
+
+
+def prepare_for_play(paths: Paths) -> None:
+    """Google's Play Store signs in only on a device that is registered with Google, and apps from it expect push messages.
+    microG has both switched off at first. Who installs Play gets them; what was chosen in «microG settings» stays."""
+    file = paths.data(GMS) / f"{GMS}.apk_" / SETTINGS
+    mine = {e.get("name"): e for e in _settings(file)}
+    for name in ("checkin_enable_service", "gcm_enable_mcs_service"):
+        mine.setdefault(name, ElementTree.Element("boolean", name=name, value="true"))
+    _write_settings(file, mine)
+
+
+def shared(paths: Paths) -> str | None:
+    """What ATL is told about the one microG for all apps: «push» if Cloud Messaging is on, so that an app which gets push
+    messages starts it with itself; None without microG."""
+    if not paths.meta(GMS).is_file():
+        return None
+    mine = {e.get("name"): e.get("value") for e in _settings(paths.data(GMS) / f"{GMS}.apk_" / SETTINGS)}
+    return "push" if mine.get("gcm_enable_mcs_service") == "true" else "1"
+
+
+def may_start(paths: Paths, pkg: str) -> bool:
+    """One of microG's packages that are no app in the list (GsfProxy, Companion), which an app uses."""
+    return pkg in SERVICES and paths.apk(pkg).is_file()
 
 
 def link_into(paths: Paths, pkg: str) -> None:
-    """Give `pkg` a microG of its own (before ATL starts it). Play Services run in the app's own process, which can read
+    """Give `pkg` a microG of its own (before ATL starts it). What runs of Play Services in the app's own process can read
     all of their data: a Google account that was signed in to in one app would be open to every other. So each app has
     its own microG data, as if it were alone on a device, with what was chosen in «microG settings» and with the
     unpacked libraries (read only) in common."""
+    from . import google_play
     base = paths.data(pkg)
     for mpkg in SERVICES:
-        if mpkg == pkg or not paths.apk(mpkg).is_file():
+        if mpkg == pkg or not paths.apk(mpkg).is_file() or (mpkg == VENDING and google_play.installed(paths)):
             continue
         name = f"{mpkg}.apk_"
         shared, own = paths.data(mpkg) / name, base / name

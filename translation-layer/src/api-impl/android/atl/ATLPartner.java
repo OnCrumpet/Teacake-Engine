@@ -1,5 +1,6 @@
 package android.atl;
 
+import android.accounts.IAccountManagerResponse;
 import android.annotation.Nullable;
 import android.app.Activity;
 import android.atl.annotation.Export;
@@ -12,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.PackageParser;
 import android.content.pm.PermissionInfo;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -52,6 +54,7 @@ public final class ATLPartner {
 	private static final int START_ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 4;
 	private static final int BROADCAST = IBinder.FIRST_CALL_TRANSACTION + 5;
 	private static final int ACQUIRE_PROVIDER = IBinder.FIRST_CALL_TRANSACTION + 6;
+	private static final int ACCOUNTS = IBinder.FIRST_CALL_TRANSACTION + 7; // ATLAccounts, both ways
 
 	/* an app that only another one uses stays this long after the last call: it may have given out a PendingIntent */
 	private static final long LINGER_MS = 5 * 60 * 1000;
@@ -320,6 +323,70 @@ public final class ATLPartner {
 		});
 	}
 
+	/** brings the other app up if it is closed, which then does what it does at its start */
+	static void wake(String app) {
+		final Other o = other(app);
+		o.worker.execute(() -> {
+			try {
+				o.app();
+			} catch (RemoteException | RuntimeException e) {
+				Slog.w(TAG, app + ": " + e);
+			}
+		});
+	}
+
+	/* ATLAccounts: the answer comes to `response` */
+	static void askAccounts(String app, Bundle args, IAccountManagerResponse response) {
+		final Other o = other(app);
+		o.worker.execute(() -> {
+			try {
+				askAccounts(o, args, response);
+			} catch (RemoteException | RuntimeException e) {
+				Slog.w(TAG, "accounts of " + app + ": " + e);
+				try {
+					if (response != null)
+						response.onError(android.accounts.AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "remote exception");
+				} catch (RemoteException here) {
+					Slog.w(TAG, "accounts: " + here);
+				}
+			}
+		});
+	}
+
+	static Bundle askAccounts(String app, Bundle args) throws RemoteException {
+		return askAccounts(other(app), args, null);
+	}
+
+	private static Bundle askAccounts(Other o, Bundle args, IAccountManagerResponse response) throws RemoteException {
+		Parcel data = Parcel.obtain();
+		Parcel reply = Parcel.obtain();
+		data.writeStrongBinder(response != null ? response.asBinder() : null);
+		data.writeBundle(args);
+		o.app().transact(ACCOUNTS, data, reply, 0);
+		reply.readException();
+		return reply.readBundle();
+	}
+
+	/* ATLAccounts: to an app that uses this one and may know the accounts. It knows them when this returns, as on Android,
+	 * where the system has them: Google's Play Store looks for the new account as soon as the sign-in page has closed */
+	static void tellAccounts(String app, String[] names) {
+		ArrayList<User> its;
+		synchronized (users) {
+			its = new ArrayList<>(users);
+		}
+		for (User user : its) {
+			if (!user.name.equals(app) || user.connection == null)
+				continue;
+			Parcel data = Parcel.obtain();
+			data.writeStringArray(names);
+			try {
+				user.connection.getContextObject().transact(ACCOUNTS, data, Parcel.obtain(), 0);
+			} catch (RemoteException | RuntimeException e) {
+				Slog.w(TAG, "accounts: " + e);
+			}
+		}
+	}
+
 	private static void write(Parcel data, Intent intent, String app) {
 		ATLUriGrants.grant(app, intent);
 		intent.writeToParcel(data, 0);
@@ -392,7 +459,8 @@ public final class ATLPartner {
 		return reply.readStrongBinder();
 	}
 
-	/* the context object for an app that this one uses: what this one gave it along with an intent, and nothing else */
+	/* the context object for an app that this one uses: what this one gave it along with an intent, and nothing else.
+	 * Google's services say when their accounts have changed */
 	private static final class Used extends Binder {
 		private final String name;
 
@@ -402,6 +470,10 @@ public final class ATLPartner {
 
 		@Override
 		protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+			if (code == ACCOUNTS && ATLLoadedApp.GMS.equals(name)) {
+				ATLAccounts.changedElsewhere(data.createStringArray());
+				return true;
+			}
 			if (code != ACQUIRE_PROVIDER)
 				return super.onTransact(code, data, reply, flags);
 			String authority = data.readString();
@@ -542,6 +614,7 @@ public final class ATLPartner {
 					String id = Integer.toString(data.readInt());
 					Intent intent = Intent.CREATOR.createFromParcel(data);
 					String process = allowedService(intent);
+					ATLPush.onIntent(intent);
 					IBinder binder = ATLProcess.bindHere(intent, process, bound, id);
 					synchronized (bound) {
 						if (!gone) {
@@ -560,6 +633,7 @@ public final class ATLPartner {
 				case STOP_SERVICE: {
 					Intent intent = Intent.CREATOR.createFromParcel(data);
 					String process = allowedService(intent);
+					ATLPush.onIntent(intent);
 					if (code == START_SERVICE && process != null)
 						ATLProcess.startService(intent, process);
 					else if (code == START_SERVICE)
@@ -593,6 +667,13 @@ public final class ATLPartner {
 					IBinder provider = ATLRemoteContentProvider.transportFor(name, data.readString());
 					reply.writeNoException();
 					reply.writeStrongBinder(provider);
+					return true;
+				}
+				case ACCOUNTS: {
+					IBinder to = data.readStrongBinder();
+					Bundle result = ATLAccounts.answer(name, data.readBundle(), to != null ? IAccountManagerResponse.Stub.asInterface(to) : null);
+					reply.writeNoException();
+					reply.writeBundle(result);
 					return true;
 				}
 				default:
@@ -659,23 +740,68 @@ public final class ATLPartner {
 	}
 
 	/** PackageManagerService.checkPermission() for another app: what it asks for in its manifest, and what is meant for
-	 * the same signer only if it has that */
+	 * the same signer only if it has that. The permission may be one of Google's services, which an app's receiver asks of
+	 * who sends it push messages. They in turn do for apps what the user may have refused them, such as finding out where
+	 * they are: the starter knows that */
 	static boolean holds(String app, String permission) {
 		PackageParser.Package caller = ATLLoadedAppManager.getInstalledPackage(app);
 		if (caller == null || !caller.requestedPermissions.contains(permission))
 			return false;
 		ATLLoadedApp primary = ATLLoadedApp.getPrimaryApplication();
 		int level = PermissionInfo.PROTECTION_SIGNATURE;
-		for (PackageParser.Package pkg : Arrays.asList(primary.pkg, ATLLoadedApp.getSystemApplication().pkg)) {
+		PackageParser.Package owner = primary.pkg;
+		ArrayList<PackageParser.Package> owners = new ArrayList<>();
+		if (ATLLoadedApp.shared_services != null && !ATLLoadedApp.google_packages.contains(primary.pkg.packageName)
+		    && permission.startsWith("com.google.") && ATLLoadedAppManager.isInstalled(ATLLoadedApp.GMS))
+			owners.add(ATLLoadedAppManager.getInstalledPackage(ATLLoadedApp.GMS));
+		owners.add(primary.pkg);
+		owners.add(ATLLoadedApp.getSystemApplication().pkg);
+		for (PackageParser.Package pkg : owners) {
+			if (pkg == null)
+				continue;
 			for (PackageParser.Permission p : pkg.permissions) {
 				if (permission.equals(p.info.name)) {
-					if (pkg != primary.pkg && (p.info.protectionLevel & PermissionInfo.PROTECTION_MASK_BASE) >= PermissionInfo.PROTECTION_SIGNATURE)
+					if (pkg == ATLLoadedApp.getSystemApplication().pkg && (p.info.protectionLevel & PermissionInfo.PROTECTION_MASK_BASE) >= PermissionInfo.PROTECTION_SIGNATURE)
 						return false; // for the system's own parts
 					level = p.info.protectionLevel & PermissionInfo.PROTECTION_MASK_BASE;
+					owner = pkg;
 				}
 			}
 		}
-		return level < PermissionInfo.PROTECTION_SIGNATURE || sameSigner(caller, primary.pkg);
+		if (level == PermissionInfo.PROTECTION_DANGEROUS && ATLLoadedApp.isSharedServices() && permission.startsWith("android.permission."))
+			return isAllowed(app, permission);
+		return level < PermissionInfo.PROTECTION_SIGNATURE || sameSigner(caller, owner);
+	}
+
+	private static final HashMap<String, Long> allowed = new HashMap<>();
+	private static final long ALLOWED_MS = 2000; // some ask for each position
+
+	private static boolean isAllowed(String app, String permission) {
+		String key = app + ":" + permission;
+		synchronized (allowed) {
+			Long time = allowed.get(key);
+			if (time != null && SystemClock.elapsedRealtime() - time < ALLOWED_MS)
+				return true;
+		}
+		int[] sv = ATLBinderConnection.nativeSocketPair(); // a request comes with a file
+		if (sv == null)
+			return false;
+		int answer;
+		try {
+			answer = request(json("allowed", app).put("permission", permission), sv[1]);
+		} catch (JSONException e) {
+			throw new IllegalArgumentException(e);
+		} finally {
+			ATLProcess.closeFd(sv[0]);
+			ATLProcess.closeFd(sv[1]);
+		}
+		synchronized (allowed) {
+			if (answer == 0)
+				allowed.put(key, SystemClock.elapsedRealtime());
+			else
+				allowed.remove(key);
+		}
+		return answer == 0;
 	}
 
 	/** whether the two are signed by the same */
@@ -709,6 +835,13 @@ public final class ATLPartner {
 	/* main.c: whether another app still uses this one, which was started for that */
 	@Export
 	static boolean isUsed() {
+		if (ATLLoadedApp.isSharedServices()) {
+			/* they have nothing to do on their own account: without an app there is nobody to give a message to */
+			synchronized (users) {
+				if (users.isEmpty())
+					return false;
+			}
+		}
 		if (ATLLoadedApp.getPrimaryApplication().hasRunningServices())
 			return true;
 		synchronized (users) {

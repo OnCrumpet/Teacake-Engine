@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 
-from . import microg, opengl, permissions
+from . import google_play, microg, opengl, permissions
 from .apkinfo import ApkInfo
 from .errors import UsageError
 from .i18n import _
@@ -129,7 +129,7 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     env["ANDROID_APP_DATA_DIR"] = str(data)
     # Phones' drivers start the variables of a shader at 0, and some shaders count on it (SkinBread). An option of Mesa
     env.setdefault("glsl_zero_init", "true")
-    microg.link_into(paths, pkg)                    # microG: Play Services for every app, each its own
+    microg.link_into(paths, pkg)                    # microG: what runs of it in the app itself
     env["ATL_UGLY_ENABLE_WEBVIEW"] = "1"
     env.pop("ATL_SYSTEM_TITLEBAR", None)
     app = load_settings(paths.settings()).app(pkg)
@@ -146,6 +146,14 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     # app stores (Aurora Store): ATL finds the installed apps here and hands installs back to the starter
     env["ATL_INSTALLED_APKS_DIR"] = str(paths.apps_dir())
     env["ATL_INSTALL_COMMAND"] = f"{paths.program()} --install-request"
+    env.pop("ATL_PLAY_STORE", None)
+    if google_play.installed(paths):
+        env["ATL_PLAY_STORE"] = "1"                    # com.android.vending is Google's own, not microG's stand-in
+        if pkg in (microg.GMS, google_play.PACKAGE) and paths.meta(microg.GMS).is_file():
+            microg.prepare_for_play(paths)
+    env.pop("ATL_SHARED_SERVICES", None)
+    if services := microg.shared(paths):               # one microG for all apps, which has its own process
+        env["ATL_SHARED_SERVICES"] = services
     # ATL sets LC_ALL=C.UTF-8 for the apps; the starter it calls back speaks the desktop's language (i18n)
     if locale := next((base[v] for v in ("LC_ALL", "LC_MESSAGES", "LANG") if base.get(v)), None):
         env["APK_STARTER_LOCALE"] = locale

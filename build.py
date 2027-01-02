@@ -26,6 +26,9 @@ MIRRORS = {
     "https://libbsd.freedesktop.org/releases/libmd-1.1.0.tar.xz": "http://archive.ubuntu.com/ubuntu/pool/main/libm/libmd/libmd_1.1.0.orig.tar.xz",
     "https://libbsd.freedesktop.org/releases/libbsd-0.12.2.tar.xz": "http://archive.ubuntu.com/ubuntu/pool/main/libb/libbsd/libbsd_0.12.2.orig.tar.xz",
 }
+# Maven Central turns busy addresses away ("429"), Google's copy of it does not.
+MAVEN = "https://repo1.maven.org/maven2/"
+MAVEN_MIRROR = "https://maven-central.storage-download.googleapis.com/maven2/"
 
 
 def packed(folder, work):
@@ -69,6 +72,9 @@ def main():
             if mirror := MIRRORS.get(part.get("url")):
                 part["mirror-urls"] = [part["url"]]
                 part["url"] = mirror
+            elif part.get("url", "").startswith(MAVEN):
+                part["mirror-urls"] = [part["url"]]
+                part["url"] = MAVEN_MIRROR + part["url"].removeprefix(MAVEN)
             if part["type"] == "dir":
                 part |= packed((source / part.pop("path")).resolve(), work)
             # A commit says it all, and stays valid when its branch moves on.

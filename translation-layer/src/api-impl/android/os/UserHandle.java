@@ -272,4 +272,14 @@ public final class UserHandle implements Parcelable {
 		int h = in.readInt();
 		return h != USER_NULL ? new UserHandle(h) : null;
 	}
+
+	/** @hide */
+	public static UserHandle of(int userId) {
+		return new UserHandle(userId);
+	}
+
+	/** @hide */
+	public boolean isSystem() {
+		return getIdentifier() == 0;
+	}
 }

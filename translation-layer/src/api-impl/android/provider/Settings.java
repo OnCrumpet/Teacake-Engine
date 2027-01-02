@@ -216,7 +216,7 @@ public class Settings {
 		public static final String WIFI_WATCHDOG_PING_TIMEOUT_MS = "wifi_watchdog_ping_timeout_ms";
 		public static final String WIFI_WATCHDOG_WATCH_LIST = "wifi_watchdog_watch_list";
 
-		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which an app does not hold here (ATL has no
+		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which only Google's Play Store holds here (ATL has no
 		 * settings provider to write to): SecurityException as for an app without it. The message text is not from
 		 * the SettingsProvider source (not available). */
 		public static boolean putInt(ContentResolver cr, String key, int value) {
@@ -232,7 +232,7 @@ public class Settings {
 		}
 
 		public static boolean putString(ContentResolver cr, String key, String value) {
-			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SECURE_SETTINGS");
+			return android.atl.ATLSettings.put("secure", key, value);
 		}
 		private final static String TAG = "Settings$Secure";
 		public static final Uri CONTENT_URI = Uri.parse("content://settings/secure");
@@ -488,7 +488,7 @@ public class Settings {
 		public static final String WIFI_WATCHDOG_ON = "wifi_watchdog_on";
 		public static final String WINDOW_ANIMATION_SCALE = "window_animation_scale";
 
-		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which an app does not hold here (ATL has no
+		/* AOSP putInt() -> putString(): the write needs android.permission.WRITE_SECURE_SETTINGS, which only Google's Play Store holds here (ATL has no
 		 * settings provider to write to): SecurityException as for an app without it. The message text is not from
 		 * the SettingsProvider source (not available). */
 		public static boolean putInt(ContentResolver cr, String key, int value) {
@@ -504,7 +504,7 @@ public class Settings {
 		}
 
 		public static boolean putString(ContentResolver cr, String key, String value) {
-			throw new SecurityException("Permission denial: writing to settings requires " + "android.permission.WRITE_SECURE_SETTINGS");
+			return android.atl.ATLSettings.put("global", key, value);
 		}
 		private final static String TAG = "Settings$Global";
 		public static final Uri CONTENT_URI = Uri.parse("content://settings/global");

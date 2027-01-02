@@ -7,7 +7,7 @@ It sees only:
 - its data folder (rw), the installed APKs (apps/, read only, as Android's /data/app) and ART's caches (read only:
   the starter compiles, as Android's installd does);
 - keyrings of its own, where ATL's AccountManager and AndroidKeyStore keep secrets, and microG data of its own: ATL
-  loads Play Services into the app's own process (see microg.py);
+  loads parts of Play Services into the app's own process (see microg.py);
 - the user's folders as the Flatpak has them (Downloads rw; Pictures, Documents, Music, Videos read only) and the
   desktop's GTK/KDE settings (read only);
 - display, sound, GPU (sandbox flags), network (inherited from the Starter's sandbox);
@@ -281,6 +281,8 @@ class Sandbox:
                 request, fds = _receive(conn)
                 if "spawn" in request:
                     rc = self.spawn(request, fds, conn)
+                elif "allowed" in request:
+                    rc = self.partners.allows(request["allowed"], request.get("permission"))
                 elif "partner" in request or "partners" in request:
                     rc = self.partner(request, fds)
                 else:

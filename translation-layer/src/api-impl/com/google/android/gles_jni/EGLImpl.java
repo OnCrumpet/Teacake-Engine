@@ -135,7 +135,21 @@ public class EGLImpl implements EGL10 {
 	/* STUBS */
 	public boolean eglCopyBuffers(EGLDisplay display, EGLSurface surface, Object native_pixmap) { return false; }
 	public EGLSurface eglCreatePixmapSurface(EGLDisplay display, EGLConfig config, Object native_pixmap, int[] attrib_list) { return null; }
-	public boolean eglGetConfigs(EGLDisplay display, EGLConfig[] configs, int config_size, int[] num_config) { return false; }
+	/* AOSP jni_eglGetConfigs(): without an array it only counts them */
+	public boolean eglGetConfigs(EGLDisplay display, EGLConfig[] configs, int config_size, int[] num_config) {
+		if (configs != null && configs.length < config_size)
+			throw new IllegalArgumentException("configs length < config_size");
+		if (num_config != null && num_config.length < 1)
+			throw new IllegalArgumentException("num_config length < 1");
+		long[] handles = new long[configs == null ? 4096 : config_size];
+		int[] count = new int[1];
+		boolean ret = android.opengl.EGL14.native_eglGetConfigs(display.native_egl_display, handles, count);
+		for (int i = 0; ret && configs != null && i < count[0]; i++)
+			configs[i] = new EGLConfig(handles[i]);
+		if (num_config != null)
+			num_config[0] = count[0];
+		return ret;
+	}
 	public EGLDisplay eglGetCurrentDisplay() {
 		long native_egl_display = native_eglGetCurrentDisplay();
 		return native_egl_display == 0 ? EGL10.EGL_NO_DISPLAY : new EGLDisplay(native_egl_display);
@@ -168,7 +182,8 @@ public class EGLImpl implements EGL10 {
 	 * @hide *
 	 */
 	public boolean eglReleaseThread() { return false; }
-	public boolean eglTerminate(EGLDisplay display) { return false; }
+	/* AOSP's displays count their users; here it is the window's own display, which must stay */
+	public boolean eglTerminate(EGLDisplay display) { return true; }
 	public boolean eglWaitGL() { return false; }
 	public boolean eglWaitNative(int engine, Object bindTarget) { return false; }
 

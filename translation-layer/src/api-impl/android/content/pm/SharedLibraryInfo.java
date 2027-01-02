@@ -120,4 +120,12 @@ public final class SharedLibraryInfo implements android.os.Parcelable {
 			return new SharedLibraryInfo[size];
 		}
 	};
+
+	public VersionedPackage getDeclaringPackage() {
+		return new VersionedPackage(getPackageName() != null ? getPackageName() : "android", getLongVersion());
+	}
+
+	public List<VersionedPackage> getDependentPackages() {
+		return new java.util.ArrayList<>();
+	}
 }

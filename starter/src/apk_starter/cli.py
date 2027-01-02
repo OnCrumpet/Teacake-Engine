@@ -21,8 +21,8 @@ from .apkinfo import PACKAGE_RE, ApkInfo, read_apk_info, read_icon
 from .errors import ApkError, NoMenuEntry, SignatureConflict, StarterError, UsageError, describe_error
 from .i18n import _
 from . import alarms, androidroot, boxed, confine, dexopt, diag, i18n, isolation, partners, shaders, splits
-from .microg import GMS, SERVICES
-from .permissions import MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
+from .microg import GMS, SERVICES, may_start
+from .permissions import LOCATION, MICROPHONE, OPTIONS, asked_groups, denied_permissions, is_open
 from .launch import (DEFAULT_SIZE, build_command, build_env, cached_apk_info, choose_graphics, parse_size, prepare_apk,
                      remember_size, remembered_size, sdk_for)
 from .paths import PROFILE_RE, Paths, apply_profile
@@ -543,6 +543,7 @@ def _parser() -> argparse.ArgumentParser:
                    help=_("remove all installed apps and their menu entries (before uninstalling the Flatpak)"))
     g.add_argument("--version", action="store_true", help=_("show the version and exit"))
     g.add_argument("--setup-microg", action="store_true", help=_("download microG from its repository, check it and install it (Google services for the apps)"))
+    g.add_argument("--setup-google-play", action="store_true", help=_("download Google's own Play Store, check it and install it, with microG behind it"))
     return p
 
 
@@ -588,8 +589,8 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         # a menu entry started without a link: the desktop drops its %u, so "--uri %u PKG" arrives as "--uri PKG"
         # (GLib, KDE). As Android's launcher intent (no data), that starts the app itself.
         tail, args.uri = [args.uri], None
-    mode = (args.install or args.install_request or args.setup_aurora or args.setup_microg or args.list or args.remove
-            or args.remove_all or args.version)
+    mode = (args.install or args.install_request or args.setup_aurora or args.setup_microg or args.setup_google_play
+            or args.list or args.remove or args.remove_all or args.version)
     more = tail if (args.install or args.install_request) else []       # the further parts of a split APK
     if mode and ((tail and not more) or level is not None or args.sdk is not None or args.size or args.uri):
         parser.error(_("--install, --list, --remove, --remove-all and --version take no other arguments"))
@@ -623,6 +624,10 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         setup_microg(paths, lang_from_env(env), env)
         print(microg_hint())
         return 0
+    if args.setup_google_play:
+        from . import google_play
+        google_play.setup(paths, env, lang_from_env(env), _stderr, _stderr)
+        return 0
     if args.setup_aurora:
         from . import aurora
         aurora.setup(paths, env, _stderr, _stderr)
@@ -647,7 +652,7 @@ def _main(argv: list[str], env: Mapping[str, str]) -> int:
         from . import install_request
         return install_request.allow_app(paths, env, args.allow_app)
     if quiet := args.alarm or args.partner:
-        if not paths.meta(quiet).is_file():
+        if not paths.meta(quiet).is_file() and not may_start(paths, quiet):
             return 1
         code = _start(paths, args, None, None, [quiet], env)
         isolation.wait_for_children()
@@ -860,7 +865,9 @@ def _ask_later(paths: Paths, info: ApkInfo, child_env: dict[str, str], confined:
     process cannot get more than it began with."""
     app = load_settings(paths.settings()).app(info.package)
     asked = [key for key in asked_groups(confined)
-             if is_open(key, info.permissions, app.allowed, app.denied)]
+             if is_open(key, info.permissions, app.allowed, app.denied)
+             # microG finds out where the computer is for apps, and sees to it that these may know (partners.allows())
+             and not (key == LOCATION and info.package == GMS)]
     for name, keys in (("ATL_ASK_PERMISSIONS", asked), ("ATL_REFUSED_ONCE", [k for k in asked if k in app.refused])):
         child_env.pop(name, None)
         if keys:

@@ -744,4 +744,9 @@ public class ActivityManager {
 				return step;
 		return density * 3 / 2;
 	}
+
+	/** @hide for holders of FORCE_STOP_PACKAGES, which no app here is */
+	public void forceStopPackage(String packageName) {
+		android.util.Slog.i("ActivityManager", "forceStopPackage(" + packageName + "): apps end by themselves");
+	}
 }

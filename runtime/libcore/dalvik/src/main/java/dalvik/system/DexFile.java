@@ -595,4 +595,58 @@ public final class DexFile {
 
     private static native long getStaticSizeOfDexFile(Object cookie);
 
+    /**
+     * The state of a dex file's compiled code.
+     *
+     * @hide
+     */
+    public static final class OptimizationInfo {
+        // The compiler filter.
+        private final String status;
+        // The compilation reason.
+        private final String reason;
+
+        private OptimizationInfo(String status, String reason) {
+            this.status = status;
+            this.reason = reason;
+        }
+
+        public String getStatus() {
+            return status;
+        }
+
+        public String getReason() {
+            return reason;
+        }
+
+        /** Returns true if the dex file has been optimized in a profile-guided way or fully. */
+        public boolean isOptimized() {
+            return status.equals("speed-profile") || isFullyCompiled();
+        }
+
+        public boolean isFullyCompiled() {
+            return status.equals("speed") || status.equals("everything")
+                    || status.equals("everything-profile");
+        }
+
+        public boolean isVerified() {
+            return isOptimized() || status.equals("verify") || status.equals("quicken")
+                    || status.equals("space") || status.equals("space-profile");
+        }
+    }
+
+    /* package */ static OptimizationInfo getUnknownOptimizationInfo() {
+        return new OptimizationInfo("run-from-apk", "unknown");
+    }
+
+    /**
+     * Returns the state of the compiled code of a dex file for an instruction set.
+     *
+     * @hide
+     */
+    public static OptimizationInfo getDexFileOptimizationInfo(String fileName,
+            String instructionSet) throws FileNotFoundException {
+        String[] status = getDexFileOptimizationStatus(fileName, instructionSet);
+        return new OptimizationInfo(status[0], status[1]);
+    }
 }

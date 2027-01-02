@@ -280,4 +280,9 @@ public class ActivityOptions {
 	public boolean getLockTaskMode() {
 		return mLockTaskMode;
 	}
+
+	/** @hide */
+	public ActivityOptions setAppVerificationBundle(android.os.Bundle bundle) {
+		return this;
+	}
 }

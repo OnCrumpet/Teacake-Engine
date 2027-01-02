@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import aurora, boxed, confine, dexopt, diag, microg, partners, permissions, splits, theme
+from . import aurora, boxed, confine, dexopt, diag, google_play, microg, partners, permissions, splits, theme
 from .cli import (APP_ID, ENTRY_PREFIX, add_menu_entry, clear_data, has_menu_entry, install_files, lang_from_env,
                   microg_hint, native_notice, prepare_all, remove_app, remove_menu_entry, setup_microg, VERSION)
 from .apkinfo import read_apk_info
@@ -256,7 +256,8 @@ class Window(Gtk.ApplicationWindow):
             action.connect("activate", lambda _a, v, h=handler: h(v.get_string()))
             self.add_action(action)
         for name, handler in (("choose-apk", self.choose_apk), ("get-apps", self.get_apps),
-                              ("setup-microg", self.ask_setup_microg)):
+                              ("setup-microg", self.ask_setup_microg),
+                              ("setup-google-play", self.ask_setup_google_play)):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", lambda _a, _v, h=handler: h())
             self.add_action(action)
@@ -586,6 +587,8 @@ class Window(Gtk.ApplicationWindow):
         self.add_menu.append(_("Get apps (Aurora Store)"), "win.get-apps")
         if microg_todo:
             self.add_menu.append(_("Set up microG…"), "win.setup-microg")
+        if not google_play.installed(self.paths):
+            self.add_menu.append(_("Set up Google Play…"), "win.setup-google-play")
 
     def on_list_tooltip(self, box: Gtk.ListBox, _x: int, y: int, keyboard: bool, tooltip: Gtk.Tooltip) -> bool:
         """The package of the row under the pointer (the rows are made anew with every refresh, so a tooltip of
@@ -1152,6 +1155,26 @@ class Window(Gtk.ApplicationWindow):
                  "repository and checked."),
                [("cancel", cancel or _("Cancel")), ("ok", _("Set up"))],
                lambda resp: self.setup_microg() if resp == "ok" else None).present()
+
+    def ask_setup_google_play(self) -> None:
+        def setup() -> None:
+            warnings: list[str] = []
+
+            def done(info) -> None:
+                self.selected = info.package
+                self.search.set_text("")
+                if warnings:
+                    self.alert(_("{app} installed").format(app=info.label), "\n".join(warnings))
+                self.start(info.package, None)
+            progress, end = self.begin("Google Play", _("Downloading Google Play…"))
+            self.background(lambda: installed(lambda: google_play.setup(self.paths, self.env, self.lang, progress,
+                                                                        warnings.append), warnings),
+                            done, _("Cannot set up Google Play"), end=end)
+        Dialog(self, _("Set up Google Play?"),
+               _("Google's own app store: you sign in with your Google account and get apps as on a phone.\n\n"
+                 "It is not open source and connects to Google. Google has not approved its use here."),
+               [("cancel", _("Cancel")), ("ok", _("Set up"))],
+               lambda resp: setup() if resp == "ok" else None).present()
 
     def _confirm(self, heading: str, body: str, verb: str, then: Callable[[], None],
                  extra: Gtk.Widget | None = None) -> None:

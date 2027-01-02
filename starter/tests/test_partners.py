@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from apk_starter import partners
+from apk_starter import microg, partners
+from apk_starter.settings import Settings, save_settings
 
 A, B = "org.example.a", "org.example.b"
 
@@ -21,7 +22,8 @@ def two(tmp_path, monkeypatch):
         (tmp_path / "apps" / f"{pkg}.json").write_text("{}")
     sockets = tmp_path / "s"
     sockets.mkdir()
-    paths = SimpleNamespace(meta=lambda p: tmp_path / "apps" / f"{p}.json", program=lambda: Path("/bin/apk-starter"))
+    paths = SimpleNamespace(meta=lambda p: tmp_path / "apps" / f"{p}.json", apk=lambda p: tmp_path / "apps" / f"{p}.apk",
+                            settings=lambda: tmp_path / "settings.json", program=lambda: Path("/bin/apk-starter"))
     asked, answers, started = [], [0], []
 
     def run(argv, **kw):
@@ -42,6 +44,38 @@ def listen(side):
     side.listen(its.fileno())
     its.close()
     return mine
+
+
+@pytest.mark.parametrize("services", sorted(microg.SERVICES))
+def test_googles_services_work_for_every_app_without_a_question(two, services):
+    (two.sockets.parent / "apps" / f"{services}.apk").touch()   # GsfProxy and Companion are no apps in the list
+    two.b.pkg = services
+    two.b.open()
+    ear = listen(two.b)
+    _mine, its = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    assert two.a.connect(services, "x11:1", its.fileno()) == partners.CONNECTED
+    assert json.loads(ear.recv(4096)) == {"from": A}
+    two.a.open()                                                # and bring push messages to it
+    ear = listen(two.a)
+    assert two.b.connect(A, None, its.fileno()) == partners.CONNECTED
+    assert json.loads(ear.recv(4096)) == {"from": services}
+    assert two.asked == []
+
+
+def test_googles_services_hear_what_an_app_may(two):
+    def allows(permission, app=A):
+        return two.b.allows(app, f"android.permission.{permission}")
+    assert allows("ACCESS_FINE_LOCATION") == partners.FAILED    # not every app may ask for others
+    two.b.pkg = microg.GMS
+    assert allows("ACCESS_FINE_LOCATION") == partners.REFUSED   # the user was not asked yet
+    assert allows("READ_CONTACTS") == partners.CONNECTED
+    settings = Settings().with_app(A, allowed=("location",), denied=("contacts",))
+    save_settings(two.sockets.parent / "settings.json", settings)
+    assert allows("ACCESS_FINE_LOCATION") == partners.CONNECTED
+    assert allows("READ_CONTACTS") == partners.REFUSED
+    assert allows("ACCESS_FINE_LOCATION", B) == partners.REFUSED
+    for app, permission in ((None, "x"), ("../a", "x"), (A, None)):
+        assert two.b.allows(app, permission) == partners.FAILED
 
 
 def test_connects_and_names_the_caller(two):

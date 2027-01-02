@@ -25,9 +25,9 @@ public final class ATLLoadedAppManager {
 
 	static {
 		// Always allow MicroG to be visible for application compatibility.
-		always_visible_packages.addAll(ATLLoadedApp.play_services);
+		always_visible_packages.addAll(ATLLoadedApp.google_packages);
 		// Always allow MicroG to see all applications for compatibility.
-		always_allow_query_all_packages.addAll(ATLLoadedApp.play_services);
+		always_allow_query_all_packages.addAll(ATLLoadedApp.google_packages);
 	}
 
 	private ATLLoadedAppManager() {}
@@ -125,7 +125,7 @@ public final class ATLLoadedAppManager {
 			if (pkg != null) {
 				setInstalledPaths(pkg);
 				packageParser.collectCertificates(pkg, 0);
-				if (ATLLoadedApp.play_services.contains(packageName)) {
+				if (ATLLoadedApp.google_packages.contains(packageName)) {
 					ATLSigHelper.addGMSSignatures(pkg);
 				}
 				loaded_packages.put(packageName, pkg);
@@ -157,7 +157,7 @@ public final class ATLLoadedAppManager {
 			String apk_path = installed_apk_location.getPath();
 			String lib_path = installed_lib_location.isDirectory() ? installed_lib_location.getPath() : null;
 			try {
-				boolean runs_here = ATLLoadedApp.play_services.contains(packageName);
+				boolean runs_here = ATLLoadedApp.lendsCode(packageName);
 				app = ATLLoadedApp.loadOther(apk_path, lib_path, runs_here);
 				setInstalledPaths(app.pkg);
 				app.pkg.applicationInfo.nativeLibraryDir = lib_path;
@@ -210,7 +210,7 @@ public final class ATLLoadedAppManager {
 	/* uri: a link for the app, as from its menu entry (--uri) */
 	public static boolean startInstalledApp(String callerPackageName, String packageName, String uri) {
 		if (packageName == null || packageName.equals(callerPackageName) ||
-		    always_visible_packages.contains(packageName) || !isInstalled(packageName))
+		    ATLLoadedApp.play_services.contains(packageName) || !isInstalled(packageName))
 			return false;
 		List<String> command = new ArrayList<>();
 		String launchCommand = System.getenv("ATL_LAUNCH_COMMAND");
@@ -352,7 +352,7 @@ public final class ATLLoadedAppManager {
 	@Nullable
 	public static PackageParser.Provider findForeignProvider(String authority) {
 		String primaryPackageName = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
-		for (String packageName : always_visible_packages) {
+		for (String packageName : ATLLoadedApp.play_services) {
 			if (packageName.equals(primaryPackageName)) {
 				continue;
 			}

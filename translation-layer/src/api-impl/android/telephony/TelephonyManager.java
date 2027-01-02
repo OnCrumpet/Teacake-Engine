@@ -1786,4 +1786,15 @@ public class TelephonyManager {
      * @hide
      */
     public static final int UPDATE_AVAILABLE_NETWORKS_SIM_PORT_NOT_AVAILABLE = 11;
+
+	/** @hide */
+	public int checkCarrierPrivilegesForPackageAnyPhone(String pkgName) {
+		return -1; // CARRIER_PRIVILEGE_STATUS_RULES_NOT_LOADED: no SIM card
+	}
+
+	/** @hide */
+	public boolean isIccLockEnabled() { return false; }
+
+	/** @hide */
+	public int prepareForUnattendedReboot() { return 0; }
 }

@@ -166,6 +166,7 @@ def store_package(env: Mapping[str, str]) -> str | None:
 
 
 def run(paths: Paths, env: Mapping[str, str], files: list[Path]) -> int:
+    from . import google_play
     from .cli import check_signer, install_parts, lang_from_env, parts_dir, read_parts
     installer = env.get("ATL_INSTALLER_LABEL") or env.get("ATL_INSTALLER_PACKAGE") or _("An app")
     lang = lang_from_env(env)
@@ -174,7 +175,7 @@ def run(paths: Paths, env: Mapping[str, str], files: list[Path]) -> int:
             info, parts = read_parts(paths, files, lang, Path(tmp))
             update = paths.meta(info.package).is_file()
             check_signer(paths, info)           # refused before asking, like Android's installer
-            if not ask(info, installer, update, env):
+            if not google_play.may_install(paths, store_package(env)) and not ask(info, installer, update, env):
                 _say(_("Installation of {app} cancelled").format(app=info.label))
                 return STATUS_ABORTED
             try:

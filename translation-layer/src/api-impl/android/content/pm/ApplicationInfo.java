@@ -979,4 +979,12 @@ public class ApplicationInfo extends PackageItemInfo implements android.os.Parce
 	public boolean isVirtualPreload() {
 		return false;
 	}
+
+	/** @hide */
+	public int targetSandboxVersion = 1;
+
+	/** @hide */
+	public boolean isInstantApp() {
+		return false;
+	}
 }

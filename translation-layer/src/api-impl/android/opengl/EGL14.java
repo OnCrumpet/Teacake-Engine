@@ -377,7 +377,8 @@ public static final int EGL_CORE_NATIVE_ENGINE             = 0x305B;
 	}
 
 	private static native long native_eglGetCurrentDisplay();
-	private static native boolean native_eglGetConfigs(long dpy, long[] configs, int[] num_config);
+	/** @hide EGL10 too */
+	public static native boolean native_eglGetConfigs(long dpy, long[] configs, int[] num_config);
 	private static native int native_eglQueryAPI();
 	private static native boolean native_eglWaitClient();
 	private static native boolean native_eglWaitGL();

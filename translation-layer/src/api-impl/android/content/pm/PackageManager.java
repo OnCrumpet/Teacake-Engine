@@ -42,12 +42,8 @@ import android.util.Slog;
 import java.io.File;
 import java.util.*;
 
-class IPackageInstallObserver {}
 class VerificationParams {}
 class ContainerEncryptionParams {}
-class IPackageDeleteObserver {}
-class IPackageDataObserver {}
-class IPackageStatsObserver {}
 class VerifierDeviceIdentity {}
 class IPackageMoveObserver {}
 
@@ -2171,7 +2167,7 @@ public class PackageManager {
 		ArrayList<PackageParser.Package> pkgs = new ArrayList<>();
 		pkgs.add(ATLLoadedApp.getPrimaryApplication().pkg);
 		pkgs.add(ATLLoadedApp.getSystemApplication().pkg);
-		for (String packageName : ATLLoadedApp.play_services) {
+		for (String packageName : ATLLoadedApp.google_packages) {
 			PackageParser.Package pkg = ATLLoadedAppManager.getPackageFromPackageName(packageName);
 			if (pkg != null) {
 				pkgs.add(pkg);
@@ -2637,6 +2633,8 @@ public class PackageManager {
 				return PERMISSION_GRANTED;
 			case "android.permission.ACCESS_NETWORK_STATE":
 				return PERMISSION_GRANTED;
+			case "android.permission.INSTALL_PACKAGES": // see PackageInstaller
+				return ATLLoadedApp.isPlayStore() ? PERMISSION_GRANTED : PERMISSION_DENIED;
 			// ATL serves these APIs without asking the user, so denying them only misleads the app
 			case "android.permission.GET_ACCOUNTS":
 			case "android.permission.READ_PHONE_STATE":
@@ -3404,18 +3402,18 @@ public class PackageManager {
 		return own.isEmpty() ? null : own.get(0).activityInfo.name;
 	}
 
-	/** @hide ATL: the intent with the activity of Play Services (microG) that takes it, which runs in the app's process;
+	/** @hide ATL: the intent with the activity of Play Services (microG) that takes it;
 	 * the client libraries ask for some by action (com.google.android.gms.auth.GOOGLE_SIGN_IN). The same intent when there is none. */
 	public Intent atlServicesActivity(Intent intent) {
 		String wanted = intent.getPackage();
 		if (intent.getComponent() != null
-		    || (wanted != null ? !ATLLoadedApp.play_services.contains(wanted)
+		    || (wanted != null ? !ATLLoadedApp.google_packages.contains(wanted)
 		                       : intent.getAction() == null || !intent.getAction().startsWith("com.google.android.gms.")))
 			return intent;
 		if (wanted == null && isOwnActivity(intent))
 			return intent;
 		String caller = ATLLoadedApp.getPrimaryApplication().pkg.packageName;
-		for (String services : ATLLoadedApp.play_services) {
+		for (String services : ATLLoadedApp.google_packages) {
 			if ((wanted != null && !wanted.equals(services)) || !ATLLoadedAppManager.isInstalled(services))
 				continue;
 			for (ResolveInfo info : ownActivities(new Intent(intent).setPackage(services), MATCH_DEFAULT_ONLY)) {
@@ -4485,7 +4483,15 @@ public class PackageManager {
 	 * @hide
 	 */
 	public void deletePackage(String packageName, IPackageDeleteObserver observer, int flags) {
-		return;
+		PackageInstaller.uninstallPackage(packageName, status -> {
+			if (observer == null)
+				return;
+			try {
+				observer.packageDeleted(packageName, status == PackageInstaller.STATUS_SUCCESS ? DELETE_SUCCEEDED : DELETE_FAILED_INTERNAL_ERROR);
+			} catch (android.os.RemoteException e) {
+				Slog.w("PackageManager", "deletePackage: " + e);
+			}
+		});
 	}
 
 	/**
@@ -5202,6 +5208,11 @@ public class PackageManager {
 		return Environment.getDataDirectory().toString() + "/user/" + userId + "/" + packageName;
 	}
 
+	/** @hide */
+	public android.content.pm.dex.ArtManager getArtManager() {
+		return new android.content.pm.dex.ArtManager();
+	}
+
 	public PackageInstaller getPackageInstaller() {
 		return new PackageInstaller();
 	}
@@ -5682,4 +5693,29 @@ public class PackageManager {
 			ret[i] = canPackageQuery(sourcePackageName, targetPackageNames[i]);
 		return ret;
 	}
+
+	/* for the system's own store: the web browser is the desktop's, and what an app may do is the user's choice in the starter */
+	/** @hide */
+	public String getDefaultBrowserPackageNameAsUser(int userId) { return null; }
+
+	/** @hide */
+	public boolean setDefaultBrowserPackageNameAsUser(String packageName, int userId) { return false; }
+
+	/** @hide */
+	public java.util.List<InstantAppInfo> getInstantApps() { return new java.util.ArrayList<>(); }
+
+	/** @hide */
+	public Drawable getInstantAppIcon(String packageName) { return null; }
+
+	/** @hide */
+	public int getPermissionFlags(String permName, String packageName, android.os.UserHandle user) { return 0; }
+
+	/** @hide */
+	public void grantRuntimePermission(String packageName, String permName, android.os.UserHandle user) {}
+
+	/** @hide */
+	public void revokeRuntimePermission(String packageName, String permName, android.os.UserHandle user) {}
+
+	/** @hide */
+	public void setUpdateAvailable(String packageName, boolean updateAvailable) {}
 }

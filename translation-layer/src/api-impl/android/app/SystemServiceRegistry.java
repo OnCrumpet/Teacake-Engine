@@ -362,6 +362,27 @@ public final class SystemServiceRegistry {
                 return new android.app.role.RoleManager(ctx);
             }});
 
+        registerService(Context.SAFETY_CENTER_SERVICE, android.safetycenter.SafetyCenterManager.class,
+                new CachedServiceFetcher<android.safetycenter.SafetyCenterManager>() {
+            @Override
+            public android.safetycenter.SafetyCenterManager createService(ContextImpl ctx) {
+                return new android.safetycenter.SafetyCenterManager();
+            }});
+
+        registerService(Context.ROLLBACK_SERVICE, android.content.rollback.RollbackManager.class,
+                new CachedServiceFetcher<android.content.rollback.RollbackManager>() {
+            @Override
+            public android.content.rollback.RollbackManager createService(ContextImpl ctx) {
+                return new android.content.rollback.RollbackManager();
+            }});
+
+        registerService(Context.FILE_INTEGRITY_SERVICE, android.security.FileIntegrityManager.class,
+                new CachedServiceFetcher<android.security.FileIntegrityManager>() {
+            @Override
+            public android.security.FileIntegrityManager createService(ContextImpl ctx) {
+                return new android.security.FileIntegrityManager();
+            }});
+
         registerService(Context.UI_MODE_SERVICE, UiModeManager.class,
                 new CachedServiceFetcher<UiModeManager>() {
             @Override

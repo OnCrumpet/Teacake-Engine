@@ -39,6 +39,9 @@ import java.util.Random;
  *   exit status = PackageInstaller.STATUS_* (0 installed, 3 aborted by the user, 7 incompatible, others failed),
  *   the last line on stderr = EXTRA_STATUS_MESSAGE
  *
+ * Google's Play Store (ATL_PLAY_STORE, set by the launcher, which trusts it) is an installer with INSTALL_PACKAGES, as
+ * on a phone: a commit goes to ATL_INSTALL_COMMAND at once, and the receiver gets only the result.
+ *
  * Without ATL_INSTALL_COMMAND a single APK goes to "android-translation-layer --install" (as ACTION_INSTALL_PACKAGE). */
 public class PackageInstaller {
 	// constants of API 36 that native code and reflection look up by name
@@ -333,13 +336,17 @@ public class PackageInstaller {
 			Slog.w(TAG, "confirm intent for an unknown or open session: " + intent);
 			return true;
 		}
+		startInstall(state);
+		return true;
+	}
+
+	private static void startInstall(final SessionState state) {
 		new Thread(new Runnable() {
 			@Override
 			public void run() {
 				install(state);
 			}
 		}, "PackageInstaller-" + state.sessionId).start();
-		return true;
 	}
 
 	/* the base APK first, then the splits in name order (AOSP sorts nothing, but a launcher needs the base) */
@@ -350,9 +357,18 @@ public class PackageInstaller {
 			return apks;
 		Arrays.sort(files);
 		for (File f : files)
-			if (f.isFile())
+			if (f.isFile() && !isCompanion(f.getName()))
 				apks.add(f.getAbsolutePath());
 		return apks;
+	}
+
+	/* AOSP PackageInstallerSession.sAddedApkFilter: files that come with an APK (Play sends a .dm, the profile of the
+	 * methods to compile) */
+	private static boolean isCompanion(String name) {
+		for (String suffix : new String[] {".dm", ".fsv_sig", ".idsig", ".digests", ".signature", ".removed"})
+			if (name.endsWith(suffix))
+				return true;
+		return false;
 	}
 
 	private static void install(final SessionState state) {
@@ -442,7 +458,7 @@ public class PackageInstaller {
 	/* AOSP: PackageInstallerService.uninstall() through the system's UninstallerActivity, which asks the user.
 	 * ATL hands the package to ATL_UNINSTALL_COMMAND (the launcher asks and uninstalls; exit status as for
 	 * installs) and, like the system, tells the app with ACTION_PACKAGE_REMOVED. `done` gets the status. */
-	private static void uninstallPackage(final String packageName, final java.util.function.IntConsumer done) {
+	static void uninstallPackage(final String packageName, final java.util.function.IntConsumer done) {
 		new Thread(new Runnable() {
 			@Override
 			public void run() {
@@ -655,6 +671,14 @@ public class PackageInstaller {
 		}
 
 		/* AOSP: only for MODE_INHERIT_EXISTING; ATL installs whole packages */
+		public boolean isMultiPackage() { return false; }
+
+		public int[] getChildSessionIds() { return new int[0]; }
+
+		public void setAppMetadata(android.os.PersistableBundle data) {}
+
+		public android.os.PersistableBundle getAppMetadata() { return new android.os.PersistableBundle(); }
+
 		public void removeSplit(String splitName) throws IOException {
 			assertOpen();
 			throw new IOException("Removing splits is not supported");
@@ -665,6 +689,10 @@ public class PackageInstaller {
 			mState.sealed = true;
 			mState.statusReceiver = statusReceiver;
 			final SessionState state = mState;
+			if (ATLLoadedApp.isPlayStore()) {
+				startInstall(state);
+				return;
+			}
 			final Intent confirm = new Intent(ACTION_CONFIRM_INSTALL);
 			confirm.putExtra(EXTRA_SESSION_ID, state.sessionId);
 			/* as from the system server, the status arrives after commit() has returned */
@@ -674,6 +702,13 @@ public class PackageInstaller {
 					sendStatus(state, STATUS_PENDING_USER_ACTION, null, confirm);
 				}
 			});
+		}
+
+		/* AOSP keeps them for requestChecksums(); ATL calculates those from the APKs */
+		public void setChecksums(String name, List<Checksum> checksums, byte[] signature) throws IOException {
+			assertOpen();
+			if (!file(name).isFile())
+				throw new java.io.FileNotFoundException(name);
 		}
 
 		public void abandon() {
@@ -767,6 +802,17 @@ public class PackageInstaller {
 		}
 		public void setRequestUpdateOwnership(boolean enable) { this.requestUpdateOwnership = enable; }
 		public void setApplicationEnabledSettingPersistent() { this.applicationEnabledSettingPersistent = true; }
+		/** @hide */
+		public void setAllocateAggressive(boolean allocateAggressive) {}
+		/** @hide */
+		public void setEnableRollback(boolean enable, int dataPolicy) {}
+		/** @hide */
+		public void setRollbackImpactLevel(int impactLevel) {}
+		/** @hide */
+		public void setInstallAsInstantApp(boolean isInstantApp) {}
+		/** @hide */
+		public void setInstallAsVirtualPreload() {}
+		public SessionParams setPermissionState(String permissionName, int state) { return this; }
 		public void setInstallScenario(int installScenario) {}
 		public void setDontKillApp(boolean dontKillApp) {}
 		public void setGrantedRuntimePermissions(String[] permissions) {}
@@ -839,6 +885,9 @@ public class PackageInstaller {
 		public int getOriginatingUid() { return originatingUid; }
 		public Uri getReferrerUri() { return referrerUri; }
 		public int getInstallReason() { return installReason; }
+		/** @hide */
+		public boolean getInstallAsInstantApp(boolean isInstantApp) { return false; }
+		public long getUpdatedMillis() { return System.currentTimeMillis(); }
 		public boolean isMultiPackage() { return false; }
 		public boolean isStaged() { return isStaged; }
 		public boolean isCommitted() { return sealed; }
@@ -881,5 +930,10 @@ public class PackageInstaller {
 		public abstract void onProgressChanged(int sessionId, float progress);
 
 		public abstract void onFinished(int sessionId, boolean success);
+	}
+
+	/** no session waits for a restart of the system */
+	public List<SessionInfo> getStagedSessions() {
+		return new ArrayList<>();
 	}
 }

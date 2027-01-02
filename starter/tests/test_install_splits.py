@@ -102,6 +102,27 @@ def test_store_is_recorded_as_installer_until_the_user_installs(box, monkeypatch
     assert "installer" not in json.loads(meta.read_text())
 
 
+@pytest.mark.parametrize("genuine", [True, False])
+def test_google_play_installs_without_a_second_question(box, monkeypatch, genuine):
+    """The click on «Install» in Google's own Play Store is the answer; anything else of that name has to ask."""
+    from apk_starter import apksig, google_play
+    asked = []
+    monkeypatch.setattr(install_request, "ask", lambda *a: asked.append(a) or True)
+    (box.data / "apps").mkdir(parents=True, exist_ok=True)
+    (box.data / "apps" / "com.android.vending.apk").write_bytes(b"x")
+    real = apksig.signers
+    monkeypatch.setattr(apksig, "signers", lambda p: frozenset({google_play.SIGNER}) if "vending" in str(p) else real(p))
+
+    def verify(path):
+        if not genuine:                                     # says it is Google's, but its contents are not what was signed
+            raise apksig.ApkError("no")
+        return apksig.Signer(google_play.SIGNER)
+    monkeypatch.setattr(apksig, "verify", verify)
+    env = dict(box.env, ATL_INSTALLER_PACKAGE="com.android.vending")
+    assert main(["--install-request", *map(str, parts(box.tmp))], env=env) == 0
+    assert bool(asked) != genuine
+
+
 def test_install_request_for_arm_only_app_does_not_ask(box, monkeypatch):
     monkeypatch.setattr(install_request, "ask", lambda *a: pytest.fail("asked"))
     told = []

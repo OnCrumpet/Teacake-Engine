@@ -2686,4 +2686,7 @@ public class Window {
 	public void togglePanel(int featureId, KeyEvent event) {
 		openPanel(featureId, event);
 	}
+
+	/** @hide */
+	public void addSystemFlags(int flags) {}
 }
