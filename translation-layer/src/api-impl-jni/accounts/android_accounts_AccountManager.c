@@ -1,7 +1,10 @@
+#define _GNU_SOURCE
 #include <gio/gio.h>
+#include <gio/gunixfdlist.h>
 #include <glib/gstdio.h>
 #include <libsecret/secret.h>
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -19,18 +22,52 @@ static const SecretSchema account_schema = {
           {NULL, 0}}
 };
 
+static void on_response(GDBusConnection *bus, const gchar *sender, const gchar *path, const gchar *interface, const gchar *signal, GVariant *parameters, gpointer answer)
+{
+	guint32 response = 2;
+	g_variant_get(parameters, "(ua{sv})", &response, NULL);
+	*(int *)answer = response;
+}
+
+/* whether the desktop hands out a key, as libsecret will ask for it. Some have the portal and it fails: GNOME makes the
+ * keyring at the first login with a password, which desktops that log in by themselves never see. The desktop may ask the
+ * user to unlock the keyring, and libsecret would wait for that too. */
 static gboolean has_secret_portal(void)
 {
 	g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
-	g_autoptr(GVariant) version = bus ? g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-	                                                               "org.freedesktop.DBus.Properties", "Get",
-	                                                               g_variant_new("(ss)", "org.freedesktop.portal.Secret", "version"),
-	                                                               NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL) : NULL;
-	return version != NULL;
+	int fds[2], answer = -1;
+	if (!bus || pipe2(fds, O_CLOEXEC))
+		return FALSE;
+	g_autoptr(GMainContext) context = g_main_context_new();
+	g_main_context_push_thread_default(context);
+	g_autofree char *token = g_strdup_printf("teacake%u", g_random_int());
+	g_autofree char *sender = g_strdelimit(g_strdup(g_dbus_connection_get_unique_name(bus) + 1), ".", '_');
+	g_autofree char *path = g_strdup_printf("/org/freedesktop/portal/desktop/request/%s/%s", sender, token);
+	guint subscription = g_dbus_connection_signal_subscribe(bus, "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response", path,
+	                                                        NULL, G_DBUS_SIGNAL_FLAGS_NONE, on_response, &answer, NULL);
+	g_autoptr(GUnixFDList) list = g_unix_fd_list_new();
+	g_unix_fd_list_append(list, fds[1], NULL);
+	close(fds[1]);
+	GVariantBuilder options;
+	g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
+	g_variant_builder_add(&options, "{sv}", "handle_token", g_variant_new_string(token));
+	g_autoptr(GVariant) request = g_dbus_connection_call_with_unix_fd_list_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+	                                                                           "org.freedesktop.portal.Secret", "RetrieveSecret",
+	                                                                           g_variant_new("(ha{sv})", 0, &options), NULL,
+	                                                                           G_DBUS_CALL_FLAGS_NONE, 5000, list, NULL, NULL, NULL);
+	g_clear_object(&list); // the portal alone has the writing end now
+	while (request && answer < 0 && !g_dbus_connection_is_closed(bus))
+		g_main_context_iteration(context, TRUE);
+	g_dbus_connection_signal_unsubscribe(bus, subscription);
+	g_main_context_pop_thread_default(context);
+	char byte;
+	gboolean given = answer == 0 && read(fds[0], &byte, 1) == 1;
+	close(fds[0]);
+	return given;
 }
 
 /* In a Flatpak libsecret keeps the app's secrets in a file of the app whose key comes from the Secret portal. Many desktops
- * have no such portal (Sway, several phones), and libsecret then takes the desktop's own secret store, where every app
+ * have no such portal (Sway, several phones) or one that fails, and libsecret then takes the desktop's own secret store, where every app
  * would see the passwords of all programs. There the app gets a file of its own too, with the key beside it: no other app
  * may read its folder, which is what protects it on Android as well. ATLSecrets.java knows both files. */
 static gpointer choose_store(gpointer user_data)
