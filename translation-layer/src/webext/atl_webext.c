@@ -240,6 +240,7 @@ static void add_roboto(void)
 		                       "<edit name=\"family\" mode=\"assign\" binding=\"same\"><string>Roboto</string></edit></match>", names[i]);
 	g_string_append(rules, "</fontconfig>");
 	FcConfigParseAndLoadFromMemory(FcConfigGetCurrent(), (const FcChar8 *)rules->str, FcTrue);
+	FcConfigSetRescanInterval(FcConfigGetCurrent(), 0); // a new look at the font folders after 30 s would forget it (LibreCrate)
 }
 
 G_MODULE_EXPORT void webkit_web_process_extension_initialize_with_user_data(WebKitWebProcessExtension *extension, GVariant *user_data)

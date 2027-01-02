@@ -744,6 +744,7 @@ static void add_android_fonts(void)
 	    "<edit name=\"width\" mode=\"assign\"><const>condensed</const></edit></match>"
 	    "</fontconfig>",
 	    FcTrue);
+	FcConfigSetRescanInterval(config, 0); // a new look at the font folders would forget the app's fonts
 	PangoFontMap *font_map = pango_cairo_font_map_get_default();
 	if (PANGO_IS_FC_FONT_MAP(font_map))
 		pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(font_map));
