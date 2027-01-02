@@ -23,11 +23,13 @@ final class BlendStandIn {
 		int generation;
 	}
 
-	// what a bitmap became, for MULTIPLY, MODULATE and SCREEN
+	// what a bitmap became, for each kind
 	@SuppressWarnings("unchecked")
-	private static final WeakHashMap<Bitmap, Changed>[] changed = new WeakHashMap[] {new WeakHashMap<>(), new WeakHashMap<>(), new WeakHashMap<>()};
+	private static final WeakHashMap<Bitmap, Changed>[] changed = new WeakHashMap[] {new WeakHashMap<>(), new WeakHashMap<>(), new WeakHashMap<>(),
+	                                                                                     new WeakHashMap<>(), new WeakHashMap<>()};
 
-	/* 0 MULTIPLY, 1 MODULATE (the darkening modes), 2 SCREEN (the brightening ones), -1 for the other modes */
+	/* 0 MULTIPLY, 1 MODULATE (the darkening modes), 2 SCREEN (the brightening ones), 3 HARD_LIGHT, 4 SOFT_LIGHT (both do
+	 * either), -1 for the other modes */
 	private static int kind(Paint paint) {
 		BlendMode mode = paint != null ? paint.getBlendMode() : null;
 		if (mode == null)
@@ -42,7 +44,13 @@ final class BlendStandIn {
 			case SCREEN:
 			case PLUS:
 			case COLOR_DODGE:
+			case LIGHTEN:
 				return 2;
+			case HARD_LIGHT:
+				return 3;
+			case OVERLAY: // HARD_LIGHT on a middle grey, nothing on black and white: half of it
+			case SOFT_LIGHT:
+				return 4;
 			default:
 				return -1;
 		}
@@ -51,6 +59,8 @@ final class BlendStandIn {
 	/* what is below is multiplied with (red, green, blue) for the darkening modes: a black that leaves the smallest of
 	 * them, and what the others have more; SCREEN adds the color and keeps 1 - color of what is below */
 	private static int convert(int color, int kind) {
+		if (kind >= 3)
+			return convertLight(color, kind == 4);
 		int a = color >>> 24, r = (color >> 16 & 255) * a / 255, g = (color >> 8 & 255) * a / 255, b = (color & 255) * a / 255;
 		int alpha;
 		if (kind == 2) {
@@ -70,6 +80,28 @@ final class BlendStandIn {
 		if (alpha == 0)
 			return 0;
 		return alpha << 24 | r * 255 / alpha << 16 | g * 255 / alpha << 8 | b * 255 / alpha;
+	}
+
+	/* HARD_LIGHT is MULTIPLY with twice the color up to a middle grey, and SCREEN with the rest above it; SOFT_LIGHT does
+	 * half as much to a middle grey. Where the three differ, a middle grey is taken for what is below. */
+	private static int convertLight(int color, boolean soft) {
+		int a = color >>> 24;
+		int[] keep = new int[3], add = new int[3];
+		int least = 255;
+		for (int i = 0; i < 3; i++) {
+			int c = color >> (16 - 8 * i) & 255;
+			if (soft)
+				c = (c + 128) / 2;
+			add[i] = Math.max(0, 2 * c - 255) * a / 255;
+			keep[i] = 255 - a + Math.min(255, Math.min(2 * c, 510 - 2 * c)) * a / 255;
+			least = Math.min(least, keep[i]);
+		}
+		int alpha = 255 - least, result = 0;
+		if (alpha <= 1) // a middle grey changes nothing
+			return 0;
+		for (int i = 0; i < 3; i++)
+			result = result << 8 | Math.min(255, (add[i] + (keep[i] - least) / 2) * 255 / alpha);
+		return alpha << 24 | result;
 	}
 
 	private static int[] convert(int[] colors, int kind) {
