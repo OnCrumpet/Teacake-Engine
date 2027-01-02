@@ -650,7 +650,8 @@ public class ApplicationInfo extends PackageItemInfo implements android.os.Parce
 
 	/* AOSP ApplicationInfo (android-14): fields that the package parser fills; ATL leaves the values the parser
 	 * leaves for a package without them (null, 0, CATEGORY_UNDEFINED) */
-	public java.util.UUID storageUuid;
+	/* every app lies on the built-in storage; Flutter's android_package_manager reads it without a check (ObtainX) */
+	public java.util.UUID storageUuid = android.os.storage.StorageManager.UUID_DEFAULT;
 	public String[] splitNames;
 	/**
 	 * The split dependencies of the app (AOSP SplitDependencyLoader.createDependenciesFromPackage()): index 0 is the
