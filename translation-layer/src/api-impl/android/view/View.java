@@ -3970,7 +3970,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return (mViewFlags & ENABLED_MASK) == ENABLED;
 	}
 	/* the GTK focus is in this view's widgets (ViewGroup refines this to AOSP's invariant) */
-	public boolean hasFocus() { return gtkReady() && nativeHasFocus(widget); }
+	public boolean hasFocus() { return !mLosingFocus && gtkReady() && nativeHasFocus(widget); }
+	/* while the view hears that its focus is gone: GTK takes its mark off the widget only after that, and Material's
+	 * text boxes ask hasFocus() then, for the border (on Android the view has lost it already, its parents not yet) */
+	boolean mLosingFocus;
 	private static native boolean nativeHasFocus(long widget);
 	public boolean isLayoutRequested() { return (mPrivateFlags & PFLAG_FORCE_LAYOUT) == PFLAG_FORCE_LAYOUT; }
 	public int getBaseline() { return -1; }
@@ -4377,12 +4380,17 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	@Export
 	private void dispatchFocusChanged(boolean gainFocus, boolean focusVisible) {
 		boolean stateFocused = gainFocus && (focusVisible || isFocusableInTouchMode());
-		if (focus_shown != focusVisible || state_focused != stateFocused) {
-			focus_shown = focusVisible;
-			state_focused = stateFocused;
-			refreshDrawableState();
+		mLosingFocus = !gainFocus;
+		try {
+			if (focus_shown != focusVisible || state_focused != stateFocused) {
+				focus_shown = focusVisible;
+				state_focused = stateFocused;
+				refreshDrawableState();
+			}
+			onFocusChanged(gainFocus, FOCUS_FORWARD, null);
+		} finally {
+			mLosingFocus = false;
 		}
-		onFocusChanged(gainFocus, FOCUS_FORWARD, null);
 	}
 
 	protected void onFocusChanged(boolean gainFocus, int direction, Rect previouslyFocusedRect) {

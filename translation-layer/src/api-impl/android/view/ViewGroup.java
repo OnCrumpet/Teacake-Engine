@@ -1317,7 +1317,7 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		if (!super.hasFocus()) // nothing in this tree is focused
 			return null;
 		for (View child : children) {
-			if (child.hasFocus())
+			if (child.hasFocus() || child.mLosingFocus)
 				return child;
 		}
 		return null;
