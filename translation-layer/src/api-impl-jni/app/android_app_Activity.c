@@ -1017,13 +1017,14 @@ static void update_window_hidden(GdkToplevel *toplevel)
 		window_set_hidden(window_stalled || window_left || !!(state & (GDK_TOPLEVEL_STATE_MINIMIZED | GDK_TOPLEVEL_STATE_SUSPENDED)));
 }
 
-/* not the window's state GDK_TOPLEVEL_STATE_FOCUSED, which says "focused" for ever with window managers that do not tell (Openbox) */
-static GtkEventController *window_focus;
+/* One of the app's windows has the focus, as the events tell: the window's state GDK_TOPLEVEL_STATE_FOCUSED says "focused" for
+ * ever with window managers that do not tell (Openbox), and a GtkEventControllerFocus needs a focused widget in the window. */
+static gboolean window_has_focus = FALSE;
 
 static gboolean leave_for_link(gpointer user_data)
 {
 	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
-	if (surface && link_opened && !gtk_event_controller_focus_contains_focus(GTK_EVENT_CONTROLLER_FOCUS(window_focus))) {
+	if (surface && link_opened && !window_has_focus) {
 		link_opened = 0;
 		window_left = TRUE;
 		update_window_hidden(GDK_TOPLEVEL(surface));
@@ -1031,17 +1032,28 @@ static gboolean leave_for_link(gpointer user_data)
 	return G_SOURCE_REMOVE;
 }
 
-static void on_window_focus_changed(GtkEventControllerFocus *focus, GParamSpec *pspec, gpointer user_data)
+static void window_returned(void)
 {
 	GdkSurface *surface = window ? gtk_native_get_surface(GTK_NATIVE(window)) : NULL;
-	if (!gtk_event_controller_focus_contains_focus(focus)) {
-		if (link_opened && g_get_monotonic_time() - link_opened < LINK_LEAVES_US)
+	if (!window_left)
+		return;
+	window_left = FALSE;
+	if (surface)
+		update_window_hidden(GDK_TOPLEVEL(surface));
+}
+
+static gboolean on_any_event(GSignalInvocationHint *hint, guint count, const GValue *values, gpointer user_data)
+{
+	GdkEvent *event = g_value_peek_pointer(&values[1]);
+	GdkEventType type = gdk_event_get_event_type(event);
+	if (type == GDK_FOCUS_CHANGE) {
+		window_has_focus = gdk_focus_event_get_in(event);
+		if (!window_has_focus && link_opened && g_get_monotonic_time() - link_opened < LINK_LEAVES_US)
 			g_timeout_add(LEFT_FOR_LINK_MS, leave_for_link, NULL); // not for a menu or a dialog that closes again
-	} else if (window_left) {
-		window_left = FALSE;
-		if (surface)
-			update_window_hidden(GDK_TOPLEVEL(surface));
 	}
+	if (type == GDK_BUTTON_PRESS || type == GDK_TOUCH_BEGIN || type == GDK_KEY_PRESS || (type == GDK_FOCUS_CHANGE && window_has_focus))
+		window_returned();
+	return G_SOURCE_CONTINUE;
 }
 
 static void on_window_state_changed(GdkToplevel *toplevel, GParamSpec *pspec, gpointer user_data)
@@ -1257,11 +1269,9 @@ void activity_window_ready(void)
 		g_signal_connect(surface, "notify::state", G_CALLBACK(on_window_state_changed), NULL);
 		g_signal_connect(gdk_surface_get_frame_clock(surface), "after-paint", G_CALLBACK(on_frame_clock_after_paint), surface);
 		g_signal_connect(surface, "event", G_CALLBACK(on_surface_event), NULL);
-		if (!window_focus) {
-			window_focus = gtk_event_controller_focus_new();
-			g_signal_connect(window_focus, "notify::contains-focus", G_CALLBACK(on_window_focus_changed), NULL);
-			gtk_widget_add_controller(GTK_WIDGET(window), window_focus);
-		}
+		static gulong hook;
+		if (!hook)
+			hook = g_signal_add_emission_hook(g_signal_lookup("event", GDK_TYPE_SURFACE), 0, on_any_event, NULL, NULL);
 		g_object_set_data(G_OBJECT(surface), "atl-watches-state", GINT_TO_POINTER(1));
 	}
 }

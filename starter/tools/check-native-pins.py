@@ -3,6 +3,9 @@
 versions are set: every git source of the manifest needs a wrap in native/subprojects with the same URL and
 commit and the other way round, and native/tool-jars.txt the same jar URLs and sha256 sums.
 
+The Flatpak takes the engine's own parts from the folders of this repository. The native build still downloads them
+from the original projects, without Teacake's changes; their wraps are not compared.
+
   tools/check-native-pins.py [REPO]      exit 0: equal, 1: a difference (printed)
 """
 import configparser
@@ -11,6 +14,10 @@ import sys
 from pathlib import Path
 
 MANIFEST = "io.github.Jimbambuli.ApkStarter.yml"
+# wraps of the parts that are folders of this repository
+FOLDERS = {"android_translation_layer", "art_standalone", "bionic_translation", "libopensles-standalone", "atl-doctor"}
+# only in the Flatpak: the distribution has libglvnd, and the native build has no speech output
+FLATPAK_ONLY = {"https://github.com/NVIDIA/libglvnd.git", "https://github.com/waywardgeek/sonic.git"}
 
 
 def manifest_sources(text: str) -> list[dict[str, str]]:
@@ -30,11 +37,13 @@ def manifest_sources(text: str) -> list[dict[str, str]]:
 
 def check(repo: Path) -> list[str]:
     sources = manifest_sources((repo / MANIFEST).read_text(encoding="utf-8"))
-    git = {(s["url"], s["commit"]) for s in sources if s["type"] == "git"}
+    git = {(s["url"], s["commit"]) for s in sources if s["type"] == "git" and s["url"] not in FLATPAK_ONLY}
     jars = {(s["url"], s["sha256"]) for s in sources if s["type"] == "file" and s.get("url", "").endswith(".jar")}
 
     wraps = set()
     for w in sorted((repo / "native/subprojects").glob("*.wrap")):
+        if w.stem in FOLDERS:
+            continue
         cp = configparser.ConfigParser(interpolation=None)
         cp.read(w, encoding="utf-8")
         wraps.add((cp["wrap-git"]["url"], cp["wrap-git"]["revision"]))
