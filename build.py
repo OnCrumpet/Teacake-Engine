@@ -77,13 +77,22 @@ def main():
                 part.pop("tag", None)
     # Older flatpak-builders would choose lib64, where the runtime does not look.
     manifest["build-options"]["libdir"] = "/app/lib"
+    version = subprocess.run(["flatpak", "--version"], check=True, stdout=subprocess.PIPE, text=True).stdout.split()[-1]
+    if tuple(map(int, version.split(".")[:3])) < (1, 15, 6):
+        # Ubuntu 24.04's Flatpak would refuse it after the whole build.
+        manifest["finish-args"].remove("--device=input")
+        print(f"Flatpak {version} is older than 1.15.6: this engine gets no game controllers, so do not release it", flush=True)
     changed = source / f"{ID}.teacake.json"
     changed.write_text(json.dumps(manifest, indent=1))
 
+    # Trying an app ends with `flatpak kill`, which would also end this build, as both have the engine's name.
+    runtime = work / "run"
+    runtime.mkdir(mode=0o700, exist_ok=True)
     run(
         *("flatpak-builder", "--user", "--force-clean", "--disable-rofiles-fuse", "--ccache"),
         *("--install-deps-from=flathub", f"--default-branch={BRANCH}", f"--repo={work / 'repo'}"),
         *(f"--state-dir={work / 'state'}", work / "app", changed),
+        env={**os.environ, "XDG_RUNTIME_DIR": str(runtime)},
     )
     # The bundle says where its runtime is, so that a computer without Flathub finds it.
     flathub = "--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo"
