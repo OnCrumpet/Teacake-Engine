@@ -7,11 +7,11 @@ import android.text.Selection;
 import android.text.Spannable;
 import android.text.SpanWatcher;
 import android.text.TextUtils;
+import android.view.KeyEvent;
+import android.view.View;
 
-/* AOSP's TextKeyListener hands each key to QwertyKeyListener or MultiTapKeyListener, which insert the typed
- * characters into the Editable. ATL has neither (its text fields are GTK widgets): this one only does what
- * BaseKeyListener does (delete keys, meta keys) and leaves a printable key unhandled (false), so the caller
- * passes it on itself (GeckoView then sends it to Gecko). */
+/* AOSP's TextKeyListener without its settings. The engine's text fields are GTK widgets and take their keys
+ * themselves; this is for apps that give it the keys of a view of their own (BinEd, GeckoView) */
 public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
 
 	/* AOSP TextKeyListener: spans and preference bits shared with QwertyKeyListener */
@@ -49,6 +49,26 @@ public class TextKeyListener extends BaseKeyListener implements SpanWatcher {
 	@Override
 	public int getInputType() {
 		return makeTextContentType(autoCap, autoText);
+	}
+
+	@Override
+	public boolean onKeyDown(View view, Editable content, int keyCode, KeyEvent event) {
+		return keyboardListener().onKeyDown(view, content, keyCode, event);
+	}
+
+	@Override
+	public boolean onKeyUp(View view, Editable content, int keyCode, KeyEvent event) {
+		return keyboardListener().onKeyUp(view, content, keyCode, event);
+	}
+
+	@Override
+	public boolean onKeyOther(View view, Editable content, KeyEvent event) {
+		return keyboardListener().onKeyOther(view, content, event);
+	}
+
+	/* AOSP asks for the kind of the event's keyboard; a computer's is a full one */
+	private static KeyListener keyboardListener() {
+		return QwertyKeyListener.getInstanceForFullKeyboard();
 	}
 
 	/* AOSP TextKeyListener.getPrefs(): the bits come from Settings.System text_auto_caps, text_auto_replace,
