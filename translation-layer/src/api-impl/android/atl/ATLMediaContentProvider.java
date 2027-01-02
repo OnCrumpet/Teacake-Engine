@@ -420,6 +420,25 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
+	/* What an app saves in Pictures or Recordings lies in Downloads/<app>, and its folder has a link to it. Android
+	 * lists such a file once, so the one in Download is left out: these are the files and folders with a link. */
+	private static Set<Object> getLinked(List<String[]> roots) {
+		Set<Object> linked = new HashSet<>();
+		for (String[] root : roots) {
+			File[] files = root[1].equals("Download/") ? null : new File(root[0]).listFiles();
+			if (files == null)
+				continue;
+			for (File file : files) {
+				try {
+					linked.add(Files.readAttributes(file.toPath(), BasicFileAttributes.class).fileKey());
+				} catch (IOException e) {
+					/* gone, or a link to nothing */
+				}
+			}
+		}
+		return linked;
+	}
+
 	/* ModernMediaScanner.scanDirectory(): new and changed files are (re)read, rows of files that are gone are
 	 * deleted; hidden files and directories with .nomedia are left out */
 	private static synchronized void scan(SQLiteDatabase db, boolean again, List<File> folders) {
@@ -427,8 +446,10 @@ public class ATLMediaContentProvider extends ContentProvider {
 		List<String> playlists = new ArrayList<>();
 		db.beginTransaction();
 		try {
-			for (String[] root : getRoots())
-				scanDirectory(db, new File(root[0]), root[1], present, playlists, again, folders);
+			List<String[]> roots = getRoots();
+			Set<Object> linked = getLinked(roots);
+			for (String[] root : roots)
+				scanDirectory(db, new File(root[0]), root[1], present, playlists, again, folders, linked);
 			scanSystemSounds(db, present);
 			List<Long> gone = new ArrayList<>();
 			try (Cursor c = db.query("files", new String[] {"_id", "_data"}, null, null, null, null, null)) {
@@ -485,16 +506,23 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 	}
 
-	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists, boolean again, List<File> folders) {
+	private static void scanDirectory(SQLiteDatabase db, File dir, String relativePath, Set<String> present, List<String> playlists, boolean again, List<File> folders, Set<Object> linked) {
 		File[] files = dir.listFiles();
 		if (files == null || new File(dir, ".nomedia").exists())
 			return;
 		folders.add(dir);
+		boolean download = relativePath.startsWith("Download/");
 		for (File file : files) {
 			if (file.getName().startsWith("."))
 				continue;
 			if (file.isDirectory()) {
-				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists, again, folders);
+				try {
+					if (download && linked.contains(Files.readAttributes(file.toPath(), BasicFileAttributes.class).fileKey()))
+						continue;
+				} catch (IOException e) {
+					continue;
+				}
+				scanDirectory(db, file, relativePath + file.getName() + "/", present, playlists, again, folders, linked);
 				continue;
 			}
 			BasicFileAttributes attrs;
@@ -503,7 +531,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 			} catch (IOException e) {
 				continue;
 			}
-			if (!attrs.isRegularFile())
+			if (!attrs.isRegularFile() || download && linked.contains(attrs.fileKey()))
 				continue;
 			String path = file.getAbsolutePath();
 			present.add(path);
@@ -569,6 +597,38 @@ public class ATLMediaContentProvider extends ContentProvider {
 			Log.w(TAG, "trouble scanning " + file + ": " + e);
 		}
 		return values;
+	}
+
+	/* MediaProvider scans an item of an app again when the app has closed its file or said that it is complete
+	 * (IS_PENDING 0): only then the length of a recording or the size of a picture can be read */
+	private void readAgain(long id) {
+		SQLiteDatabase db = getDatabase();
+		File file;
+		String relativePath;
+		try (Cursor c = db.query("files", new String[] {"_data", "relative_path"}, "is_pending=0 AND _id=" + id, null, null, null, null)) {
+			if (!c.moveToFirst() || c.getString(1) == null)
+				return;
+			file = new File(c.getString(0));
+			relativePath = c.getString(1);
+		}
+		try {
+			ContentValues values = scanFile(file, relativePath, Files.readAttributes(file.toPath(), BasicFileAttributes.class));
+			values.remove("is_trashed");
+			db.update("files", values, "_id=" + id, null);
+			if (values.getAsInteger("media_type") == 4)
+				ATLMediaPlaylists.read(db, id, file);
+		} catch (IOException e) {
+			Log.w(TAG, "trouble reading " + file, e);
+		}
+	}
+
+	/* who observes the list hears of the app's own changes, too */
+	private void changed() {
+		Handler watcher = sWatcher;
+		if (watcher != null) {
+			watcher.removeCallbacks(folderChange);
+			watcher.postDelayed(folderChange, 100);
+		}
 	}
 
 	/* FileUtils.computeValuesFromData() for a file at relativePath of the shared storage */
@@ -1154,6 +1214,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 				values.put("_size", file.length());
 				values.put("date_modified", file.lastModified() / 1000);
 				getDatabase().update("files", values, "_id=" + id, null);
+				readAgain(id);
+				changed();
 			});
 		} catch (FileNotFoundException e) {
 			throw e;
@@ -1368,6 +1430,7 @@ public class ATLMediaContentProvider extends ContentProvider {
 		}
 		/* the index may have found the new file already */
 		long id = getDatabase().insertWithOnConflict("files", null, values, SQLiteDatabase.CONFLICT_REPLACE);
+		changed();
 		String volumeName = uri.getPathSegments().get(0);
 		switch (match) {
 			case FILES:
@@ -1441,8 +1504,13 @@ public class ATLMediaContentProvider extends ContentProvider {
 				values.put("_size", file.length());
 				values.put("date_modified", file.lastModified() / 1000);
 				count += getDatabase().update("files", values, "_id=" + c.getLong(0), null);
+				Integer pending = values.getAsInteger("is_pending");
+				if (pending != null && pending == 0)
+					readAgain(c.getLong(0));
 			}
 		}
+		if (count > 0)
+			changed();
 		return count;
 	}
 
@@ -1467,6 +1535,8 @@ public class ATLMediaContentProvider extends ContentProvider {
 				getDatabase().delete("audio_playlists_map", "playlist_id=" + c.getLong(0) + " OR audio_id=" + c.getLong(0), null);
 			}
 		}
+		if (count > 0)
+			changed();
 		return count;
 	}
 
