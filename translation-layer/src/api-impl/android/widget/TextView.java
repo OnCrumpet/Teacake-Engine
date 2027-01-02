@@ -410,7 +410,25 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	 * often plain TextViews (Orgzly's "Tags" and "State"). EditText has its widget's placeholder for it. */
 	private boolean mShowsHint;
 
+	private boolean mTextUpdatePosted;
+	private static native boolean native_isDrawing();
+
 	private void updateNativeText() {
+		/* React Native sets a text in onDraw(), fitted to the view. A label that changes while GTK draws marks itself
+		 * and its parents for a layout and a redraw that GTK then forgets, and the page stays as it is from there on */
+		if (gtkReady() && native_isDrawing()) {
+			if (!mTextUpdatePosted) {
+				mTextUpdatePosted = true;
+				post(() -> {
+					mTextUpdatePosted = false;
+					updateNativeText();
+				});
+			}
+			return;
+		}
+		/* React Native fits a text to its view with the paint's size; the sizes in the markup are parts of it */
+		if (mNativeTextSize > 0 && getPaint().getTextSize() != mNativeTextSize)
+			applyNativeTextSize(getPaint().getTextSize());
 		if (mParagraphSelection != null)
 			mParagraphSelection.onTextChanged();
 		boolean showsHint = mTransformed.length() == 0 && !TextUtils.isEmpty(mHint) && !(this instanceof EditText);
@@ -939,8 +957,10 @@ public class TextView extends View implements android.view.ViewTreeObserver.OnPr
 	/* the GtkLabel takes the size as an absolute Pango size in pixels; Button, CheckBox, CompoundButton and
 	 * RadioButton (native widgets with their own text size) ignore it, EditText sets it on its GtkText */
 	protected void applyNativeTextSize(float size) {
+		mNativeTextSize = size;
 		gtk(() -> native_setTextSize(size));
 	}
+	private float mNativeTextSize;
 	private native void native_setTextSize(float size);
 	private native void native_setPaintFlags(int flags);
 

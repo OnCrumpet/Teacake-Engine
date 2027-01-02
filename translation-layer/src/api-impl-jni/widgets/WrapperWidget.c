@@ -173,6 +173,8 @@ extern int snapshot_in_progress;
 
 void wrapper_widget_allocate(GtkWidget *widget, int width, int height, int baseline)
 {
+	if (!snapshot_in_progress)
+		atl_redraw_allocated(widget);
 	WrapperWidget *wrapper = WRAPPER_WIDGET(widget);
 	if (!width && !height) {
 		width = wrapper->real_width;

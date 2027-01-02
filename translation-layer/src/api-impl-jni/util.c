@@ -272,6 +272,17 @@ void atl_safe_gtk_widget_queue_allocate(GtkWidget *widget)
 	}
 }
 
+/* For size_allocate(). GTK leaves out a widget that waits for its place when the window is drawn, and takes its parents
+ * as drawn while the widget stays marked: later redraws of the widget then stop at its mark and never reach the window,
+ * which stands still. Where nothing was left out, widget and parent are marked already and this costs nothing. */
+void atl_redraw_allocated(GtkWidget *widget)
+{
+	GtkWidget *parent = gtk_widget_get_parent(widget);
+	gtk_widget_queue_draw(widget);
+	if (parent)
+		gtk_widget_queue_draw(parent);
+}
+
 void atl_safe_gtk_widget_queue_resize(GtkWidget *widget)
 {
 	if (!snapshot_in_progress) {

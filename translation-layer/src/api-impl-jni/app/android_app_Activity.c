@@ -230,6 +230,7 @@ static void atl_pages_measure(GtkWidget *widget, GtkOrientation orientation, int
 
 static void atl_pages_size_allocate(GtkWidget *widget, int width, int height, int baseline)
 {
+	atl_redraw_allocated(widget);
 	JNIEnv *env = get_jni_env();
 	for (GtkWidget *child = gtk_widget_get_first_child(widget); child; child = gtk_widget_get_next_sibling(child)) {
 		PageInfo *info = page_info(child);

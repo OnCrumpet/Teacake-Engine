@@ -413,7 +413,7 @@ public class Layout {
 	 * paragraph, then the line spacing below every line but the last */
 	private void buildLines() {
 		Spanned sp = replacementText;
-		float[] pad = includePad ? fontPadding() : null;
+		float[] pad = includePad ? fontPadding(paint) : null;
 		int n = 0;
 		for (Para p : paras) {
 			p.firstLine = n;
@@ -490,8 +490,23 @@ public class Layout {
 	private int topPadding;    // <= 0, as getTopPadding()
 	private int bottomPadding; // >= 0
 
+	/* the same of the font that the spans give the character at the offset (AOSP: TextLine.metrics()) */
+	private float[] fontPadding(int offset) {
+		if (!(source instanceof Spanned) || offset >= source.length())
+			return fontPadding(paint);
+		MetricAffectingSpan[] spans = ((Spanned)source).getSpans(offset, offset + 1, MetricAffectingSpan.class);
+		if (spans.length == 0)
+			return fontPadding(paint);
+		TextPaint wp = new TextPaint(paint);
+		for (MetricAffectingSpan span : spans) {
+			if (!(span instanceof ReplacementSpan))
+				span.updateMeasureState(wp);
+		}
+		return fontPadding(wp);
+	}
+
 	/* the space above the ascent and below the descent of the paint's font, as parts of these */
-	private float[] fontPadding() {
+	private static float[] fontPadding(Paint paint) {
 		Paint.FontMetrics fm = new Paint.FontMetrics();
 		paint.getFontMetrics(fm);
 		return new float[] {fm.ascent < 0 ? Math.max(0, fm.top / fm.ascent - 1) : 0,
@@ -505,9 +520,9 @@ public class Layout {
 		if (paras != null) {
 			buildLines();
 		} else if (includePad && getLineCount() > 0) {
-			float[] pad = fontPadding();
-			topPadding = -(int)Math.ceil(-native_get_line_ascent(layout, 0) * pad[0]);
-			bottomPadding = (int)Math.ceil(native_get_line_descent(layout, getLineCount() - 1) * pad[1]);
+			int last = getLineCount() - 1;
+			topPadding = -(int)Math.ceil(-native_get_line_ascent(layout, 0) * fontPadding(getLineStart(0))[0]);
+			bottomPadding = (int)Math.ceil(native_get_line_descent(layout, last) * fontPadding(getLineStart(last))[1]);
 		}
 	}
 
@@ -1117,7 +1132,8 @@ public class Layout {
 			throw new ArrayIndexOutOfBoundsException();
 		if (paras != null)
 			return lineTops[line + 1];
-		return native_get_line_bottom(layout, line) - topPadding + (line == getLineCount() - 1 ? bottomPadding : 0);
+		/* the last line ends where the layout ends: React Native measures a text by the one and fits it by the other */
+		return line == getLineCount() - 1 ? getHeight() : native_get_line_bottom(layout, line) - topPadding;
 	}
 
 	/* AOSP Layout.getLineBottom(int, boolean) (API 34): getLineTop(line + 1), less getLineExtra(line) without the

@@ -65,6 +65,13 @@ JNIEXPORT jlong JNICALL Java_android_widget_TextView_native_1constructor(JNIEnv 
 	return _INTPTR(box);
 }
 
+extern int snapshot_in_progress;
+
+JNIEXPORT jboolean JNICALL Java_android_widget_TextView_native_1isDrawing(JNIEnv *env, jclass this)
+{
+	return snapshot_in_progress > 0;
+}
+
 JNIEXPORT void JNICALL Java_android_widget_TextView_native_1setText(JNIEnv *env, jobject this, jobject charseq)
 {
 	const char *text = charseq ? (*env)->GetStringUTFChars(env, charseq, NULL) : NULL;
