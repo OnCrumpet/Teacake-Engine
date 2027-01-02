@@ -230,7 +230,7 @@ class Sandbox:
     def bus_rules(self) -> list[str]:
         flatpak_id = self.env.get("FLATPAK_ID", "")
         rules = ["--filter", f"--own={self.app_id}", f"--own=org.mpris.MediaPlayer2.{self.app_id}",
-                 "--talk=org.freedesktop.portal.Desktop", "--talk=org.freedesktop.secrets"]
+                 "--talk=org.freedesktop.portal.Desktop"]   # not the desktop's secret store: it holds all passwords
         if flatpak_id:
             rules.append(f"--own={flatpak_id}")      # ATL's notifications (Flatpak name, queued)
         return rules

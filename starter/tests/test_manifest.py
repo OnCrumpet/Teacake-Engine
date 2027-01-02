@@ -49,8 +49,6 @@ def test_finish_args_exact():
                              "--filesystem=xdg-config/breezerc:ro",
                              # the apps' media in the desktop's media controls (MPRIS)
                              "--own-name=org.mpris.MediaPlayer2.*",
-                             # microG: accounts in the secret store
-                             "--talk-name=org.freedesktop.secrets",
                              # the desktop's or phone's hardware services on the system bus (ATL's WifiManager,
                              # android.bluetooth, telephony, biometrics, NFC, sensors) and Bluetooth sockets
                              "--system-talk-name=org.freedesktop.NetworkManager", "--system-talk-name=org.bluez",
