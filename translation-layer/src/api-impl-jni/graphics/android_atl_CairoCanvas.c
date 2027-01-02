@@ -745,7 +745,15 @@ static void add_color_stops(JNIEnv *env, cairo_pattern_t *pattern, jintArray col
 
 cairo_pattern_t *android_radial_pattern(JNIEnv *env, float start_x, float start_y, float start_radius, float end_x, float end_y, float end_radius, jintArray colors_arr, jfloatArray positions_arr, int tile_mode)
 {
-	cairo_pattern_t *pattern = cairo_pattern_create_radial(start_x, start_y, start_radius, end_x, end_y, end_radius);
+	/* pixman squares the distances in 48.16 fixed point, which overflows beyond some 16000: an app that draws in large
+	 * units on a canvas scaled down (the stones of GoDroid) got nothing. So the circles are kept small, in units of
+	 * the pattern's own matrix. */
+	double largest = MAX(MAX(MAX(fabs(start_x), fabs(start_y)), MAX(fabs(end_x), fabs(end_y))), MAX(start_radius, end_radius));
+	double scale = largest > 1024 ? 1024 / largest : 1;
+	cairo_pattern_t *pattern = cairo_pattern_create_radial(start_x * scale, start_y * scale, start_radius * scale, end_x * scale, end_y * scale, end_radius * scale);
+	cairo_matrix_t matrix;
+	cairo_matrix_init_scale(&matrix, scale, scale);
+	cairo_pattern_set_matrix(pattern, &matrix);
 	add_color_stops(env, pattern, colors_arr, positions_arr);
 	cairo_pattern_set_extend(pattern, extend_of(tile_mode));
 	return pattern;
