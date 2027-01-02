@@ -328,8 +328,11 @@ def prepare(paths: Paths, pkg: str, sdk: int, root: Path = Path("/")) -> None:
     try:
         _link(root / "data/data" / pkg, files)
         _link(root / "data/user/0", root / "data/data")
-        _link(root / "storage/emulated/0", files)
-        _link(root / "sdcard", files)
+        # Apps that one app starts share its root directory (a store, Google's services). The first one keeps these two, as
+        # its open files are there; the others go by the long path (ATL: Environment.nameOfAppDataDirectory())
+        for name in ("storage/emulated/0", "sdcard"):
+            if not (root / name).is_symlink():
+                _link(root / name, files)
         android = _android(paths, sdk)
         for name in ("system", "apex"):
             _link(root / name, android / name)
