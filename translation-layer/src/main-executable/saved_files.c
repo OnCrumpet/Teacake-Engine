@@ -587,7 +587,7 @@ static bool is_storage(const char *path)
 
 static bool is_private(const char *name)
 {
-	static const char *const names[] = {"cache", "code_cache", "databases", "files", "keystore", "lib", "no_backup", "res",
+	static const char *const names[] = {"cache", "code_cache", "databases", "files", "keystore", "no_backup", "res",
 	                                    "shared_prefs", "user_de"};
 	for (int i = 0; i < G_N_ELEMENTS(names); i++) {
 		if (!strcmp(name, names[i]))
@@ -629,6 +629,8 @@ int closedir(DIR *dir)
 	return real(dir);
 }
 
+/* For native code "lib" stays: Qt asks for the real path of the app's folder, and Krita finds its plugins by going
+ * through that folder */
 struct dirent *readdir(DIR *dir)
 {
 	REAL(readdir);
@@ -659,7 +661,7 @@ int readdir64_r(DIR *dir, struct dirent64 *buffer, struct dirent64 **result)
 	REAL(readdir64_r);
 	int error = real(dir, buffer, result);
 	if (!error && *result && storage_listing(dir)) {
-		while (!error && *result && is_private((*result)->d_name))
+		while (!error && *result && (is_private((*result)->d_name) || !strcmp((*result)->d_name, "lib")))
 			error = real(dir, buffer, result);
 	}
 	return error;
