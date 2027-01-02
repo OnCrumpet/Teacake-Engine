@@ -153,4 +153,6 @@ void atl_widget_set_css(GtkWidget *widget, const char *slot, const char *css);
 
 int atl_text_slack(void); // android_text_Layout.c
 
+void atl_prepare_secret_store(void); // android_accounts_AccountManager.c
+
 #endif

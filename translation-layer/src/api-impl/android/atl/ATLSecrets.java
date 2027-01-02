@@ -6,7 +6,8 @@ import java.io.File;
  * a keyring file in the app's data dir whose key it gets from the Secret portal; the first call shows the desktop's
  * password dialog (KWallet: «create a wallet», «unlock») and the app waits for it on its main thread, without a
  * window. Before that file exists nothing can be in it, so reading is skipped and the dialog only comes when the
- * app stores a secret. Outside a Flatpak libsecret talks to the secret service directly: always ask it. */
+ * app stores a secret. On desktops without that portal the
+ * file is another one (android_accounts_AccountManager.c). Outside a Flatpak libsecret talks to the secret service directly: always ask it. */
 public final class ATLSecrets {
 	private ATLSecrets() {}
 
@@ -16,6 +17,6 @@ public final class ATLSecrets {
 		String data = System.getenv("XDG_DATA_HOME");
 		if (data == null || data.isEmpty())
 			data = System.getenv("HOME") + "/.local/share";
-		return new File(data, "keyrings/default.keyring").exists();
+		return new File(data, "keyrings/default.keyring").exists() || new File(data, "keyrings/own.keyring").exists();
 	}
 }

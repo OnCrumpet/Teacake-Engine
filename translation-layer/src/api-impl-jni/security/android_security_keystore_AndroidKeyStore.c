@@ -1,6 +1,7 @@
 #include <gtk/gtk.h>
 #include <libsecret/secret.h>
 
+#include "../util.h"
 #include "../generated_headers/android_security_keystore_AndroidKeyStore.h"
 
 extern GtkWindow *window;
@@ -21,6 +22,7 @@ JNIEXPORT jbyteArray JNICALL Java_android_security_keystore_AndroidKeyStore_nati
 		{{"alias", SECRET_SCHEMA_ATTRIBUTE_STRING},
 	          {NULL, 0}}
 	};
+	atl_prepare_secret_store();
 	SecretValue *value = secret_password_lookup_binary_sync(&schema, NULL, NULL, "alias", alias, NULL);
 	if (package_name)
 		(*env)->ReleaseStringUTFChars(env, package_name_jstr, package_name);
@@ -54,6 +56,7 @@ JNIEXPORT void JNICALL Java_android_security_keystore_AndroidKeyStore_nativeDele
 	          {NULL, 0}}
 	};
 	// FALSE (nothing matched, or no keyring) is fine: the entry is gone either way
+	atl_prepare_secret_store();
 	secret_password_clear_sync(&schema, NULL, NULL, "alias", alias, NULL);
 	if (package_name)
 		(*env)->ReleaseStringUTFChars(env, package_name_jstr, package_name);
