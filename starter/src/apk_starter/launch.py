@@ -149,6 +149,8 @@ def build_env(paths: Paths, pkg: str, base: Mapping[str, str]) -> dict[str, str]
     env.pop("ATL_PLAY_STORE", None)
     if google_play.installed(paths):
         env["ATL_PLAY_STORE"] = "1"                    # com.android.vending is Google's own, not microG's stand-in
+        if pkg in (microg.GMS, google_play.PACKAGE) and paths.meta(microg.GMS).is_file():
+            microg.prepare_for_play(paths)
     env.pop("ATL_SHARED_SERVICES", None)
     if services := microg.shared(paths):               # one microG for all apps, which has its own process
         env["ATL_SHARED_SERVICES"] = services

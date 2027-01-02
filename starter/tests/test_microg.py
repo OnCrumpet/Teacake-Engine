@@ -218,3 +218,14 @@ def test_get_notices_a_short_body():
             aurora._get(f"http://127.0.0.1:{srv.server_port}/", 1000, lambda _c: None)
     finally:
         srv.shutdown()
+
+
+def test_play_switches_on_what_it_needs_but_keeps_a_choice(tmp_path):
+    paths = Paths(data_home=tmp_path, cache_home=tmp_path / "cache", prefix=tmp_path)
+    file = paths.data(GMS) / f"{GMS}.apk_" / microg.SETTINGS
+    microg.prepare_for_play(paths)
+    assert file.read_text().count('value="true"') == 2
+    file.write_text('<map><boolean name="gcm_enable_mcs_service" value="false" /></map>')
+    microg.prepare_for_play(paths)
+    assert 'name="gcm_enable_mcs_service" value="false"' in file.read_text()
+    assert 'name="checkin_enable_service" value="true"' in file.read_text()

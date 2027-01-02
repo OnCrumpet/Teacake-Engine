@@ -166,18 +166,31 @@ def _settings(file: Path) -> list[ElementTree.Element]:
 def _take_settings(chosen: Path, own: Path) -> None:
     """What was chosen in «microG settings» counts for the app's microG as well; the rest of the app's file stays."""
     new = {e.get("name"): e for e in _settings(chosen) if not OWN_SETTINGS.fullmatch(e.get("name", ""))}
-    old = {e.get("name"): e for e in _settings(own)}
-    both = {**old, **new}
+    _write_settings(own, {**{e.get("name"): e for e in _settings(own)}, **new})
+
+
+def _write_settings(file: Path, both: Mapping[str | None, ElementTree.Element]) -> None:
+    old = {e.get("name"): e for e in _settings(file)}
     if {n: ElementTree.tostring(e) for n, e in old.items()} == {n: ElementTree.tostring(e) for n, e in both.items()}:
         return
     root = ElementTree.Element("map")
     for e in both.values():
         e.tail = None
         root.append(e)
-    own.parent.mkdir(parents=True, exist_ok=True)
-    tmp = own.with_name(f"{own.name}.{os.getpid()}.tmp")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_name(f"{file.name}.{os.getpid()}.tmp")
     tmp.write_bytes(b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ElementTree.tostring(root, "utf-8"))
-    os.replace(tmp, own)
+    os.replace(tmp, file)
+
+
+def prepare_for_play(paths: Paths) -> None:
+    """Google's Play Store signs in only on a device that is registered with Google, and apps from it expect push messages.
+    microG has both switched off at first. Who installs Play gets them; what was chosen in «microG settings» stays."""
+    file = paths.data(GMS) / f"{GMS}.apk_" / SETTINGS
+    mine = {e.get("name"): e for e in _settings(file)}
+    for name in ("checkin_enable_service", "gcm_enable_mcs_service"):
+        mine.setdefault(name, ElementTree.Element("boolean", name=name, value="true"))
+    _write_settings(file, mine)
 
 
 def shared(paths: Paths) -> str | None:
