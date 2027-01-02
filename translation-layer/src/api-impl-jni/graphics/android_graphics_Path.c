@@ -5,6 +5,8 @@
 #include "AndroidPaint.h"
 #include "path_op.h"
 
+#include "../util.h"
+
 #include "../generated_headers/android_graphics_Path.h"
 
 JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1create_1builder(JNIEnv *env, jclass this, jlong path_ptr, jlong builder_ptr)
@@ -15,7 +17,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1create_1builder(JNIEn
 	if (path_ptr) {
 		GskPath *path = _PTR(path_ptr);
 		gsk_path_builder_add_path(builder, path);
-		gsk_path_unref(path);
+		atl_path_unref(path);
 	}
 	return _INTPTR(builder);
 }
@@ -30,13 +32,13 @@ JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1create_1path(JNIEnv *
 
 JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1ref_1path(JNIEnv *env, jclass this, jlong path_ptr)
 {
-	return _INTPTR(gsk_path_ref(_PTR(path_ptr)));
+	return _INTPTR(atl_path_ref(_PTR(path_ptr)));
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1reset(JNIEnv *env, jclass this, jlong path_ptr, jlong builder_ptr)
 {
 	if (path_ptr)
-		gsk_path_unref(_PTR(path_ptr));
+		atl_path_unref(_PTR(path_ptr));
 	if (builder_ptr)
 		gsk_path_builder_unref(_PTR(builder_ptr));
 }
@@ -205,7 +207,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1transform(JNIEnv *env
 		.matrix = matrix,
 	};
 	gsk_path_foreach(path, GSK_PATH_FOREACH_ALLOW_QUAD | GSK_PATH_FOREACH_ALLOW_CUBIC | GSK_PATH_FOREACH_ALLOW_CONIC, path_foreach_transform, &data);
-	gsk_path_unref(path);
+	atl_path_unref(path);
 	return _INTPTR(data.builder);
 }
 
@@ -504,7 +506,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1set_1last_1point(JNIE
 {
 	GskPath *path = _PTR(path_ptr);
 	GArray *segments = path_segments(path);
-	gsk_path_unref(path);
+	atl_path_unref(path);
 	struct path_segment *seg = (struct path_segment *)segments->data;
 	GskPathBuilder *builder = gsk_path_builder_new();
 	gint last = segments->len - 1;

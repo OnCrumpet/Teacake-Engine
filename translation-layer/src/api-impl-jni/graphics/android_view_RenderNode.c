@@ -194,7 +194,9 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeApplyProperties(JNIEn
 			gsk_render_node_unref(node);
 			node = new_node;
 		}
-		new_node = gsk_fill_node_new(node, _PTR(clip_path_ptr), GSK_FILL_RULE_WINDING);
+		GskPath *path = atl_path_ref(_PTR(clip_path_ptr));
+		new_node = gsk_fill_node_new(node, path, GSK_FILL_RULE_WINDING);
+		gsk_path_unref(path);
 		gsk_render_node_unref(node);
 		node = new_node;
 	}
@@ -222,8 +224,10 @@ JNIEXPORT jlong JNICALL Java_android_view_RenderNode_nativeCreateShadowNode(JNIE
 	GtkSnapshot *snapshot = gtk_snapshot_new();
 	const GdkRGBA ambient = {((ambient_color >> 16) & 0xff) / 255.f, ((ambient_color >> 8) & 0xff) / 255.f, (ambient_color & 0xff) / 255.f, ((ambient_color >> 24) & 0xff) / 255.f};
 	const GdkRGBA spot = {((spot_color >> 16) & 0xff) / 255.f, ((spot_color >> 8) & 0xff) / 255.f, (spot_color & 0xff) / 255.f, ((spot_color >> 24) & 0xff) / 255.f};
-	atl_snapshot_shadow(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), radius, _PTR(path_ptr), z, &ambient, &spot,
+	GskPath *path = path_ptr ? atl_path_ref(_PTR(path_ptr)) : NULL;
+	atl_snapshot_shadow(snapshot, &GRAPHENE_RECT_INIT(left, top, right - left, bottom - top), radius, path, z, &ambient, &spot,
 	                    (left + right) / 2, (top + bottom) / 2, light_z, light_radius, transparent);
+	g_clear_pointer(&path, gsk_path_unref);
 	return _INTPTR(gtk_snapshot_free_to_node(snapshot));
 }
 

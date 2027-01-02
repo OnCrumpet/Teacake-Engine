@@ -459,7 +459,7 @@ JNIEXPORT jboolean JNICALL Java_android_atl_GskCanvas_native_1pushBlend(JNIEnv *
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawPath(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule, jboolean inverse, jlong paint_ptr)
 {
 	GtkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
-	GskPath *path = _PTR(path_ptr);
+	GskPath *path = atl_path_ref(_PTR(path_ptr));
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	if (paint->use_color_filter)
 		gtk_snapshot_push_color_matrix(snapshot, &paint->color_matrix, &paint->color_offset);
@@ -488,6 +488,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawPath(JNIEnv *env, 
 		gtk_snapshot_pop(snapshot);
 	if (paint->use_color_filter)
 		gtk_snapshot_pop(snapshot);
+	gsk_path_unref(path);
 }
 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1translate(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jfloat dx, jfloat dy)
@@ -774,7 +775,7 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1drawRenderNode(JNIEnv 
 JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, jclass this_class, jlong snapshot_ptr, jlong path_ptr, jint fill_rule, jboolean inverse, jboolean has_area, jfloat left, jfloat top, jfloat right, jfloat bottom)
 {
 	GdkSnapshot *snapshot = GTK_SNAPSHOT(_PTR(snapshot_ptr));
-	GskPath *path = _PTR(path_ptr);
+	GskPath *path = atl_path_ref(_PTR(path_ptr));
 	/* an inverse fill type clips to everything outside the path */
 	gtk_snapshot_push_mask(snapshot, inverse ? GSK_MASK_MODE_INVERTED_ALPHA : GSK_MASK_MODE_ALPHA);
 	if (has_area)
@@ -783,4 +784,5 @@ JNIEXPORT void JNICALL Java_android_atl_GskCanvas_native_1clipPath(JNIEnv *env, 
 	if (has_area)
 		gtk_snapshot_pop(snapshot);
 	gtk_snapshot_pop(snapshot);
+	gsk_path_unref(path);
 }

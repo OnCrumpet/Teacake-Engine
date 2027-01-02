@@ -64,6 +64,8 @@ void atl_safe_gtk_widget_set_visible(GtkWidget *widget, gboolean visible);
 void atl_safe_gtk_widget_queue_allocate(GtkWidget *widget);
 void atl_safe_gtk_widget_queue_resize(GtkWidget *widget);
 void atl_unref_on_main_thread(gpointer object);
+GskPath *atl_path_ref(GskPath *path);
+void atl_path_unref(GskPath *path);
 void atl_paintable_invalidate(GdkPaintable *paintable, gboolean size);
 PangoContext *atl_pango_context(void);
 PangoFontDescription *atl_full_font_description(PangoContext *context, const PangoFontDescription *desc);

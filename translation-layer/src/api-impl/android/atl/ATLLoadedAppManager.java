@@ -11,10 +11,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 public final class ATLLoadedAppManager {
 	private static final String TAG = "ATLLoadedAppManager";
-	private static final HashMap<String, ATLLoadedApp> loaded_apps = new HashMap<>();
+	private static final ConcurrentHashMap<String, ATLLoadedApp> loaded_apps = new ConcurrentHashMap<>();
 	private static final HashMap<String, PackageParser.Package> loaded_packages = new HashMap<>();
 	/* when the APKs of loaded_packages were written: another one there means the app was updated */
 	private static final HashMap<String, Long> loaded_package_times = new HashMap<>();
@@ -43,7 +44,7 @@ public final class ATLLoadedAppManager {
 		if ("android".equals(packageName) || "atl".equals(packageName)) {
 			return ATLLoadedApp.getSystemApplication().pkg;
 		}
-		app = loaded_apps.get(packageName);
+		app = packageName != null ? loaded_apps.get(packageName) : null;
 		if (app != null) {
 			return app.pkg;
 		}
@@ -59,7 +60,7 @@ public final class ATLLoadedAppManager {
 		if ("android".equals(packageName) || "atl".equals(packageName)) {
 			return ATLLoadedApp.getSystemApplication();
 		}
-		return loaded_apps.get(packageName);
+		return packageName != null ? loaded_apps.get(packageName) : null;
 	}
 
 	@Nullable
@@ -105,7 +106,7 @@ public final class ATLLoadedAppManager {
 	public static PackageParser.Package getInstalledPackage(String packageName) {
 		PackageParser.Package pkg;
 		synchronized (load_lock) {
-			ATLLoadedApp app = loaded_apps.get(packageName);
+			ATLLoadedApp app = packageName != null ? loaded_apps.get(packageName) : null;
 			if (app != null) {
 				return app.pkg;
 			}
