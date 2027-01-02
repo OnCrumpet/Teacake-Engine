@@ -417,6 +417,8 @@ srcs = [
 	'android/app/Service.java',
 	'android/app/ServiceStartNotAllowedException.java',
 	'android/app/role/RoleManager.java',
+	'android/app/compat/CompatChanges.java',
+	'android/app/sdksandbox/SdkSandboxManager.java',
 	'android/app/SharedElementCallback.java',
 	'android/app/SharedPreferencesImpl.java',
 	'android/app/StatusBarManager.java',
