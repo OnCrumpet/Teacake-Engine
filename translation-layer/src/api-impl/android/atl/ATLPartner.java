@@ -367,7 +367,8 @@ public final class ATLPartner {
 		return reply.readBundle();
 	}
 
-	/* ATLAccounts: to an app that uses this one and may know the accounts */
+	/* ATLAccounts: to an app that uses this one and may know the accounts. It knows them when this returns, as on Android,
+	 * where the system has them: Google's Play Store looks for the new account as soon as the sign-in page has closed */
 	static void tellAccounts(String app, String[] names) {
 		ArrayList<User> its;
 		synchronized (users) {
@@ -376,15 +377,13 @@ public final class ATLPartner {
 		for (User user : its) {
 			if (!user.name.equals(app) || user.connection == null)
 				continue;
-			notify(() -> {
-				Parcel data = Parcel.obtain();
-				data.writeStringArray(names);
-				try {
-					user.connection.getContextObject().transact(ACCOUNTS, data, null, IBinder.FLAG_ONEWAY);
-				} catch (RemoteException | RuntimeException e) {
-					Slog.w(TAG, "accounts: " + e);
-				}
-			});
+			Parcel data = Parcel.obtain();
+			data.writeStringArray(names);
+			try {
+				user.connection.getContextObject().transact(ACCOUNTS, data, Parcel.obtain(), 0);
+			} catch (RemoteException | RuntimeException e) {
+				Slog.w(TAG, "accounts: " + e);
+			}
 		}
 	}
 
