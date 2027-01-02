@@ -225,12 +225,53 @@ public class PendingIntent implements Parcelable {
 	org.json.JSONObject toJson() throws org.json.JSONException {
 		if (key == null || intent == null || canceled)
 			return null;
-		return new org.json.JSONObject().put("type", type).put("code", requestCode).put("flags", key.flags)
-		    .put("intent", intent.toUri(Intent.URI_INTENT_SCHEME));
+		org.json.JSONObject json = new org.json.JSONObject().put("type", type).put("code", requestCode).put("flags", key.flags)
+		                              .put("intent", intent.toUri(Intent.URI_INTENT_SCHEME));
+		String extras = marshallExtras();
+		return extras != null ? json.put("extras", extras) : json;
+	}
+
+	private static final int MAX_SAVED_EXTRAS = 1 << 16; // apk_starter/alarms.py reads 1 MB for all alarms
+
+	/* toUri() leaves out all extras but text and numbers; null when there are none of them, or when they can't be
+	 * kept (files and binders end with the process) */
+	private String marshallExtras() {
+		Bundle extras = intent.getExtras();
+		if (extras == null)
+			return null;
+		Parcel parcel = Parcel.obtain();
+		try {
+			boolean other = false;
+			for (String key : extras.keySet()) {
+				Object value = extras.get(key);
+				other |= value != null && !(value instanceof String || value instanceof Number || value instanceof Boolean || value instanceof Character);
+			}
+			if (!other)
+				return null;
+			parcel.writeBundle(extras);
+			if (parcel.hasFileDescriptors() || parcel.hasBinders() || parcel.dataSize() > MAX_SAVED_EXTRAS)
+				return null;
+			return android.util.Base64.encodeToString(parcel.marshall(), android.util.Base64.NO_WRAP);
+		} catch (RuntimeException e) {
+			android.util.Log.w("PendingIntent", "cannot keep the extras of " + intent, e);
+			return null;
+		} finally {
+			parcel.recycle();
+		}
 	}
 
 	static PendingIntent fromJson(org.json.JSONObject json) throws org.json.JSONException, java.net.URISyntaxException {
 		Intent intent = Intent.parseUri(json.getString("intent"), Intent.URI_INTENT_SCHEME);
+		if (json.has("extras")) {
+			byte[] bytes = android.util.Base64.decode(json.getString("extras"), 0);
+			Parcel parcel = Parcel.obtain();
+			parcel.unmarshall(bytes, 0, bytes.length);
+			parcel.setDataPosition(0);
+			Bundle extras = parcel.readBundle(android.atl.ATLLoadedApp.getPrimaryApplication().getApplication().getClassLoader());
+			if (extras != null)
+				intent.replaceExtras(extras);
+			parcel.recycle();
+		}
 		return getIntentSender(json.getInt("type"), json.getInt("code"), intent, json.getInt("flags"));
 	}
 

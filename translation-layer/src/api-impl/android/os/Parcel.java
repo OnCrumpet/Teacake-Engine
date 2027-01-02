@@ -1273,6 +1273,11 @@ public class Parcel {
 		}
 	}
 
+	/** @hide AOSP */
+	public boolean hasBinders() {
+		return binders != null && !binders.isEmpty();
+	}
+
 	public boolean hasFileDescriptors() {
 		return hasFileDescriptors;
 	}

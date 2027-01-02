@@ -109,6 +109,8 @@ public class AlarmManager {
 						alarm.time += alarm.period * (1 + -alarm.delay() / alarm.period);
 				}
 			}
+			if (!due.isEmpty())
+				save(); // should the app crash over it, its next start must not get the same alarm again
 			for (Alarm alarm : due) {
 				Slog.i(TAG, "delivering alarm: " + alarm.operation);
 				alarm.operation.send();
