@@ -12,8 +12,8 @@ Several people and Claude sessions change this repository at the same time. What
 | `starter` (Python) | `cd starter && python3 -m pytest -q tests/test_NAME.py` | seconds |
 | `runtime`, `doctor`, or anything, finally | `./build.py WORK engine.flatpak` | half an hour on 4 processors the first time, later only what changed |
 
-Before a pull request that touches `starter`, run all of its tests once (30 seconds). Those of `test_manifest.py` and
-`test_native_pins.py` that look for the parts' old addresses fail since the parts are folders here, and some need PyGObject.
+Before a pull request that touches `starter`, run all of its tests once (30 seconds). The few that fail with an import error of
+`gi` need GTK's Python bindings (PyGObject), which a cloud session's Python lacks.
 
 COMMIT is the one that the installed engine was built from. Classes from a much newer source than the engine's fail with
 `NoSuchMethodError`.
