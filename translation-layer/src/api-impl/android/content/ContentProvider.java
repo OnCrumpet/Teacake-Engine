@@ -68,7 +68,6 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 		String[] telephonyAuthorities = {"sms", "mms", "mms-sms"};
 		for (int i = 0; i < telephony.length; i++) {
 			telephony[i].attachInfo(telephonyContext, null);
-			telephony[i].onCreate();
 			atl_providers.put(telephonyAuthorities[i], new ATLProvider(telephony[i]));
 		}
 		ATLLoadedApp primary = ATLLoadedApp.getPrimaryApplication();
@@ -401,6 +400,8 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 				setWritePermission(provider.writePermission);
 				setPathPermissions(provider.pathPermissions);
 			}
+			/* AOSP calls it here, and an app's own attachInfo() goes on with what it made (Muzei's in Les Pas) */
+			onCreate();
 		}
 	}
 

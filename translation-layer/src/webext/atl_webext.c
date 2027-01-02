@@ -123,6 +123,22 @@ static void post_message_cb(const char *name, const char *data, struct post_targ
 	webkit_web_page_send_message_to_view(target->page, webkit_user_message_new("atl-wml", g_variant_new("(sssbtt)", name ? name : "", data ? data : "", target->origin, target->main_frame, target->frame, target->document)), NULL, NULL, NULL);
 }
 
+/* The other half of INTERCEPT_FRAME_SCRIPT (android_webkit_WebView.c): a frame whose document the app answered sends
+ * that document's text and URL. The frame gets an empty page, which has this page's origin, and the document is
+ * written into it. The page sees only the last of the "load" events. */
+#define FRAMES_SCRIPT \
+	"(function(){var waiting=new WeakMap();function install(w){" \
+	"var own=w.location.origin.replace('://','.');" \
+	"w.addEventListener('message',function(e){var d=e.data;" \
+	"if(e.origin!=='atl-intercept://'+own||!d||typeof d!='object'||typeof d['atl-frame']!='string')return;" \
+	"e.stopImmediatePropagation();" \
+	"var all=w.document.querySelectorAll('iframe,frame');for(var i=0;i<all.length;i++)if(all[i].contentWindow===e.source){" \
+	"waiting.set(all[i],d);e.source.location.replace('about:blank');return}},true);" \
+	"w.document.addEventListener('load',function(e){var f=e.target,d=waiting.get(f);if(!d)return;" \
+	"waiting.delete(f);var p=f.contentDocument;if(!p)return;e.stopImmediatePropagation();" \
+	"p.open();f.contentWindow.history.replaceState(null,'',d['atl-frame']);install(f.contentWindow);p.write(d.html);p.close()},true)}" \
+	"install(window)})()"
+
 static void window_object_cleared_cb(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame *frame, gpointer user_data)
 {
 	// a new document: what the frame's last one had is gone
@@ -133,6 +149,8 @@ static void window_object_cleared_cb(WebKitScriptWorld *world, WebKitWebPage *pa
 	g_autoptr(JSCValue) origin_value = jsc_context_evaluate(context, "location.origin", -1);
 	g_autofree char *origin = jsc_value_to_string(origin_value);
 	gboolean main_frame = webkit_frame_is_main_frame(frame);
+	if (origin && g_str_has_prefix(origin, "http"))
+		g_object_unref(jsc_context_evaluate(context, FRAMES_SCRIPT, -1));
 	g_autofree char *line = g_strdup_printf("S\t%" G_GUINT64_FORMAT "\t%s\t%d\n", webkit_web_page_get_id(page), origin ? origin : "null", main_frame);
 	g_strdelimit(line + 2, "\r", ' ');
 	g_autoptr(GError) error = NULL;

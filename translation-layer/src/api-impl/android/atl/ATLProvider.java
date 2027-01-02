@@ -45,7 +45,6 @@ public final class ATLProvider {
 			contentProvider = this.atlLoadedApp.app_component_factory.instantiateProvider(
 			    c.getClassLoader(), this.provider.className);
 			contentProvider.attachInfo(c, this.provider.info);
-			contentProvider.onCreate();
 			this.contentProvider = contentProvider;
 		} catch (Throwable t) {
 			// Catch all errors when loading a content provider to help the application boot up.

@@ -50,7 +50,6 @@ public class ATLRawDocumentsProvider extends FileSystemProvider {
 	public static ATLRawDocumentsProvider create(Context context) {
 		ATLRawDocumentsProvider provider = new ATLRawDocumentsProvider();
 		provider.attachInfo(context, providerInfo());
-		provider.onCreate();
 		return provider;
 	}
 

@@ -46,7 +46,6 @@ public class ATLExternalStorageProvider extends FileSystemProvider {
 	public static ATLExternalStorageProvider create(Context context) {
 		ATLExternalStorageProvider provider = new ATLExternalStorageProvider();
 		provider.attachInfo(context, providerInfo());
-		provider.onCreate();
 		return provider;
 	}
 

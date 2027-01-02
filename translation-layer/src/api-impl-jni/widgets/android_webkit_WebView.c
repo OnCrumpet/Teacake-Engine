@@ -636,6 +636,45 @@ static GBytes *intercept_document(GBytes *body)
 	return document ? g_bytes_new_take(document, strlen(document)) : g_bytes_ref(body);
 }
 
+/* A frame's document would have the atl-intercept: scheme's origin, so that the page around it, of the same site on
+ * Android, could neither reach into it nor post messages to it with that site as the target (Minimal Primitives' games
+ * never finished opening). Where the page around it is of the document's own site, this script stands at the
+ * document's beginning, keeps the rest from being used and hands its text to that page, which writes it into the
+ * frame under the document's http(s) URL (FRAMES_SCRIPT in atl_webext.c). The picture is never answered: the
+ * frame's "load" event does not come before that. */
+#define INTERCEPT_FRAME_SCRIPT \
+	"<script>(function(){var o=location.ancestorOrigins;if(parent===window||!o||self.origin=='null')return;" \
+	"var u=location.href.replace(/^atl-intercept:\\/\\/(https?)\\./,'$1://');if(new URL(u).origin!==o[0])return;" \
+	"addEventListener('DOMContentLoaded',function(){var t=document.doctype;" \
+	"parent.postMessage({'atl-frame':u,html:(t?new XMLSerializer().serializeToString(t):'')+document.querySelector('plaintext').textContent},o[0])});" \
+	"document.write('<img hidden src=\"" INTERCEPT_SCHEME "://atl-files/wait\"><plaintext hidden>')})()</script>"
+
+static GBytes *intercept_frame_document(GBytes *body)
+{
+	gsize size;
+	const char *data = g_bytes_get_data(body, &size);
+	gsize at = size >= 3 && !memcmp(data, "\xef\xbb\xbf", 3) ? 3 : 0;
+	while (at < size && g_ascii_isspace(data[at]))
+		at++;
+	if (size - at > 9 && !g_ascii_strncasecmp(data + at, "<!doctype", 9)) {
+		const char *end = memchr(data + at, '>', size - at);
+		at = end ? end + 1 - data : at;
+	}
+	GByteArray *document = g_byte_array_sized_new(size + sizeof(INTERCEPT_FRAME_SCRIPT));
+	g_byte_array_append(document, (const guint8 *)data, at);
+	g_byte_array_append(document, (const guint8 *)INTERCEPT_FRAME_SCRIPT, strlen(INTERCEPT_FRAME_SCRIPT));
+	g_byte_array_append(document, (const guint8 *)data + at, size - at);
+	return g_byte_array_free_to_bytes(document);
+}
+
+// whether a page is opened with it: what a script fetches is asked for with "*/*"
+static bool is_navigation(WebKitURISchemeRequest *request)
+{
+	SoupMessageHeaders *headers = webkit_uri_scheme_request_get_http_headers(request);
+	const char *accept = headers ? soup_message_headers_get_list(headers, "Accept") : NULL;
+	return accept && g_str_has_prefix(accept, "text/html,application/xhtml+xml");
+}
+
 static bool is_javascript(const char *type, const char *url)
 {
 	g_autofree char *path = NULL;
@@ -673,6 +712,11 @@ static void intercept_respond(WebKitURISchemeRequest *request, GBytes *bytes)
 		GBytes *document = intercept_document(body);
 		g_bytes_unref(body);
 		body = document;
+		if (url && is_navigation(request)) {
+			document = intercept_frame_document(body);
+			g_bytes_unref(body);
+			body = document;
+		}
 	}
 	g_autoptr(GInputStream) stream = g_memory_input_stream_new_from_bytes(body);
 	g_autoptr(WebKitURISchemeResponse) response = webkit_uri_scheme_response_new(stream, g_bytes_get_size(body));
@@ -915,6 +959,8 @@ static void private_file_request(WebKitURISchemeRequest *request)
 // WebKit's handler of the atl-intercept: scheme
 static void intercept_request_cb(WebKitURISchemeRequest *request, gpointer user_data)
 {
+	if (!strcmp(webkit_uri_scheme_request_get_uri(request), INTERCEPT_SCHEME "://atl-files/wait")) // INTERCEPT_FRAME_SCRIPT
+		return;
 	if (g_str_has_prefix(webkit_uri_scheme_request_get_uri(request), INTERCEPT_SCHEME "://atl-files/")) {
 		private_file_request(request);
 		return;
@@ -2803,7 +2849,7 @@ JNIEXPORT jlong JNICALL Java_android_webkit_WebView_native_1constructor(JNIEnv *
 	WebKitUserScript *pointer_script = webkit_user_script_new(
 	    "(function(){var down=null;addEventListener('pointerdown',function(e){down=e;},true);"
 	    "addEventListener('pointerup',function(){down=null;},true);addEventListener('pointercancel',function(){down=null;},true);"
-	    "Object.defineProperty(window,'__atl_pointercancel',{value:function(){var e=down;down=null;if(e)"
+	    "Object.defineProperty(window,'__atl_pointercancel',{configurable:true,value:function(){var e=down;down=null;if(e)"
 	    "e.target.dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:e.pointerId,pointerType:e.pointerType,"
 	    "isPrimary:e.isPrimary,clientX:e.clientX,clientY:e.clientY,screenX:e.screenX,screenY:e.screenY}));}});})();",
 	    WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES, WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
