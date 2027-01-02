@@ -1752,8 +1752,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			scrollTo(x, y);
 	}
 
-	/* AOSP View.onCreateDrawableState(); ATL: state_focused follows whether GTK shows the focus
-	 * (AOSP: focused, which outside of touch mode is the same), no accelerated state */
+	/* AOSP View.onCreateDrawableState(); ATL: a view that takes the focus by keys alone is
+	 * focused here only while GTK shows the focus, since AOSP gives it none in touch mode; no accelerated state */
 	protected int[] onCreateDrawableState(int extraSpace) {
 		if (duplicate_parent_state && parent instanceof View) {
 			return ((View) parent).onCreateDrawableState(extraSpace);
@@ -1766,7 +1766,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		int viewStateIndex = 0;
 		if ((privateFlags & PFLAG_PRESSED) != 0) viewStateIndex |= StateSet.VIEW_STATE_PRESSED;
 		if (isEnabled()) viewStateIndex |= StateSet.VIEW_STATE_ENABLED;
-		if (focus_shown) viewStateIndex |= StateSet.VIEW_STATE_FOCUSED;
+		if (state_focused) viewStateIndex |= StateSet.VIEW_STATE_FOCUSED;
 		if ((privateFlags & PFLAG_SELECTED) != 0) viewStateIndex |= StateSet.VIEW_STATE_SELECTED;
 		if (hasWindowFocus()) viewStateIndex |= StateSet.VIEW_STATE_WINDOW_FOCUSED;
 		if ((privateFlags & PFLAG_ACTIVATED) != 0) viewStateIndex |= StateSet.VIEW_STATE_ACTIVATED;
@@ -4360,13 +4360,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	private boolean focus_shown;
+	private boolean state_focused;
 
 	/* called from native code when the view's widget gains or loses the GTK focus; focusVisible is
-	 * whether GTK shows the focus (keyboard navigation), which the drawable state follows */
+	 * whether GTK shows the focus (keyboard navigation) */
 	@Export
 	private void dispatchFocusChanged(boolean gainFocus, boolean focusVisible) {
-		if (focus_shown != focusVisible) {
+		boolean stateFocused = gainFocus && (focusVisible || isFocusableInTouchMode());
+		if (focus_shown != focusVisible || state_focused != stateFocused) {
 			focus_shown = focusVisible;
+			state_focused = stateFocused;
 			refreshDrawableState();
 		}
 		onFocusChanged(gainFocus, FOCUS_FORWARD, null);
@@ -5175,7 +5178,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	 * the keyboard leaves; for a view that is not attached AOSP asks the window manager, which says yes as long as
 	 * nothing has left it */
 	public boolean isInTouchMode() {
-		return !isAttachedToWindow() || !gtkReady() || nativeIsInTouchMode(widget);
+		return search_as_touched || !isAttachedToWindow() || !gtkReady() || nativeIsInTouchMode(widget);
 	}
 
 
@@ -6596,6 +6599,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	public void addTouchables(ArrayList<View> views) {
 		if ((isClickable() || isLongClickable()) && isEnabled())
 			views.add(this);
+	}
+
+	private static boolean search_as_touched; // main thread only
+
+	/** @hide focusSearch() as in touch mode, where buttons take no focus: that is how the screen keyboard of a phone
+	 * sees the page, while typing on a real keyboard ends the touch mode */
+	public View focusSearchAsTouched(int direction) {
+		search_as_touched = true;
+		try {
+			return focusSearch(direction);
+		} finally {
+			search_as_touched = false;
+		}
 	}
 
 	/* AOSP View.focusSearch() */

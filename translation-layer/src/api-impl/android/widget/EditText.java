@@ -691,7 +691,7 @@ public class EditText extends TextView {
 	private int getScreenKeyboardAction() {
 		int action = getImeOptions() & EditorInfo.IME_MASK_ACTION;
 		if (action == EditorInfo.IME_ACTION_UNSPECIFIED)
-			action = focusSearch(FOCUS_DOWN) != null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
+			action = focusSearchAsTouched(FOCUS_DOWN) != null ? EditorInfo.IME_ACTION_NEXT : EditorInfo.IME_ACTION_DONE;
 		return action;
 	}
 
