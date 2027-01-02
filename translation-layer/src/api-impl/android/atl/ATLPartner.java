@@ -578,7 +578,9 @@ public final class ATLPartner {
 							info = a.info;
 					}
 					String permission = info != null ? ((android.content.pm.ActivityInfo)info).permission : null;
-					allow(info, permission, intent);
+					/* the system's dialog, which shows this app's accounts (AccountManager.atlChooser()) */
+					if (!android.accounts.ChooseTypeAndAccountActivity.class.getName().equals(className(intent)))
+						allow(info, permission, intent);
 					ATLProcess.startHere(intent, data, name);
 					break;
 				}
