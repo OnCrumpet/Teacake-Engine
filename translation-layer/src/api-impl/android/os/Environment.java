@@ -396,9 +396,10 @@ public class Environment {
 	private static File nameOfAppDataDirectory(String path) {
 		File name = new File(path);
 		File dir = getAppDataDirectory();
-		try {
-			return name.getCanonicalPath().equals(dir.getCanonicalPath()) ? name : dir;
-		} catch (java.io.IOException e) {
+		try { // their canonical paths differ: saved_files.c, show_path()
+			android.system.StructStat a = android.system.Os.stat(path), b = android.system.Os.stat(dir.getPath());
+			return a.st_dev == b.st_dev && a.st_ino == b.st_ino ? name : dir;
+		} catch (android.system.ErrnoException e) {
 			return dir;
 		}
 	}

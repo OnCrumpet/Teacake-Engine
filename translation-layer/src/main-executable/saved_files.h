@@ -7,5 +7,7 @@ void saved_files_init(const char *app_data_dir);
 void saved_files_update(const char *app_data_dir);
 /* the user's own folder for one of Environment.STANDARD_DIRECTORIES ("Music"), NULL when there is none */
 const char *saved_files_user_folder(const char *name);
+/* /data/user/0/<package> if the launcher made it, else NULL; for what is in there, realpath() answers by this name */
+const char *saved_files_private_name(void);
 
 #endif

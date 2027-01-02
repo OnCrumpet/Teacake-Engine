@@ -61,6 +61,15 @@ static struct {
 	char *shown;
 } shown_as[2 * G_N_ELEMENTS(dirs) + 2];
 static int shown_count;
+static char *private_name; // /data/user/0/<package>, NULL if that isn't there
+static bool in_private_dir; // the current folder was entered by that name
+
+static bool is_private(const char *name);
+
+const char *saved_files_private_name(void)
+{
+	return private_name;
+}
 
 /* the user's folder; NULL if there is none of its own */
 static const char *user_folder(int i)
@@ -193,6 +202,24 @@ static void show_as(char *real, const char *name)
 	shown_as[shown_count++].shown = g_strconcat(STORAGE, name[0] ? "/" : "", name, NULL);
 }
 
+/* the name that the launcher made for the app's data folder */
+static char *find_private_name(const struct stat *app)
+{
+	DIR *packages = opendir("/data/user/0");
+	char *found = NULL;
+	for (struct dirent *entry; packages && !found && (entry = readdir(packages));) {
+		char *name = g_strconcat("/data/user/0/", entry->d_name, NULL);
+		struct stat st;
+		if (entry->d_name[0] != '.' && !stat(name, &st) && st.st_dev == app->st_dev && st.st_ino == app->st_ino)
+			found = name;
+		else
+			g_free(name);
+	}
+	if (packages)
+		closedir(packages);
+	return found;
+}
+
 /* Apps compare the real paths of a file and of the folder it should be in (FileProvider refuses to share it otherwise),
  * and take a folder for hidden if there is a dot in its real path (the galleries of Simple Mobile Tools and Fossify) */
 static void init_shown_paths(const char *app_data_dir)
@@ -221,6 +248,7 @@ static void init_shown_paths(const char *app_data_dir)
 		show_as(users[i], dirs[i].name);
 	show_as(downloads, "Download");
 	show_as(app, "");
+	private_name = find_private_name(&st);
 	free(save);
 	free(resolved_parent);
 	g_free(save_parent);
@@ -529,13 +557,39 @@ int rename(const char *from, const char *to)
 	return 0;
 }
 
-/* write what the app knows `path` as to `shown`, which has room for PATH_MAX bytes; false: it knows the path itself */
-static bool show_path(const char *path, char *shown)
+/* whether the app means its private folder: /data/data/<package> or /data/user/0/<package>, or what is in it */
+static bool by_private_name(const char *path)
+{
+	if (!private_name)
+		return false;
+	const char *package = strrchr(private_name, '/');
+	const char *const users[] = {"/data/user/0", "/data/data"};
+	for (int i = 0; i < G_N_ELEMENTS(users); i++) {
+		size_t user = strlen(users[i]), len = strlen(package);
+		if (!strncmp(path, users[i], user) && !strncmp(path + user, package, len) && (!path[user + len] || path[user + len] == '/'))
+			return true;
+	}
+	return false;
+}
+
+/* Write what the app knows `path` as to `shown`, which has room for PATH_MAX bytes; false: it knows the path itself.
+ * The app's folder is both its private one and the storage; `private` says which of them the app asked for. Apps refuse
+ * to share or open what is in their private folder (Ringdroid: every song, when both had the storage's path) */
+static bool show_path(const char *path, bool private, char *shown)
 {
 	for (int i = 0; i < shown_count; i++) {
 		size_t len = strlen(shown_as[i].real);
-		if (!strncmp(path, shown_as[i].real, len) && (!path[len] || path[len] == '/'))
-			return snprintf(shown, PATH_MAX, "%s%s", shown_as[i].shown, path + len) < PATH_MAX;
+		if (strncmp(path, shown_as[i].real, len) || (path[len] && path[len] != '/'))
+			continue;
+		const char *as = shown_as[i].shown, *rest = path + len;
+		if (private_name && !strcmp(as, STORAGE)) {
+			char first[NAME_MAX + 1] = "";
+			if (rest[0])
+				g_strlcpy(first, rest + 1, MIN(sizeof(first), strcspn(rest + 1, "/") + 1));
+			if (private || is_private(first) || !strcmp(first, "lib"))
+				as = private_name;
+		}
+		return snprintf(shown, PATH_MAX, "%s%s", as, rest) < PATH_MAX;
 	}
 	return false;
 }
@@ -544,7 +598,7 @@ char *realpath(const char *path, char *resolved)
 {
 	REAL(realpath);
 	char *result = real(path, resolved), shown[PATH_MAX];
-	if (!result || !show_path(result, shown))
+	if (!result || !show_path(result, path[0] == '/' ? by_private_name(path) : in_private_dir, shown))
 		return result;
 	if (resolved)
 		return strcpy(resolved, shown);
@@ -552,12 +606,21 @@ char *realpath(const char *path, char *resolved)
 	return strdup(shown); // the caller frees it
 }
 
+int chdir(const char *path)
+{
+	REAL(chdir);
+	int ret = real(path);
+	if (!ret && path[0] == '/')
+		in_private_dir = by_private_name(path);
+	return ret;
+}
+
 /* the same path as realpath(): SuperTuxKart takes the one for the start of the other */
 char *getcwd(char *buf, size_t size)
 {
 	REAL(getcwd);
 	char path[PATH_MAX], shown[PATH_MAX];
-	if (!shown_count || !real(path, sizeof(path)) || !show_path(path, shown))
+	if (!shown_count || !real(path, sizeof(path)) || !show_path(path, in_private_dir, shown))
 		return real(buf, size);
 	size_t needed = strlen(shown) + 1;
 	if ((buf || size) && size < needed) {

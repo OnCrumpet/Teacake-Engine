@@ -883,7 +883,11 @@ static JNIEnv *start_runtime(char *apk_classpath, char *apk_name, struct jni_cal
 	 * dirs of all packages with their cache dirs (Context.getCacheDir()), where e.g. microG's maps copy their library */
 	char *ld_path = getenv("BIONIC_LD_LIBRARY_PATH");
 	ld_path = (ld_path ? ld_path : "");
-	ld_path = g_strdup_printf("%s:%s**:%s/**:%s", app_lib_dir, app_data_dir, app_data_dir_base, ld_path);
+	/* realpath() has two answers for app_data_dir, by the name that is asked for (saved_files.c) */
+	const char *private_name = saved_files_private_name();
+	char *private_path = private_name ? g_strdup_printf("%s/**:", private_name) : g_strdup("");
+	ld_path = g_strdup_printf("%s:%s%s**:%s/**:%s", app_lib_dir, private_path, app_data_dir, app_data_dir_base, ld_path);
+	g_free(private_path);
 	char *apk_lib_paths = apk_library_paths(apk_classpath);
 	if (apk_lib_paths) {
 		char *with_apks = g_strdup_printf("%s:%s%s", app_lib_dir, apk_lib_paths, ld_path + strlen(app_lib_dir));
