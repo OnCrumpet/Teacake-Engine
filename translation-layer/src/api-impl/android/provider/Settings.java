@@ -189,6 +189,7 @@ public class Settings {
 		public static final String TOUCH_EXPLORATION_ENABLED = "touch_exploration_enabled";
 		public static final String TTS_DEFAULT_COUNTRY = "tts_default_country";
 		public static final String TTS_DEFAULT_LANG = "tts_default_lang";
+		public static final String TTS_DEFAULT_LOCALE = "tts_default_locale";
 		public static final String TTS_DEFAULT_PITCH = "tts_default_pitch";
 		public static final String TTS_DEFAULT_RATE = "tts_default_rate";
 		public static final String TTS_DEFAULT_SYNTH = "tts_default_synth";

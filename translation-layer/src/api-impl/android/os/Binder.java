@@ -115,6 +115,12 @@ public class Binder implements IBinder {
 		return false;
 	}
 
+	/** AOSP: marks a binder whose calls may take long, for a check that is not made here
+	 * @hide */
+	public static IBinder allowBlocking(IBinder binder) {
+		return binder;
+	}
+
 	public static int getCallingUid() {
 		String app = android.atl.ATLBinderConnection.getCallingApp();
 		if (app != null)

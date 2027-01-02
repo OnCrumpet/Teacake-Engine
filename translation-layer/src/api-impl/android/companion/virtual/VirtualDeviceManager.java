@@ -38,6 +38,11 @@ public final class VirtualDeviceManager {
         return Collections.emptyList();
     }
 
+    /* AOSP: AudioManager.AUDIO_SESSION_ID_GENERATE for a device without one of its own */
+    public int getAudioPlaybackSessionId(int deviceId) {
+        return 0;
+    }
+
     public void registerVirtualDeviceListener(@NonNull Executor executor, @NonNull VirtualDeviceListener listener) {}
 
     public void unregisterVirtualDeviceListener(@NonNull VirtualDeviceListener listener) {}

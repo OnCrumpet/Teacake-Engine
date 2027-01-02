@@ -25,6 +25,8 @@ public class ATLSettings {
 	/* in the app's data directory; the name begins like no file of an app */
 	private static final String ANDROID_ID_FILE = ".atl-android-id";
 
+	private static final String SPEECH_ENGINE_FILE = ".atl-speech-engine";
+
 	private static String androidId;
 
 	/* AOSP moved many settings from System to Secure and from there to Global; the old place still answers */
@@ -63,6 +65,8 @@ public class ATLSettings {
 		switch (name) {
 			case "android_id":
 				return getAndroidId();
+			case "tts_default_synth":
+				return getSpeechEngine();
 			case "advertising_id":
 				return "";
 			case "limit_ad_tracking":
@@ -86,6 +90,25 @@ public class ATLSettings {
 			default:
 				return getGlobal(name);
 		}
+	}
+
+	/** The speech engine that the user picked for this app (TtsEngines.choose()); null: the one that comes along */
+	public static void setSpeechEngine(String engine) {
+		File file = new File(ActivityThread.currentApplication().getApplicationInfo().dataDir, SPEECH_ENGINE_FILE);
+		if (engine == null) {
+			file.delete();
+			return;
+		}
+		try (FileOutputStream out = new FileOutputStream(file)) {
+			out.write(engine.getBytes(StandardCharsets.UTF_8));
+		} catch (IOException e) {
+			Log.w(TAG, "the speech engine is not kept", e);
+		}
+	}
+
+	private static String getSpeechEngine() {
+		Context context = ActivityThread.currentApplication();
+		return context == null ? null : read(new File(context.getApplicationInfo().dataDir, SPEECH_ENGINE_FILE), "[\\w.]+");
 	}
 
 	public static String getGlobal(String name) {
@@ -139,7 +162,7 @@ public class ATLSettings {
 		if (context == null)
 			context = ATLLoadedApp.getPrimaryApplication().getApplication();
 		File file = new File(context.getApplicationInfo().dataDir, ANDROID_ID_FILE);
-		androidId = read(file);
+		androidId = read(file, "[0-9a-f]{16}");
 		if (androidId != null)
 			return androidId;
 		String made = String.format(java.util.Locale.ROOT, "%016x", new SecureRandom().nextLong());
@@ -154,15 +177,15 @@ public class ATLSettings {
 			Log.i(TAG, "android_id: " + e);
 		}
 		written.delete();
-		String kept = read(file);
+		String kept = read(file, "[0-9a-f]{16}");
 		androidId = kept != null ? kept : made;
 		return androidId;
 	}
 
-	private static String read(File file) {
+	private static String read(File file, String pattern) {
 		try {
 			String text = file.exists() ? new String(Files.readAllBytes(file.toPath()), StandardCharsets.US_ASCII).trim() : "";
-			return text.matches("[0-9a-f]{16}") ? text : null;
+			return text.matches(pattern) ? text : null;
 		} catch (IOException e) {
 			return null;
 		}

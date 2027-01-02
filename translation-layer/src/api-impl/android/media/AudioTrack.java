@@ -787,7 +787,7 @@ public class AudioTrack implements AudioRouting {
 		synchronized (positionLock) {
 			if (!started || playbackState == PLAYSTATE_PAUSED)
 				return lastPosition; // data that waits for play() is no progress
-			int position = playbackHeadPosition - native_getPlaybackHeadPosition();
+			int position = playbackHeadPosition - framesQueued();
 			if (position < 0 && playbackHeadPosition >= 0)
 				position = 0;
 			if (position - lastPosition > 0) // also right when the counter itself overflows
@@ -795,6 +795,25 @@ public class AudioTrack implements AudioRouting {
 			return lastPosition;
 		}
 	}
+
+	/* The frames that were written and not heard yet. Once PulseAudio has nothing more to play, it goes on to report the
+	 * last few of them, so the position never reached the end, which apps wait for (TextToSpeechService did for 2.5 s
+	 * after each sentence): a small rest that has stopped to shrink runs off with the time. */
+	private int framesQueued() {
+		int queued = native_getPlaybackHeadPosition();
+		if (queued <= 0 || queued != restQueued || restWritten != playbackHeadPosition || queued > sampleRateInHz / 2 || playbackState == PLAYSTATE_PAUSED) {
+			restQueued = queued;
+			restWritten = playbackHeadPosition;
+			restSince = System.nanoTime();
+			return queued;
+		}
+		long passed = (System.nanoTime() - restSince) / 1000000 - REST_MS;
+		return passed <= 0 ? queued : (int)Math.max(0, queued - passed * sampleRateInHz / 1000);
+	}
+
+	private static final int REST_MS = 50;
+	private int restQueued, restWritten;
+	private long restSince; /* ns */
 
 	private void resetPosition() {
 		synchronized (positionLock) {

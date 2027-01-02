@@ -843,6 +843,10 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			    }
 		    }))
 			return;
+		if (android.speech.tts.TtsEngines.ACTION_TTS_SETTINGS.equals(intent.getAction())) {
+			android.speech.tts.TtsEngines.choose(this, requestCode < 0 ? null : () -> deliverActivityResult(requestCode, RESULT_CANCELED, new Intent()));
+			return;
+		}
 		/* AOSP: Settings' ConfirmDeviceCredentialActivity (KeyguardManager.createConfirmDeviceCredentialIntent()) */
 		if (KeyguardManager.ACTION_CONFIRM_DEVICE_CREDENTIAL.equals(intent.getAction())) {
 			android.atl.ScreenLock.confirm(this, intent.getCharSequenceExtra(KeyguardManager.EXTRA_TITLE), intent.getCharSequenceExtra(KeyguardManager.EXTRA_DESCRIPTION), new java.util.function.Consumer<Boolean>() {
@@ -904,7 +908,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 				}
 			}).show();
 		} else if (android.speech.tts.TextToSpeech.Engine.ACTION_CHECK_TTS_DATA.equals(intent.getAction())) {
-			Intent data = android.speech.tts.TextToSpeech.atlCheckTtsData();
+			Intent data = android.speech.tts.ATLSpeechEngine.checkTtsData();
 			boolean voices = !data.getStringArrayListExtra(android.speech.tts.TextToSpeech.Engine.EXTRA_AVAILABLE_VOICES).isEmpty();
 			new Handler(Looper.getMainLooper()).post(() -> deliverActivityResult(requestCode, voices ? android.speech.tts.TextToSpeech.Engine.CHECK_VOICE_DATA_PASS
 			                                                                                   : android.speech.tts.TextToSpeech.Engine.CHECK_VOICE_DATA_FAIL, data));

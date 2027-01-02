@@ -16,6 +16,11 @@ public final class SystemDialogContext extends ContextThemeWrapper {
 		super(base, theme(base));
 	}
 
+	/** for a dialog over the page that is shown, also when `context` is the application */
+	public static SystemDialogContext over(Context context) {
+		return new SystemDialogContext(ScreenLock.window(context));
+	}
+
 	private static Resources.Theme theme(Context base) {
 		Resources.Theme theme = base.getResources().newTheme();
 		theme.applyStyle(com.android.internal.R.style.Theme_Material_Light_Dialog_Alert, true);

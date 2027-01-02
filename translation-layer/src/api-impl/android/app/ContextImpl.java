@@ -526,6 +526,10 @@ public final class ContextImpl extends Context {
 			return;
 		if (Activity.goHome(this, intent))
 			return;
+		if (android.speech.tts.TtsEngines.ACTION_TTS_SETTINGS.equals(intent.getAction())) {
+			new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> android.speech.tts.TtsEngines.choose(this, null));
+			return;
+		}
 		CharSequence chooser_title = null;
 		if (intent.getAction() != null && intent.getAction().equals("android.intent.action.CHOOSER")) {
 			chooser_title = intent.getCharSequenceExtra(Intent.EXTRA_TITLE);

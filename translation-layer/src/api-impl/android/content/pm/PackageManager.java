@@ -3352,6 +3352,8 @@ public class PackageManager {
 		if (android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction())
 		    || android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION.equals(intent.getAction()))
 			component = "com.android.settings/com.android.settings.Settings$ManageExternalStorageActivity";
+		else if (android.speech.tts.TtsEngines.ACTION_TTS_SETTINGS.equals(intent.getAction()))
+			component = "com.android.settings/com.android.settings.Settings$TextToSpeechSettingsActivity";
 		else if (isWebLink(intent) && (intent.getPackage() == null || intent.getPackage().equals("atl")))
 			component = "atl/atl.browser";
 		else if (isHome(intent))
@@ -4154,11 +4156,15 @@ public class PackageManager {
 	 * data.  Returns null if the xml resource could not be found for any
 	 * reason.
 	 */
-	public XmlResourceParser getXml(String packageName, int resid, ApplicationInfo appInfo) throws Exception {
+	public XmlResourceParser getXml(String packageName, int resid, ApplicationInfo appInfo) {
 		ATLLoadedApp app = ATLLoadedAppManager.getAppFromPackageName(packageName);
 		if (app == null)
 			return null;
-		return app.default_resources.getXml(resid);
+		try {
+			return app.default_resources.getXml(resid);
+		} catch (Resources.NotFoundException e) { // AOSP: null
+			return null;
+		}
 	}
 
 	/**

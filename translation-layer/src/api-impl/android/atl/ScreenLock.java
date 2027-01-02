@@ -81,7 +81,7 @@ public final class ScreenLock {
 
 	/* SystemUI's prompt lies over whatever is shown, also when the app asks with its application context: such a
 	 * dialog would be a desktop window of its own beside the app's */
-	private static Context window(Context app) {
+	static Context window(Context app) {
 		for (Context c = app; c instanceof ContextWrapper; c = ((ContextWrapper)c).getBaseContext()) {
 			if (c instanceof Activity)
 				return app;
