@@ -379,8 +379,9 @@ public class Path {
 	public void set(Path src) {
 		if (src == this)
 			return;
+		long copy = native_ref_path(src.getGskPath());
 		reset();
-		addPath(src);
+		path = copy;
 		fillType = src.fillType;
 	}
 

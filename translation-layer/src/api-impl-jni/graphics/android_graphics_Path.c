@@ -9,6 +9,39 @@
 
 #include "../generated_headers/android_graphics_Path.h"
 
+static gboolean path_foreach_append(GskPathOperation op, const graphene_point_t *pts, gsize n_pts, float weight, gpointer user_data)
+{
+	GskPathBuilder *builder = user_data;
+	switch (op) {
+		case GSK_PATH_MOVE:
+			gsk_path_builder_move_to(builder, pts[0].x, pts[0].y);
+			break;
+		case GSK_PATH_CLOSE:
+			gsk_path_builder_close(builder);
+			break;
+		case GSK_PATH_LINE:
+			gsk_path_builder_line_to(builder, pts[1].x, pts[1].y);
+			break;
+		case GSK_PATH_QUAD:
+			gsk_path_builder_quad_to(builder, pts[1].x, pts[1].y, pts[2].x, pts[2].y);
+			break;
+		case GSK_PATH_CUBIC:
+			gsk_path_builder_cubic_to(builder, pts[1].x, pts[1].y, pts[2].x, pts[2].y, pts[3].x, pts[3].y);
+			break;
+		case GSK_PATH_CONIC:
+			gsk_path_builder_conic_to(builder, pts[1].x, pts[1].y, pts[2].x, pts[2].y, weight);
+			break;
+	}
+	return TRUE;
+}
+
+/* gsk_path_builder_add_path() ends the path's last contour and leaves the builder's current point where it was; in
+ * Skia a path goes on where it stopped, also after it was drawn, measured or copied from another one */
+static void append_path(GskPathBuilder *builder, GskPath *path)
+{
+	gsk_path_foreach(path, GSK_PATH_FOREACH_ALLOW_QUAD | GSK_PATH_FOREACH_ALLOW_CUBIC | GSK_PATH_FOREACH_ALLOW_CONIC, path_foreach_append, builder);
+}
+
 JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1create_1builder(JNIEnv *env, jclass this, jlong path_ptr, jlong builder_ptr)
 {
 	GskPathBuilder *builder = _PTR(builder_ptr);
@@ -16,7 +49,7 @@ JNIEXPORT jlong JNICALL Java_android_graphics_Path_native_1create_1builder(JNIEn
 		builder = gsk_path_builder_new();
 	if (path_ptr) {
 		GskPath *path = _PTR(path_ptr);
-		gsk_path_builder_add_path(builder, path);
+		append_path(builder, path);
 		atl_path_unref(path);
 	}
 	return _INTPTR(builder);
@@ -169,12 +202,7 @@ static gboolean path_foreach_transform(GskPathOperation op, const graphene_point
 void Java_android_graphics_Path_native_1add_1arc(JNIEnv *env, jclass this, jlong builder_ptr, jfloat left, jfloat top, jfloat right, jfloat bottom,
                                                  jfloat start_angle_deg, jfloat sweep_angle_deg)
 {
-	GskPathBuilder *builder = _PTR(builder_ptr);
-	GskPath *path;
-	GskPathBuilder *arc_builder = gsk_path_builder_new();
-	Java_android_graphics_Path_native_1arc_1to(env, this, _INTPTR(arc_builder), left, top, right, bottom, start_angle_deg, sweep_angle_deg, true);
-	path = gsk_path_builder_free_to_path(arc_builder);
-	gsk_path_builder_add_path(builder, path);
+	Java_android_graphics_Path_native_1arc_1to(env, this, builder_ptr, left, top, right, bottom, start_angle_deg, sweep_angle_deg, true);
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1path(JNIEnv *env, jclass this, jlong builder_ptr, jlong path_ptr, jlong matrix_ptr)
@@ -183,7 +211,10 @@ JNIEXPORT void JNICALL Java_android_graphics_Path_native_1add_1path(JNIEnv *env,
 	GskPath *path = _PTR(path_ptr);
 	graphene_matrix_t *matrix = (graphene_matrix_t *)_PTR(matrix_ptr);
 	if (graphene_matrix_is_identity(matrix)) {
-		gsk_path_builder_add_path(builder, path);
+		if (gsk_path_is_closed(path))
+			gsk_path_builder_add_path(builder, path); // keeps what GSK knows about rectangles and circles
+		else
+			append_path(builder, path);
 	} else {
 		struct path_foreach_data data = {
 			.builder = builder,
