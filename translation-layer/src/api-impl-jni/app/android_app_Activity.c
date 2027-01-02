@@ -886,12 +886,13 @@ static void activity_focus(JNIEnv *env, jobject activity)
 		return;
 	GtkWidget *decor_view = get_decor_view(env, activity);
 	GtkWidget *old_page = ATL_PAGES(pages)->top;
+	jint duration = 0;
 	if (old_page && old_page != decor_view && transition_from) {
 		/* the activity that opens or closes is translucent or floating: what is below it stays visible and
 		 * does not animate, only that window does (see Activity.startWindowTransition()) */
 		gboolean translucent = !activity_occludes(env, transition_opening ? activity : transition_from);
-		jint duration = J__Activity__startWindowTransition(env, activity, transition_from, transition_opening, translucent,
-		                                                   gtk_widget_get_width(pages), gtk_widget_get_height(pages));
+		duration = J__Activity__startWindowTransition(env, activity, transition_from, transition_opening, translucent,
+		                                              gtk_widget_get_width(pages), gtk_widget_get_height(pages));
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);
 			(*env)->ExceptionClear(env);
@@ -903,6 +904,11 @@ static void activity_focus(JNIEnv *env, jobject activity)
 	}
 	transition_from = NULL;
 	pages_show(env, decor_view);
+	J__Activity__enterAnimationCompleteLater(env, activity, duration);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionDescribe(env);
+		(*env)->ExceptionClear(env);
+	}
 
 	J__Activity__onTopResumedActivityChanged(env, activity, true);
 	if ((*env)->ExceptionCheck(env)) {
@@ -2566,28 +2572,17 @@ JNIEXPORT void JNICALL Java_android_app_Activity_nativeClearTaskFinish(JNIEnv *e
 	g_list_free(clearing);
 }
 
-/* Activity.finishAndRemoveTask(): every activity of the task finishes, the one that asked last; when the back
- * stack is empty, the window closes (nativeFinish()). An activity in picture-in-picture is the only one of
- * its pinned task */
-JNIEXPORT void JNICALL Java_android_app_Activity_nativeFinishTask(JNIEnv *env, jobject this)
+/* Activity.nativeBackStack(): from the bottom up; only the activity itself if it is in picture-in-picture, where it
+ * is the only one of its pinned task */
+JNIEXPORT jobjectArray JNICALL Java_android_app_Activity_nativeBackStack(JNIEnv *env, jobject this)
 {
-	jmethodID finish = (*env)->GetMethodID(env, _CLASS(this), "finish", "()V");
-	GList *others = NULL;
-	if (!(pinned_activity && (*env)->IsSameObject(env, this, pinned_activity))) {
+	gboolean pinned = pinned_activity && (*env)->IsSameObject(env, this, pinned_activity);
+	jsize count = pinned ? 1 : g_list_length(activity_backlog);
+	jobjectArray stack = (*env)->NewObjectArray(env, count, _CACHED_CLASS(Activity), pinned ? this : NULL);
+	if (!pinned)
 		for (GList *l = activity_backlog; l != NULL; l = l->next)
-			if (!(*env)->IsSameObject(env, this, l->data))
-				others = g_list_prepend(others, _REF(l->data));
-	}
-	for (GList *l = others; l != NULL; l = l->next) {
-		(*env)->CallVoidMethod(env, l->data, (*env)->GetMethodID(env, _CLASS(l->data), "finish", "()V"));
-		if ((*env)->ExceptionCheck(env)) {
-			(*env)->ExceptionDescribe(env);
-			(*env)->ExceptionClear(env);
-		}
-		_UNREF(l->data);
-	}
-	g_list_free(others);
-	(*env)->CallVoidMethod(env, this, finish);
+			(*env)->SetObjectArrayElement(env, stack, --count, l->data);
+	return stack;
 }
 
 JNIEXPORT void JNICALL Java_android_app_Activity_nativeOpenURI(JNIEnv *env, jclass class, jstring uriString)

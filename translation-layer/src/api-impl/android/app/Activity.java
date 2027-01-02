@@ -1842,15 +1842,64 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		return destroyed;
 	}
 
+	/* AOSP: this activity and those below it in its task that have the same affinity finish ("Exit" of many apps) */
 	public void finishAffinity() {
+		java.util.List<Activity> task = task();
+		ActivityInfo own = getActivityInfo();
+		int from = task.indexOf(this);
+		while (own != null && from > 0) {
+			ActivityInfo info = task.get(from - 1).getActivityInfo();
+			if (info == null || !java.util.Objects.equals(info.taskAffinity, own.taskAffinity))
+				break;
+			from--;
+		}
+		for (Activity activity : task.subList(from, task.indexOf(this)))
+			activity.finish();
 		finish();
 	}
 
-	/* AOSP Activity.finishAndRemoveTask(): finish(FINISH_TASK_WITH_ACTIVITY), the task is removed with all its
-	 * activities (ActivityClientController.finishActivity() -> ActivityTaskSupervisor.removeTask()). ATL has the
-	 * app's one task (the back stack) and the pinned task of picture-in-picture (nativeFinishTask()) */
+	/** the activities of this one's task, from its root up. ATL has one back stack: an activity that Android would have
+	 * started in a task of its own begins one there, which goes up to the next such activity */
+	private java.util.List<Activity> task() {
+		java.util.ArrayList<Activity> stack = new java.util.ArrayList<>(java.util.Arrays.asList(nativeBackStack()));
+		if (!stack.contains(this)) // it is being created
+			stack.add(this);
+		int start = 0;
+		for (int i = 1; i < stack.size(); i++) {
+			if (!stack.get(i).beginsTask(stack.get(start)))
+				continue;
+			if (stack.indexOf(this) < i)
+				return stack.subList(start, i);
+			start = i;
+		}
+		return stack.subList(start, stack.size());
+	}
+
+	/* AOSP ActivityStarter: a new task for NEW_TASK, singleTask and singleInstance, unless a task has the affinity already */
+	private boolean beginsTask(Activity root) {
+		ActivityInfo info = getActivityInfo();
+		ActivityInfo rootInfo = root.getActivityInfo();
+		if (info == null || rootInfo == null)
+			return false;
+		int flags = getIntent() != null ? getIntent().getFlags() : 0;
+		if (info.launchMode == ActivityInfo.LAUNCH_SINGLE_INSTANCE)
+			return true;
+		if ((flags & Intent.FLAG_ACTIVITY_NEW_DOCUMENT) != 0)
+			return true;
+		if ((flags & Intent.FLAG_ACTIVITY_NEW_TASK) == 0 && info.launchMode < ActivityInfo.LAUNCH_SINGLE_TASK)
+			return false;
+		return (flags & Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0 || info.taskAffinity == null
+		    || !info.taskAffinity.equals(rootInfo.taskAffinity);
+	}
+
+	/* AOSP Activity.finishAndRemoveTask(): finish(FINISH_TASK_WITH_ROOT_ACTIVITY), the task's root takes the whole task
+	 * with it, any other activity only finishes itself (ActivityClientController.finishActivity()) */
 	public void finishAndRemoveTask() {
-		nativeFinishTask();
+		java.util.List<Activity> task = task();
+		if (task.get(0) == this)
+			for (Activity activity : task.subList(1, task.size()))
+				activity.finish();
+		finish();
 	}
 
 	/* animations of the next activity change, set by overridePendingTransition() */
@@ -2013,7 +2062,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	public static native boolean nativeResumeActivity(Class<? extends Activity> activityClass, Intent intent);
 	static native void nativeClearTaskMark();
 	static native void nativeClearTaskFinish(boolean finish);
-	private native void nativeFinishTask();
+	/* the back stack from the bottom up; only this activity if it is in picture-in-picture, a task of its own */
+	private native Activity[] nativeBackStack();
 	public static native void nativeOpenURI(String uri);
 	public native void nativeFileChooser(int action, String[] mimeTypes, String initialName, String initialFolder, boolean multiple, int requestCode);
 	public native void nativePickImages(String[] mimeTypes, int maxItems, int requestCode);
@@ -3529,6 +3579,16 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/* AOSP: every activity has this Window.Callback method, which does nothing */
 	public void onEnterAnimationComplete() {
+	}
+
+	/* On Android the system tells it every activity that becomes visible, at the end of its animation or at once without
+	 * one, and after its first picture. Firefox's custom tabs take no touch before */
+	@Export
+	void enterAnimationCompleteLater(int duration) {
+		android.view.Choreographer.getInstance().postFrameCallbackDelayed(frameTimeNanos -> {
+			if (started && !finishing && !destroyed)
+				onEnterAnimationComplete();
+		}, duration);
 	}
 
 	/* AOSP Activity.onMultiWindowModeChanged(): the two variants call each other the way AOSP's do */
