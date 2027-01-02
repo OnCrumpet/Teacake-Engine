@@ -63,6 +63,9 @@ public class AudioTrack implements AudioRouting {
 	private int sessionId;
 	private int playbackState = PLAYSTATE_STOPPED;
 	private int playbackHeadPosition = 0;
+	private final Object positionLock = new Object();
+	private int lastPosition = 0;
+	private boolean started; // play() was called since the position was 0
 	private float volume = 1.f;
 	private AudioAttributes mConfiguredAudioAttributes;
 	private android.media.metrics.LogSessionId mLogSessionId = android.media.metrics.LogSessionId.LOG_SESSION_ID_NONE;
@@ -223,7 +226,7 @@ public class AudioTrack implements AudioRouting {
 			}
 		}
 		native_flush();
-		playbackHeadPosition = 0;
+		resetPosition();
 	}
 
 	/* the checks of AOSP's setLoopPoints(), setPlaybackHeadPosition() and reloadStaticData() */
@@ -503,6 +506,7 @@ public class AudioTrack implements AudioRouting {
 	public void play() {
 		System.out.println("calling AudioTrack.play()\n");
 		playbackState = PLAYSTATE_PLAYING;
+		started = true;
 		native_play();
 		if (staticData != null)
 			playStatic();
@@ -526,7 +530,7 @@ public class AudioTrack implements AudioRouting {
 		if (playbackState == PLAYSTATE_PLAYING || mode == MODE_STATIC)
 			return;
 		native_flush();
-		playbackHeadPosition = 0;
+		resetPosition();
 	}
 
 	public void release() {
@@ -770,15 +774,34 @@ public class AudioTrack implements AudioRouting {
 
 	public void pause() {
 		System.out.println("calling AudioTrack.pause()\n");
+		getPlaybackHeadPosition(); // the one that stays while it is paused
 		playbackState = PLAYSTATE_PAUSED;
 		native_pause();
 	}
 
 	/* the frames written less those still queued (ALSA's delay, which also counts the latency of the output and
-	 * can exceed what was written at first); AOSP's position starts at 0 */
+	 * can exceed what was written at first); AOSP's position starts at 0 and never goes back. The delay grows at
+	 * times, though, and players take a smaller position for an overflow: ExoPlayer then adds 2^32 frames and
+	 * its clock is off by a day. */
 	public int getPlaybackHeadPosition() {
-		int position = playbackHeadPosition - native_getPlaybackHeadPosition();
-		return (position < 0 && playbackHeadPosition >= 0) ? 0 : position;
+		synchronized (positionLock) {
+			if (!started || playbackState == PLAYSTATE_PAUSED)
+				return lastPosition; // data that waits for play() is no progress
+			int position = playbackHeadPosition - native_getPlaybackHeadPosition();
+			if (position < 0 && playbackHeadPosition >= 0)
+				position = 0;
+			if (position - lastPosition > 0) // also right when the counter itself overflows
+				lastPosition = position;
+			return lastPosition;
+		}
+	}
+
+	private void resetPosition() {
+		synchronized (positionLock) {
+			playbackHeadPosition = 0;
+			lastPosition = 0;
+			started = playbackState == PLAYSTATE_PLAYING;
+		}
 	}
 
 	public int setVolume(float volume) {
