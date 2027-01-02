@@ -936,8 +936,10 @@ EGLSurface bionic_eglCreateWindowSurface(EGLDisplay display, EGLConfig config, s
 		surface = eglCreateWindowSurface(display, config, native_window->egl_window, attrib_list);
 	} else {
 		ATLSurface *atl_surface = g_object_new(atl_surface_get_type(), NULL);
-		atl_surface->width = native_window->width;
-		atl_surface->height = native_window->height;
+		/* a SurfaceView may have another size than when the app got its window */
+		gboolean of_view = native_window->remote_fd < 0 && !native_window->image_reader && native_window->surface_view_widget;
+		atl_surface->width = of_view ? ANativeWindow_getWidth(native_window) : native_window->width;
+		atl_surface->height = of_view ? ANativeWindow_getHeight(native_window) : native_window->height;
 		/* no buffer has a file descriptor yet; fit_back_buffer() closes it for every surface */
 		for (int i = 0; i < NUM_BUFFERS; i++)
 			atl_surface->buffers[i].fd = -1;

@@ -138,9 +138,20 @@ static gboolean release_direct_egl_window(gpointer data)
 	return G_SOURCE_REMOVE;
 }
 
+/* The native window of each SurfaceView's current surface, as long as somebody holds it: as on Android, every
+ * ANativeWindow_fromSurface() gives the same pointer. GameActivity compares them at each surfaceChanged() and tells the app
+ * that its window is gone when they differ (PitchVis then ends). */
+static GHashTable *surface_windows; // SurfaceViewWidget -> struct ANativeWindow
+static GMutex surface_windows_lock;
+
 void ANativeWindow_release(struct ANativeWindow *native_window)
 {
-	if (!g_atomic_int_dec_and_test(&native_window->refcount))
+	g_mutex_lock(&surface_windows_lock);
+	gboolean last = g_atomic_int_dec_and_test(&native_window->refcount);
+	if (last && surface_windows && native_window->surface_view_widget && g_hash_table_lookup(surface_windows, native_window->surface_view_widget) == native_window)
+		g_hash_table_remove(surface_windows, native_window->surface_view_widget);
+	g_mutex_unlock(&surface_windows_lock);
+	if (!last)
 		return;
 	if (native_window->surface) {
 		JNIEnv *env = ndk_jni_env();
@@ -917,19 +928,39 @@ ANativeWindow *ANativeWindow_fromSurface(JNIEnv *env, jobject surface)
 	}
 	height = g_atomic_int_get(&surface_view_widget->height);
 
-	struct ANativeWindow *native_window = calloc(1, sizeof(struct ANativeWindow));
+	int surface_number = g_atomic_int_get(&surface_view_widget->surface_number);
+	g_mutex_lock(&surface_windows_lock);
+	if (!surface_windows)
+		surface_windows = g_hash_table_new(NULL, NULL);
+	struct ANativeWindow *native_window = g_hash_table_lookup(surface_windows, surface_view_widget);
+	if (native_window && native_window->surface_number == surface_number) {
+		ANativeWindow_acquire(native_window);
+		g_mutex_unlock(&surface_windows_lock);
+		return native_window;
+	}
+	native_window = calloc(1, sizeof(struct ANativeWindow));
 	native_window->refcount = 1; // probably, 0 doesn't work
 	native_window->remote_fd = -1;
+	native_window->surface_number = surface_number;
 	native_window->surface_view_widget = GTK_WIDGET(surface_view_widget);
 	native_window->surface = (*env)->NewGlobalRef(env, surface);
 	native_window->width = width;
 	native_window->height = height;
+	if (!getenv("ATL_DIRECT_EGL")) {
+		g_hash_table_insert(surface_windows, surface_view_widget, native_window);
+		g_mutex_unlock(&surface_windows_lock);
+		return native_window;
+	}
+	g_mutex_unlock(&surface_windows_lock);
 
 	/* ATL_DIRECT_EGL: a subsurface of GTK's toplevel, made on the main thread */
-	if (getenv("ATL_DIRECT_EGL") && !run_on_main_thread(direct_egl_window, native_window)) {
+	if (!run_on_main_thread(direct_egl_window, native_window)) {
 		ANativeWindow_release(native_window);
 		return NULL;
 	}
+	g_mutex_lock(&surface_windows_lock);
+	g_hash_table_insert(surface_windows, surface_view_widget, native_window); // only now: another thread may use it at once
+	g_mutex_unlock(&surface_windows_lock);
 	return native_window;
 }
 

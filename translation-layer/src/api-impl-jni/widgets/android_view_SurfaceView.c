@@ -366,6 +366,13 @@ JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize(JNIEnv
 	set_surface_size(surface_view_widget, gtk_widget_get_width(GTK_WIDGET(surface_view_widget)), gtk_widget_get_height(GTK_WIDGET(surface_view_widget)));
 }
 
+/* SurfaceView.surfaceCreated(): native windows of the earlier surface are not those of this one */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1newSurface(JNIEnv *env, jclass this_class, jlong surface_view)
+{
+	static int surfaces;
+	g_atomic_int_set(&surface_view_widget_of(_PTR(surface_view))->surface_number, g_atomic_int_add(&surfaces, 1) + 1);
+}
+
 /* SurfaceView.updateTranslucent() */
 JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setTranslucent(JNIEnv *env, jclass class, jlong surface_view, jboolean translucent)
 {

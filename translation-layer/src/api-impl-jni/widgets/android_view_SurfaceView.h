@@ -31,6 +31,7 @@ struct _SurfaceViewWidget {
 	gint width;
 	gint height;
 	gint realized;
+	int surface_number; /* another one for each surface that the app gets with surfaceCreated() (ANativeWindow_fromSurface()) */
 	/* the surface's size set with SurfaceHolder.setFixedSize(), 0 for the widget's; its frames are scaled to the
 	 * widget (AOSP: SurfaceFlinger scales the layer). width and height above are the surface's. Main thread only. */
 	int fixed_width;

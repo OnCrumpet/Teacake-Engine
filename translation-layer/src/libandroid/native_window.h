@@ -10,6 +10,7 @@ struct atl_surface_msg;
 struct ANativeWindow {
 	EGLNativeWindowType egl_window;
 	GtkWidget *surface_view_widget;
+	int surface_number; /* SurfaceViewWidget.surface_number */
 	struct wl_display *wayland_display;
 	struct wl_surface *wayland_surface;
 	Display *x11_display;

@@ -73,6 +73,7 @@ public class SurfaceView extends View {
 		if (mSurfaceCreated)
 			return;
 		mSurfaceCreated = true;
+		native_newSurface(widget);
 		updateTranslucent();
 		for (SurfaceHolder.Callback c : getSurfaceCallbacks()) {
 			c.surfaceCreated(mSurfaceHolder);
@@ -108,6 +109,7 @@ public class SurfaceView extends View {
 	protected native long native_constructor(Context context, AttributeSet attrs);
 
 	protected static native void native_setFixedSize(long surfaceView, int width, int height);
+	private static native void native_newSurface(long surfaceView);
 	protected static native void native_setTranslucent(long surfaceView, boolean translucent);
 	protected static native long native_createSnapshot();
 	protected static native void native_postSnapshot(long surfaceView, long snapshot);
