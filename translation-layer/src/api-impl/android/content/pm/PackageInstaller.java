@@ -442,7 +442,7 @@ public class PackageInstaller {
 	/* AOSP: PackageInstallerService.uninstall() through the system's UninstallerActivity, which asks the user.
 	 * ATL hands the package to ATL_UNINSTALL_COMMAND (the launcher asks and uninstalls; exit status as for
 	 * installs) and, like the system, tells the app with ACTION_PACKAGE_REMOVED. `done` gets the status. */
-	private static void uninstallPackage(final String packageName, final java.util.function.IntConsumer done) {
+	static void uninstallPackage(final String packageName, final java.util.function.IntConsumer done) {
 		new Thread(new Runnable() {
 			@Override
 			public void run() {

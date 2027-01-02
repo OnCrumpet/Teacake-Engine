@@ -42,12 +42,8 @@ import android.util.Slog;
 import java.io.File;
 import java.util.*;
 
-class IPackageInstallObserver {}
 class VerificationParams {}
 class ContainerEncryptionParams {}
-class IPackageDeleteObserver {}
-class IPackageDataObserver {}
-class IPackageStatsObserver {}
 class VerifierDeviceIdentity {}
 class IPackageMoveObserver {}
 
@@ -4485,7 +4481,15 @@ public class PackageManager {
 	 * @hide
 	 */
 	public void deletePackage(String packageName, IPackageDeleteObserver observer, int flags) {
-		return;
+		PackageInstaller.uninstallPackage(packageName, status -> {
+			if (observer == null)
+				return;
+			try {
+				observer.packageDeleted(packageName, status == PackageInstaller.STATUS_SUCCESS ? DELETE_SUCCEEDED : DELETE_FAILED_INTERNAL_ERROR);
+			} catch (android.os.RemoteException e) {
+				Slog.w("PackageManager", "deletePackage: " + e);
+			}
+		});
 	}
 
 	/**
