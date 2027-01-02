@@ -1116,6 +1116,7 @@ public final class ATLProcess {
 	private static void onApplicationCreated() {
 		application_created.countDown();
 		ATLPartner.listen();
+		com.android.server.content.SyncManager.onApplicationCreated();
 	}
 
 	private static final CountDownLatch application_created = new CountDownLatch(1);

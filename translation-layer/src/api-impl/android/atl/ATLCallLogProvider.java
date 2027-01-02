@@ -92,7 +92,7 @@ public class ATLCallLogProvider extends ATLPersonalProvider {
 		long id = db().insert("calls", null, known);
 		if (id < 0)
 			return null;
-		changed();
+		changed(false);
 		return ContentUris.withAppendedId(CallLog.Calls.CONTENT_URI, id);
 	}
 
@@ -114,7 +114,7 @@ public class ATLCallLogProvider extends ATLPersonalProvider {
 
 	private int told(int rows) {
 		if (rows > 0)
-			changed();
+			changed(false);
 		return rows;
 	}
 }

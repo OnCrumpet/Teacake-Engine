@@ -95,8 +95,9 @@ abstract class ATLPersonalProvider extends ContentProvider {
 
 	abstract Uri notificationUri();
 
-	void changed() {
-		app().getContentResolver().notifyChange(notificationUri(), null);
+	/* a change that a sync adapter brought from the server is not to be sent there again */
+	void changed(boolean bySyncAdapter) {
+		app().getContentResolver().notifyChange(notificationUri(), null, !bySyncAdapter);
 	}
 
 	private final java.util.HashMap<String, Set<String>> columns = new java.util.HashMap<>();

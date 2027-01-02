@@ -13,6 +13,7 @@ import android.os.Looper;
 import android.os.RemoteException;
 import android.text.TextUtils;
 import com.android.server.accounts.AccountManagerService;
+import com.android.server.content.SyncManager;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -220,6 +221,7 @@ public class AccountManager {
 			for (String key : extras.keySet())
 				setUserData(account, key, extras.getString(key));
 		}
+		SyncManager.onAccountAdded(account);
 		return true;
 	}
 
@@ -387,7 +389,8 @@ public class AccountManager {
 				if (types != null && !types.isEmpty())
 					for (String type : types.split("\n"))
 						setAuthToken(renamed, type, peekAuthToken(account, type));
-				nativeRemove(account.type, account.name);
+				remove(account);
+				SyncManager.onAccountAdded(renamed);
 				return renamed;
 			}
 		}, callback, handler);
@@ -439,7 +442,7 @@ public class AccountManager {
 		return runAsync(new Callable<Boolean>() {
 			@Override
 			public Boolean call() {
-				return ATLSecrets.mayHoldSecrets() && nativeRemove(account.type, account.name);
+				return ATLSecrets.mayHoldSecrets() && remove(account);
 			}
 		}, callback, handler);
 	}
@@ -771,11 +774,18 @@ public class AccountManager {
 		return future;
 	}
 
+	private static boolean remove(Account account) {
+		if (!nativeRemove(account.type, account.name))
+			return false;
+		SyncManager.onAccountRemoved(account);
+		return true;
+	}
+
 	/* AOSP removeAccountExplicitly(): the service removes the account without asking its authenticator */
 	public boolean removeAccountExplicitly(Account account) {
 		if (account == null)
 			throw new IllegalArgumentException("account is null");
-		return ATLSecrets.mayHoldSecrets() && nativeRemove(account.type, account.name);
+		return ATLSecrets.mayHoldSecrets() && remove(account);
 	}
 
 	/* AOSP clearPassword(): the service sets the password to null (nativeSet clears the entry for null);

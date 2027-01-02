@@ -24,6 +24,7 @@ import android.os.ParcelFileDescriptor;
 import android.text.TextUtils;
 import android.util.Log;
 import android.util.Size;
+import com.android.server.content.SyncManager;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -269,6 +270,8 @@ public class ContentResolver {
 		Objects.requireNonNull(uri, "uri");
 		for (ContentObserver o : matchingObservers(uri, observer, flags))
 			o.dispatchChange(o == observer, uri, flags);
+		if ((flags & NOTIFY_SYNC_TO_NETWORK) != 0)
+			SyncManager.get().onChange(uri);
 	}
 	public void notifyChange(Collection<Uri> uris, ContentObserver observer, int flags) {
 		Objects.requireNonNull(uris, "uris");
@@ -279,6 +282,9 @@ public class ContentResolver {
 				byObserver.computeIfAbsent(o, k -> new ArrayList<>()).add(uri);
 		for (Map.Entry<ContentObserver, ArrayList<Uri>> e : byObserver.entrySet())
 			e.getKey().dispatchChange(e.getKey() == observer, e.getValue(), flags);
+		if ((flags & NOTIFY_SYNC_TO_NETWORK) != 0)
+			for (Uri uri : uris)
+				SyncManager.get().onChange(uri);
 	}
 	private List<ContentObserver> matchingObservers(Uri uri, ContentObserver observer, int flags) {
 		List<String> changed = observedPath(uri);
@@ -690,40 +696,14 @@ public class ContentResolver {
 		return acquireContentProviderClient(name);
 	}
 
-	public static void requestSync(final Account account, final String authority, final Bundle extras) {
-		// bind the app's sync adapter service and run the sync on a separate thread, like the SyncManager would
-		ATLLoadedApp app = ATLLoadedApp.getPrimaryApplication();
-		Intent intent = new Intent("android.content.SyncAdapter");
-		intent.setPackage(app.pkg.packageName);
-		ComponentName component = app.startOrBindService(intent, new ServiceConnection() {
-			@Override
-			public void onServiceConnected(ComponentName name, IBinder service) {
-				if (!(service instanceof AbstractThreadedSyncAdapter.SyncAdapterBinder)) {
-					Log.w("ContentResolver", "requestSync: sync adapter service returned " + service);
-					return;
-				}
-				final AbstractThreadedSyncAdapter adapter = ((AbstractThreadedSyncAdapter.SyncAdapterBinder)service).getSyncAdapter();
-				new Thread(new Runnable() {
-					@Override
-					public void run() {
-						ContentProvider provider = ContentProvider.atl_get_content_provider(authority);
-						SyncResult syncResult = new SyncResult();
-						try {
-							adapter.onPerformSync(account, extras != null ? extras : new Bundle(), authority,
-							                      provider != null ? new ContentProviderClient(provider, authority) : null, syncResult);
-							Log.i("ContentResolver", "requestSync: sync for " + authority + " finished: " + syncResult);
-						} catch (Throwable t) {
-							Log.e("ContentResolver", "requestSync: sync for " + authority + " failed", t);
-						}
-					}
-				}, "SyncAdapterThread").start();
-			}
-		});
-		if (component == null)
-			Log.w("ContentResolver", "requestSync: no sync adapter service found in " + app.pkg.packageName);
+	public static void requestSync(Account account, String authority, Bundle extras) {
+		if (extras != null)
+			validateSyncExtrasBundle(extras);
+		SyncManager.get().requestSync(account, authority, extras);
 	}
 
 	public static void cancelSync(Account account, String authority) {
+		SyncManager.get().cancel(account, authority);
 	}
 
 	/* AOSP ContentResolver.startSync() (deprecated) */
@@ -764,31 +744,52 @@ public class ContentResolver {
 	}
 
 	public static void setMasterSyncAutomatically(boolean sync) {
+		SyncManager.get().setMasterSyncAutomatically(sync);
 	}
 
 	public static boolean getMasterSyncAutomatically() {
-		return true;
+		return SyncManager.get().getMasterSyncAutomatically();
+	}
+
+	/* the checks of AOSP's ContentResolver and ContentService */
+	private static void checkSyncArguments(Account account, String authority) {
+		if (account == null)
+			throw new IllegalArgumentException("account must not be null");
+		if (TextUtils.isEmpty(authority))
+			throw new IllegalArgumentException("authority must not be null");
 	}
 
 	public static int getIsSyncable(Account account, String authority) {
-		return 1;
-	}
-
-	public static boolean getSyncAutomatically(Account account, String authority) {
-		return false;
-	}
-
-	public static void setSyncAutomatically(Account account, String authority, boolean sync) {
-	}
-
-	public static void addPeriodicSync(Account account, String authority, Bundle extras, long pollFrequency) {
+		checkSyncArguments(account, authority);
+		return SyncManager.get().getIsSyncable(account, authority);
 	}
 
 	public static void setIsSyncable(Account account, String authority, int syncable) {
+		checkSyncArguments(account, authority);
+		SyncManager.get().setIsSyncable(account, authority, syncable);
+	}
+
+	public static boolean getSyncAutomatically(Account account, String authority) {
+		checkSyncArguments(account, authority);
+		return SyncManager.get().getSyncAutomatically(account, authority);
+	}
+
+	public static void setSyncAutomatically(Account account, String authority, boolean sync) {
+		checkSyncArguments(account, authority);
+		SyncManager.get().setSyncAutomatically(account, authority, sync);
+	}
+
+	public static void addPeriodicSync(Account account, String authority, Bundle extras, long pollFrequency) {
+		validateSyncExtrasBundle(extras);
+		checkSyncArguments(account, authority);
+		if (invalidPeriodicExtras(extras))
+			throw new IllegalArgumentException("illegal extras were set");
+		SyncManager.get().addPeriodicSync(account, authority, extras, pollFrequency);
 	}
 
 	public static boolean isSyncActive(Account account, String authority) {
-		return false;
+		checkSyncArguments(account, authority);
+		return SyncManager.get().isActive(account, authority);
 	}
 
 	/* AOSP ContentResolver.validateSyncExtrasBundle() */
@@ -821,19 +822,19 @@ public class ContentResolver {
 		}
 	}
 
-	/* AOSP ContentResolver.removePeriodicSync(): the ContentService has none (addPeriodicSync above keeps nothing) */
 	public static void removePeriodicSync(Account account, String authority, Bundle extras) {
 		validateSyncExtrasBundle(extras);
+		checkSyncArguments(account, authority);
+		SyncManager.get().removePeriodicSync(account, authority, extras);
 	}
 
-	/* AOSP getPeriodicSyncs(), getCurrentSyncs(), getSyncAdapterTypes(), isSyncPending(): answers of a ContentService
-	 * that runs no sync: nothing periodic, nothing running, no adapter registered with it, nothing pending */
 	public static List<PeriodicSync> getPeriodicSyncs(Account account, String authority) {
-		return new ArrayList<PeriodicSync>();
+		checkSyncArguments(account, authority);
+		return SyncManager.get().getPeriodicSyncs(account, authority);
 	}
 
 	public static List<SyncInfo> getCurrentSyncs() {
-		return new ArrayList<SyncInfo>();
+		return SyncManager.get().getCurrentSyncs();
 	}
 
 	/* AOSP ContentResolver.getCurrentSync() (deprecated): the first of getCurrentSyncs() */
@@ -847,11 +848,12 @@ public class ContentResolver {
 	}
 
 	public static SyncAdapterType[] getSyncAdapterTypes() {
-		return new SyncAdapterType[0];
+		return SyncManager.get().getSyncAdapterTypes();
 	}
 
 	public static boolean isSyncPending(Account account, String authority) {
-		return false;
+		checkSyncArguments(account, authority);
+		return SyncManager.get().isPending(account, authority);
 	}
 
 	public static final int SYNC_OBSERVER_TYPE_SETTINGS = 1 << 0;
@@ -876,8 +878,7 @@ public class ContentResolver {
 		if (callback == null) {
 			throw new IllegalArgumentException("you passed in a null callback");
 		}
-		/* there is no SyncManager, so the sync status never changes */
-		return new Object();
+		return SyncManager.get().addStatusChangeListener(mask, callback);
 	}
 
 	/**
@@ -888,6 +889,7 @@ public class ContentResolver {
 		if (handle == null) {
 			throw new IllegalArgumentException("you passed in a null handle");
 		}
+		SyncManager.get().removeStatusChangeListener(handle);
 	}
 
 	private static native void native_query_file_info(String path, String[] attributes, Object[] result);

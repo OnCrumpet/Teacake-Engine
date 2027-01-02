@@ -457,7 +457,7 @@ public class ATLCalendarProvider extends ATLPersonalProvider {
 		} else {
 			throw new UnsupportedOperationException("Cannot insert into that URL: " + uri);
 		}
-		changed();
+		changed(sync);
 		return ContentUris.withAppendedId(match == EXCEPTION ? CalendarContract.Events.CONTENT_URI : uri, id);
 	}
 
@@ -504,7 +504,7 @@ public class ATLCalendarProvider extends ATLPersonalProvider {
 			throw new IllegalArgumentException("Unknown URL " + uri);
 		}
 		if (count > 0)
-			changed();
+			changed(sync);
 		return count;
 	}
 
@@ -540,7 +540,7 @@ public class ATLCalendarProvider extends ATLPersonalProvider {
 			throw new IllegalArgumentException("Unknown URL " + uri);
 		}
 		if (count > 0)
-			changed();
+			changed(sync);
 		return count;
 	}
 

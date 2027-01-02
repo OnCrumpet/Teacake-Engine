@@ -620,7 +620,7 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 			default:
 				throw new IllegalArgumentException("Unknown URL " + uri);
 		}
-		changed();
+		changed(sync);
 		return ContentUris.withAppendedId(uri, id);
 	}
 
@@ -754,7 +754,7 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 				throw new IllegalArgumentException("Unknown URL " + uri);
 		}
 		if (count > 0)
-			changed();
+			changed(sync);
 		return count;
 	}
 
@@ -832,7 +832,7 @@ public class ATLContactsProvider extends ATLPersonalProvider {
 				throw new IllegalArgumentException("Unknown URL " + uri);
 		}
 		if (count > 0)
-			changed();
+			changed(sync);
 		return count;
 	}
 

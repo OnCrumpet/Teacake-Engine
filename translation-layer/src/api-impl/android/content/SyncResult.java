@@ -75,6 +75,9 @@ public final class SyncResult implements android.os.Parcelable {
 	};
 
 	public static final SyncResult ALREADY_IN_PROGRESS = new SyncResult();
+	static {
+		ALREADY_IN_PROGRESS.syncAlreadyInProgress = true;
+	}
 
 	public boolean madeSomeProgress() {
 		return (stats.numDeletes > 0 && !tooManyDeletions) || stats.numInserts > 0 || stats.numUpdates > 0;
