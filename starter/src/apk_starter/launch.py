@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 
-from . import microg, permissions
+from . import microg, opengl, permissions
 from .apkinfo import ApkInfo
 from .errors import UsageError
 from .i18n import _
@@ -99,20 +99,24 @@ def software_graphics(dev: Path = Path("/dev")) -> bool:
     return not any(dev.glob("dri/renderD*")) and not (dev / "nvidiactl").exists()
 
 
-def choose_graphics(env: MutableMapping[str, str], dev: Path = Path("/dev")) -> None:
+def choose_graphics(env: MutableMapping[str, str], dev: Path = Path("/dev"),
+                    too_old: Callable[[Paths, Mapping[str, str]], bool] = opengl.too_old) -> None:
     """For GTK in the Starter's windows and in the apps, which draws with Vulkan where it can.
     Without a graphics card Mesa imitates one: cairo starts an app with a third of the processor time and 50 to 100 MB
     less (Breezy Weather 0.7 s instead of 2.4 s), and a moving full window takes 20% of a core instead of 240%. What
     apps draw with OpenGL themselves costs the same either way.
     NVIDIA's Vulkan driver asks the kernel for each picture's memory: Telegram's first page with its small animation
     takes 37% of a processor core, with OpenGL 25% (RTX 2080 Ti). Without Vulkan, which GTK otherwise starts beside
-    OpenGL, a small app takes 210 MB instead of 240 to 300 and half the processor time to start."""
+    OpenGL, a small app takes 210 MB instead of 240 to 300 and half the processor time to start.
+    A chip that is too old for GTK (the PinePhone's) leaves the drawing to the processor too."""
     if "GSK_RENDERER" in env:
         return
     if software_graphics(dev):
         env["GSK_RENDERER"] = "cairo"
     elif (dev / "nvidiactl").exists():
         env["GSK_RENDERER"] = "gl"
+    elif too_old(Paths.from_env(env), env):
+        env["GSK_RENDERER"] = "cairo"
     else:
         return
     env.setdefault("GDK_DISABLE", "vulkan")
@@ -180,7 +184,8 @@ def cached_apk_info(paths: Paths, apk: Path, lang: str | None,
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     info = read(apk, lang)
-    d = {k: v for k, v in dataclasses.asdict(info).items() if k not in ("path", "icon", "link_filters", "share_types")}
+    d = {k: v for k, v in dataclasses.asdict(info).items() if k not in ("path", "icon", "link_filters", "share_types", "actions",
+                                                                "authorities")}
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_name(f"{f.name}.{os.getpid()}.tmp")

@@ -325,19 +325,22 @@ public class VectorDrawable extends Drawable {
 		// we offset to (0, 0);
 		mTmpBounds.offsetTo(0, 0);
 
-		if (direct_draw_override) {
-			mVectorState.mVPathRenderer.draw(canvas, scaledWidth, scaledHeight, null);
-		} else {
-			mVectorState.createCachedBitmapIfNeeded(scaledWidth, scaledHeight);
-			if (!mAllowCaching) {
-				mVectorState.updateCachedBitmap(scaledWidth, scaledHeight);
+		/* icons of the same resource share their state, and apps draw them on several threads */
+		synchronized (mVectorState) {
+			if (direct_draw_override) {
+				mVectorState.mVPathRenderer.draw(canvas, scaledWidth, scaledHeight, null);
 			} else {
-				if (!mVectorState.canReuseCache()) {
+				mVectorState.createCachedBitmapIfNeeded(scaledWidth, scaledHeight);
+				if (!mAllowCaching) {
 					mVectorState.updateCachedBitmap(scaledWidth, scaledHeight);
-					mVectorState.updateCacheStates();
+				} else {
+					if (!mVectorState.canReuseCache()) {
+						mVectorState.updateCachedBitmap(scaledWidth, scaledHeight);
+						mVectorState.updateCacheStates();
+					}
 				}
+				mVectorState.drawCachedBitmapWithRootAlpha(canvas, colorFilter, mTmpBounds);
 			}
-			mVectorState.drawCachedBitmapWithRootAlpha(canvas, colorFilter, mTmpBounds);
 		}
 		canvas.restoreToCount(saveCount);
 	}
@@ -975,8 +978,9 @@ public class VectorDrawable extends Drawable {
 
 		public VPathRenderer(VPathRenderer copy) {
 			mRootGroup = new VGroup(copy.mRootGroup, mVGTargetsMap);
-			mPath = new Path(copy.mPath);
-			mRenderPath = new Path(copy.mRenderPath);
+			/* only for drawing, where they are built anew */
+			mPath = new Path();
+			mRenderPath = new Path();
 			mBaseWidth = copy.mBaseWidth;
 			mBaseHeight = copy.mBaseHeight;
 			mViewportWidth = copy.mViewportWidth;

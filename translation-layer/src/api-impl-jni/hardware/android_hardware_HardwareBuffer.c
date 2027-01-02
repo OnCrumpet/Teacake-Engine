@@ -17,17 +17,38 @@ static AHardwareBuffer_Desc description(jint width, jint height, jint format, ji
 	return (AHardwareBuffer_Desc){.width = width, .height = height, .format = format, .layers = layers, .usage = usage};
 }
 
+#define USAGE_CPU 0x33 // USAGE_CPU_READ_OFTEN | USAGE_CPU_WRITE_OFTEN
+/* USAGE_GPU_SAMPLED_IMAGE | USAGE_GPU_COLOR_OUTPUT | USAGE_COMPOSER_OVERLAY | USAGE_FRONT_BUFFER: pictures that are drawn and shown */
+#define USAGE_PICTURE (1ULL << 8 | 1ULL << 9 | 1ULL << 11 | 1ULL << 32)
+
+static bool memory_will_do(const AHardwareBuffer_Desc *desc)
+{
+	AHardwareBuffer_Desc memory = *desc;
+	memory.usage = USAGE_CPU;
+	return (desc->format == 1 || desc->format == 2) && desc->layers == 1 && !(desc->usage & ~(USAGE_PICTURE | 0xff)) && AHardwareBuffer_isSupported(&memory);
+}
+
 JNIEXPORT jlong JNICALL Java_android_hardware_HardwareBuffer_nativeCreate(JNIEnv *env, jclass class, jint width, jint height, jint format, jint layers, jlong usage)
 {
 	AHardwareBuffer_Desc desc = description(width, height, format, layers, usage);
 	struct AHardwareBuffer *buffer;
-	return AHardwareBuffer_allocate(&desc, &buffer) ? 0 : _INTPTR(buffer);
+	if (!AHardwareBuffer_allocate(&desc, &buffer))
+		return _INTPTR(buffer);
+	/* without a render node no memory can be shared with the GPU, but ATL draws into buffers and shows them itself
+	 * (HardwareBufferRenderer, SurfaceControl): a buffer in main memory will do */
+	if (!memory_will_do(&desc))
+		return 0;
+	desc.usage = USAGE_CPU;
+	if (AHardwareBuffer_allocate(&desc, &buffer))
+		return 0;
+	buffer->desc.usage = buffer->anwb.usage = usage;
+	return _INTPTR(buffer);
 }
 
 JNIEXPORT jboolean JNICALL Java_android_hardware_HardwareBuffer_nativeIsSupported(JNIEnv *env, jclass class, jint width, jint height, jint format, jint layers, jlong usage)
 {
 	AHardwareBuffer_Desc desc = description(width, height, format, layers, usage);
-	return AHardwareBuffer_isSupported(&desc) != 0;
+	return AHardwareBuffer_isSupported(&desc) || memory_will_do(&desc);
 }
 
 /* width, height, format, layers, usage, id */

@@ -85,6 +85,8 @@ static void bind_button_item_cb(GtkListItemFactory *factory, GtkListItem *list_i
 		jobject params = _GET_OBJ_FIELD(view, "layout_params", "Landroid/view/ViewGroup$LayoutParams;");
 		bool fills = params && _GET_INT_FIELD(params, "height") == MATCH_PARENT;
 		gtk_widget_set_valign(child, fills ? GTK_ALIGN_FILL : GTK_ALIGN_CENTER);
+		static const GtkAlign aligns[] = {GTK_ALIGN_FILL, GTK_ALIGN_CENTER, GTK_ALIGN_END};
+		gtk_widget_set_halign(child, aligns[(*env)->CallIntMethod(env, this, _METHOD(_CLASS(this), "selectedAlignment", "()I"))]);
 		gtk_list_item_set_child(list_item, child);
 	}
 	(*env)->DeleteLocalRef(env, this);
@@ -130,6 +132,20 @@ static GtkWidget *find_list_view(GtkWidget *widget)
 	return NULL;
 }
 
+/* the view's background is drawn by its WrapperWidget (the View natives work on the GtkDropDown, whose parent is
+ * the wrapper); the GtkToggleButton inside the GtkDropDown would paint GTK's button background over it. The arrow and
+ * the padding are the background's, too, and AbsSpinner.onMeasure() leaves no room for GTK's: a
+ * spinner whose app takes the background away (Smart EggTimer) is the bare item */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+static void clear_button_background(GtkWidget *dropdown)
+{
+	GtkWidget *button = gtk_widget_get_first_child(dropdown);
+	gtk_drop_down_set_show_arrow(GTK_DROP_DOWN(dropdown), FALSE);
+	atl_widget_set_css(button, "atl-css-background", "background-image: none; background-color: #00000000; padding: 0; min-width: 0; min-height: 0; border: none; box-shadow: none;");
+}
+#pragma GCC diagnostic pop
+
 JNIEXPORT jlong JNICALL Java_android_widget_Spinner_native_1constructor(JNIEnv *env, jobject this, jobject context, jobject attrs)
 {
 	WrapperWidget *wrapper = g_object_ref_sink(WRAPPER_WIDGET(wrapper_widget_new()));
@@ -150,11 +166,17 @@ JNIEXPORT jlong JNICALL Java_android_widget_Spinner_native_1constructor(JNIEnv *
 	wrapper_widget_set_child(WRAPPER_WIDGET(wrapper), dropdown);
 	wrapper_widget_set_jobject(wrapper, env, this); // after the child, like every view: it may queue the child's allocation
 	gtk_widget_set_name(dropdown, "Spinner");
+	clear_button_background(dropdown);
 	/* a row is as high as its view wants (AOSP's ListPopupWindow measures the drop-down views): with the
 	 * default GTK_SCROLL_MINIMUM the list gives each row its minimum height, which is 0 for a view */
 	GtkWidget *list_view = find_list_view(dropdown);
-	if (list_view)
+	if (list_view) {
 		gtk_scrollable_set_vscroll_policy(GTK_SCROLLABLE(list_view), GTK_SCROLL_NATURAL);
+		/* and the popup as wide as its widest row, also below a narrower spinner */
+		GtkWidget *scroller = gtk_widget_get_ancestor(list_view, GTK_TYPE_SCROLLED_WINDOW);
+		if (scroller)
+			gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(scroller), TRUE);
+	}
 	return _INTPTR(dropdown);
 }
 
@@ -176,29 +198,14 @@ JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setSelection(JNIEnv *
 	gtk_drop_down_set_selected(GTK_DROP_DOWN(_PTR(widget_ptr)), position < 0 ? GTK_INVALID_LIST_POSITION : position);
 }
 
-/* the view's background is drawn by its WrapperWidget (the View natives work on the GtkDropDown, whose parent is
- * the wrapper); the GtkToggleButton inside the GtkDropDown would paint GTK's button background over it. The arrow and
- * the padding are the background's, too, and AbsSpinner.onMeasure() leaves no room for GTK's */
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-static void clear_button_background(GtkWidget *dropdown)
-{
-	GtkWidget *button = gtk_widget_get_first_child(dropdown);
-	gtk_drop_down_set_show_arrow(GTK_DROP_DOWN(dropdown), FALSE);
-	atl_widget_set_css(button, "atl-css-background", "background-image: none; background-color: #00000000; padding: 0; min-width: 0; min-height: 0; border: none;");
-}
-#pragma GCC diagnostic pop
-
 JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setBackgroundDrawable(JNIEnv *env, jobject this, jlong widget_ptr, jlong paintable_ptr)
 {
 	Java_android_view_View_native_1setBackgroundDrawable(env, this, widget_ptr, paintable_ptr);
-	clear_button_background(GTK_WIDGET(_PTR(widget_ptr)));
 }
 
 JNIEXPORT void JNICALL Java_android_widget_Spinner_native_1setBackgroundColor(JNIEnv *env, jobject this, jlong widget_ptr, jint color)
 {
 	Java_android_view_View_native_1setBackgroundColor(env, this, widget_ptr, color);
-	clear_button_background(GTK_WIDGET(_PTR(widget_ptr)));
 }
 
 #pragma GCC diagnostic push

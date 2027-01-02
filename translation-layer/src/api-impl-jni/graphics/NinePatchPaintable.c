@@ -4,6 +4,7 @@
 
 #include "../defines.h"
 #include "../util.h"
+#include "AndroidPaint.h"
 #include "NinePatchPaintable.h"
 
 enum {
@@ -35,8 +36,7 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 
 		graphene_rect_t rect;
 		GdkRGBA rgba;
-		if (ninepatch->filtered)
-			gtk_snapshot_push_color_matrix(snapshot, &ninepatch->color_matrix, &ninepatch->color_offset);
+		bool mask = ninepatch->filtered && color_filter_push(snapshot, &ninepatch->color_matrix, &ninepatch->color_offset);
 		for (j = 0, rect.origin.y = 0; j < chunk->numYDivs + 1; j++, rect.origin.y += rect.size.height) {
 			int ydiv_start = j ? yDivs[j - 1] : 0;
 			int ydiv_end = (j == chunk->numYDivs) ? ninepatch->height : yDivs[j];
@@ -76,7 +76,7 @@ static void ninepatch_paintable_snapshot(GdkPaintable *paintable, GdkSnapshot *s
 			}
 		}
 		if (ninepatch->filtered)
-			gtk_snapshot_pop(snapshot);
+			color_filter_pop(snapshot, &ninepatch->color_matrix, &ninepatch->color_offset, mask, &GRAPHENE_RECT_INIT(0, 0, width, height));
 	}
 	if (ninepatch->scale != 1.f)
 		gtk_snapshot_restore(snapshot);

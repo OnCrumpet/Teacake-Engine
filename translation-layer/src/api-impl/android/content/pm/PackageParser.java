@@ -1084,6 +1084,8 @@ public class PackageParser {
 				if (parsePermissionTree(pkg, res, parser, attrs, outError) == null) {
 					return null;
 				}
+			} else if (tagName.equals("queries")) {
+				parseQueries(pkg, res, parser, attrs);
 			} else if (tagName.equals("uses-permission")) {
 				if (!parseUsesPermission(pkg, res, parser, attrs, outError)) {
 					return null;
@@ -1490,6 +1492,52 @@ public class PackageParser {
 
 		XmlUtils.skipCurrentTag(parser);
 		return true;
+	}
+
+	/* AOSP ParsingPackageUtils.parseQueries() */
+	private void parseQueries(Package pkg, Resources res, XmlPullParser parser, AttributeSet attrs) throws XmlPullParserException, IOException {
+		int depth = parser.getDepth();
+		int type;
+		while ((type = parser.next()) != XmlPullParser.END_DOCUMENT && (type != XmlPullParser.END_TAG || parser.getDepth() > depth)) {
+			if (type != XmlPullParser.START_TAG || parser.getDepth() != depth + 1)
+				continue;
+			if (parser.getName().equals("package")) {
+				String name = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "name");
+				if (name != null)
+					pkg.queriesPackages.add(name);
+			} else if (parser.getName().equals("provider")) {
+				String authorities = attrs.getAttributeValue("http://schemas.android.com/apk/res/android", "authorities");
+				if (authorities != null)
+					pkg.queriesProviders.addAll(java.util.Arrays.asList(authorities.split(";")));
+			} else if (parser.getName().equals("intent")) {
+				Intent intent = queriedIntent(parser, attrs);
+				if (intent.getAction() != null)
+					pkg.queriesIntents.add(intent);
+			}
+		}
+	}
+
+	private static Intent queriedIntent(XmlPullParser parser, AttributeSet attrs) throws XmlPullParserException, IOException {
+		final String android = "http://schemas.android.com/apk/res/android";
+		Intent intent = new Intent();
+		String mime = null, scheme = null, host = null;
+		int depth = parser.getDepth();
+		int type;
+		while ((type = parser.next()) != XmlPullParser.END_DOCUMENT && (type != XmlPullParser.END_TAG || parser.getDepth() > depth)) {
+			if (type != XmlPullParser.START_TAG)
+				continue;
+			if (parser.getName().equals("action")) {
+				intent.setAction(attrs.getAttributeValue(android, "name"));
+			} else if (parser.getName().equals("category")) {
+				intent.addCategory(attrs.getAttributeValue(android, "name"));
+			} else if (parser.getName().equals("data")) {
+				mime = attrs.getAttributeValue(android, "mimeType");
+				scheme = attrs.getAttributeValue(android, "scheme");
+				host = attrs.getAttributeValue(android, "host");
+			}
+		}
+		android.net.Uri data = scheme == null ? null : new android.net.Uri.Builder().scheme(scheme).authority(host).path("/*").build();
+		return data == null && mime == null ? intent : intent.setDataAndType(data, mime);
 	}
 
 	private static String buildClassName(String pkg, CharSequence clsSeq,
@@ -3354,6 +3402,7 @@ public class PackageParser {
 			s.info.permission = str.length() > 0 ? str.toString().intern() : null;
 		}
 
+		s.info.mForegroundServiceType = sa.getInt(com.android.internal.R.styleable.AndroidManifestService_foregroundServiceType, 0);
 		s.info.flags = 0;
 		if (sa.getBoolean(
 			com.android.internal.R.styleable.AndroidManifestService_stopWithTask,
@@ -3664,6 +3713,11 @@ public class PackageParser {
 		public final ArrayList<Boolean> requestedPermissionsRequired = new ArrayList<Boolean>();
 		/* requested with usesPermissionFlags="neverForLocation" */
 		public final java.util.HashSet<String> requestedPermissionsNeverForLocation = new java.util.HashSet<String>();
+
+		/* <queries>: the other apps it sees (ATLLoadedAppManager) */
+		public final java.util.HashSet<String> queriesPackages = new java.util.HashSet<String>();
+		public final ArrayList<Intent> queriesIntents = new ArrayList<Intent>(0);
+		public final java.util.HashSet<String> queriesProviders = new java.util.HashSet<String>();
 
 		public ArrayList<String> protectedBroadcasts;
 

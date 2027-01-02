@@ -6,6 +6,9 @@
 #include <jni.h>
 #include <pango/pango.h>
 
+/* of util.h, which needs a header that is made from the Java code; the text library is built without it */
+gboolean atl_draws_with_cairo(void);
+
 /* a color filter as the 4x5 matrix of an android.graphics.ColorMatrix (ColorFilter.toMatrix()), for GSK. graphene
  * multiplies a row vector from the left: the rows of the Android matrix are columns there. */
 static inline void color_filter_from_matrix(const float m[20], graphene_matrix_t *color_matrix, graphene_vec4_t *color_offset)
@@ -16,6 +19,45 @@ static inline void color_filter_from_matrix(const float m[20], graphene_matrix_t
 			values[in * 4 + out] = m[out * 5 + in];
 	graphene_matrix_init_from_float(color_matrix, values);
 	graphene_vec4_init(color_offset, m[4] / 255.f, m[9] / 255.f, m[14] / 255.f, m[19] / 255.f);
+}
+
+/* whether the filter gives everything one color and keeps its transparency, as tints do (PorterDuff SRC_IN) */
+static inline bool color_filter_is_tint(const graphene_matrix_t *color_matrix, const graphene_vec4_t *color_offset, GdkRGBA *tint)
+{
+	for (int in = 0; in < 4; in++)
+		for (int out = 0; out < 4; out++)
+			if ((in != 3 || out != 3) && graphene_matrix_get_value(color_matrix, in, out) != 0)
+				return false;
+	if (graphene_vec4_get_w(color_offset) != 0)
+		return false;
+	*tint = (GdkRGBA){CLAMP(graphene_vec4_get_x(color_offset), 0, 1), CLAMP(graphene_vec4_get_y(color_offset), 0, 1),
+	                  CLAMP(graphene_vec4_get_z(color_offset), 0, 1), CLAMP(graphene_matrix_get_value(color_matrix, 3, 3), 0, 1)};
+	return true;
+}
+
+/* GTK's cairo renderer calculates a color matrix slowly, pixel by pixel: the tints of the icons and switches of a page
+ * took a third of the time while it scrolled. Where it draws, a tint is a color behind the picture as its mask.
+ * color_filter_push() gives what color_filter_pop() needs; bounds: around all that was drawn in between. */
+static inline bool color_filter_push(GtkSnapshot *snapshot, const graphene_matrix_t *color_matrix, const graphene_vec4_t *color_offset)
+{
+	GdkRGBA tint;
+	bool mask = atl_draws_with_cairo() && color_filter_is_tint(color_matrix, color_offset, &tint);
+	if (mask)
+		gtk_snapshot_push_mask(snapshot, GSK_MASK_MODE_ALPHA);
+	else
+		gtk_snapshot_push_color_matrix(snapshot, color_matrix, color_offset);
+	return mask;
+}
+
+static inline void color_filter_pop(GtkSnapshot *snapshot, const graphene_matrix_t *color_matrix, const graphene_vec4_t *color_offset, bool mask, const graphene_rect_t *bounds)
+{
+	gtk_snapshot_pop(snapshot);
+	if (!mask)
+		return;
+	GdkRGBA tint;
+	color_filter_is_tint(color_matrix, color_offset, &tint);
+	gtk_snapshot_append_color(snapshot, &tint, bounds);
+	gtk_snapshot_pop(snapshot);
 }
 
 void atl_font_padding(PangoFont *font, float *top, float *bottom);

@@ -22,6 +22,8 @@ int64_t atl_vsync_next(int64_t last, int64_t due, double phase);
 /* around the main thread's calls of the app that may wait for a lock which the app's render thread holds in
  * eglSwapBuffers() (egl.c) */
 void atl_main_thread_in_app(bool in_app);
+/* since when it is (g_get_monotonic_time()), or 0; on any thread */
+int64_t atl_main_thread_in_app_since(void);
 
 /* on the main thread: what the app has drawn goes to its widgets now (egl.c) */
 void atl_show_frames(void);

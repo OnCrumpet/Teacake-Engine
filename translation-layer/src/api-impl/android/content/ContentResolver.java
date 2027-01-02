@@ -226,6 +226,10 @@ public class ContentResolver {
 		synchronized (sObservations) {
 			sObservations.add(new Observation(uri, notifyForDescendants, observer));
 		}
+		if (android.provider.MediaStore.AUTHORITY.equals(uri.getAuthority()))
+			android.atl.ATLMediaContentProvider.watch();
+		else
+			android.atl.ATLPartner.observe(uri, notifyForDescendants, observer);
 	}
 	public final void unregisterContentObserver(ContentObserver observer) {
 		if (observer == null)
@@ -233,6 +237,7 @@ public class ContentResolver {
 		synchronized (sObservations) {
 			sObservations.removeIf(o -> o.observer == observer);
 		}
+		android.atl.ATLPartner.unobserve(observer);
 	}
 
 	/* the path of a URI with its authority first, as ObserverNode walks it */
@@ -565,10 +570,14 @@ public class ContentResolver {
 
 	public String getType(Uri uri) {
 		ContentProvider provider = providerFor(uri.getAuthority());
-		if (provider != null)
-			return provider.getType(uri);
-		else
+		if (provider == null)
 			return null;
+		try {
+			return provider.getType(uri);
+		} catch (Exception e) { // AOSP only logs it too
+			Log.w("ContentResolver", "Failed to get type for: " + uri + " (" + e.getMessage() + ")");
+			return null;
+		}
 	}
 
 	public final int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {

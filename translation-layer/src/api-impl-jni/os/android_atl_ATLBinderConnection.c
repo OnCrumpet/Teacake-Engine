@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -275,4 +276,46 @@ JNIEXPORT jint JNICALL Java_android_atl_ATLBinderConnection_nativeWaitPid(JNIEnv
 		ret = waitpid(pid, &status, 0);
 	} while (ret < 0 && errno == EINTR);
 	return ret < 0 ? -errno : status;
+}
+
+/* a request to the app starter over its relay's socket (apk_starter/isolation.py), with a file descriptor: its answer,
+ * or -errno. Waits as long as the starter needs, which may ask the user */
+JNIEXPORT jint JNICALL Java_android_atl_ATLBinderConnection_nativeRelay(JNIEnv *env, jclass this, jstring path, jbyteArray request, jint passed_fd)
+{
+	struct sockaddr_un address = {.sun_family = AF_UNIX};
+	const char *path_chars = (*env)->GetStringUTFChars(env, path, NULL);
+	gboolean fits = strlen(path_chars) < sizeof(address.sun_path);
+	if (fits)
+		strcpy(address.sun_path, path_chars);
+	(*env)->ReleaseStringUTFChars(env, path, path_chars);
+	if (!fits)
+		return -ENAMETOOLONG;
+	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (s < 0)
+		return -errno;
+	ssize_t ret;
+	do {
+		ret = connect(s, (struct sockaddr *)&address, sizeof(address));
+	} while (ret < 0 && errno == EINTR);
+	if (ret < 0) {
+		int err = errno;
+		close(s);
+		return -err;
+	}
+	jintArray fds = (*env)->NewIntArray(env, 1);
+	(*env)->SetIntArrayRegion(env, fds, 0, 1, &passed_fd);
+	jint sent = Java_android_atl_ATLBinderConnection_nativeSend(env, this, s, request, fds);
+	(*env)->DeleteLocalRef(env, fds);
+	int32_t answer = -EPIPE;
+	size_t got = 0;
+	while (sent == 0 && got < sizeof(answer)) {
+		ret = recv(s, (char *)&answer + got, sizeof(answer) - got, 0);
+		if (ret < 0 && errno == EINTR)
+			continue;
+		if (ret <= 0)
+			break;
+		got += ret;
+	}
+	close(s);
+	return sent < 0 ? sent : got == sizeof(answer) ? answer : -EPIPE;
 }

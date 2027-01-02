@@ -1,13 +1,13 @@
 /*
- * ETC2 and EAC textures for Vulkan on graphics cards that can't read them, which are nearly all of a PC. Every Android
- * device with Vulkan has them, and apps bring their pictures in nothing else (Godot 4 shows nothing without). With
- * OpenGL ES the driver does the same itself, as ES 3.0 requires the format.
+ * ASTC, ETC2 and EAC textures for Vulkan on graphics cards that can't read them, which are nearly all of a PC. Every
+ * Android device with Vulkan has them, and apps bring their pictures in nothing else (Godot 4 shows nothing without,
+ * Unity and Unreal games mostly have ASTC only). With OpenGL ES the driver does the same itself.
  *
  * The card gets an image of an ordinary format of the same size (RGBA8, R16, R16G16); the texels are decoded when
  * vkCmdCopyBufferToImage() is recorded, from the memory the app wrote them to, into a buffer of ours, which lives until
  * the command buffer is reset. Known limits: an app that fills the buffer only after recording the copy gets the
  * old contents, and one that fills it with the graphics card gets nothing if its memory isn't visible to the CPU.
- */
+ * HDR ASTC (VK_EXT_texture_compression_astc_hdr) is not announced. */
 
 #include <stdio.h>
 #include <string.h>
@@ -16,16 +16,23 @@
 
 #include <glib.h>
 
-#include "etc2_decode.h"
-#include "vulkan_etc2.h"
+#include "block_decode.h"
+#include "vulkan_textures.h"
 
 #define CHUNK_SIZE (4 * 1024 * 1024)
+
+struct device {
+	VkPhysicalDevice pdev;
+	unsigned lacks;
+};
 
 struct memory {
 	VkDevice device;
 	VkDeviceSize size;
 	gboolean host_visible;
-	uint8_t *map; /* address of offset 0 while the app has it mapped */
+	/* address of offset 0. Mapped at the first need and kept, as the decoder reads in other threads than the one in
+	 * which the app maps and unmaps it */
+	uint8_t *map;
 };
 
 struct buffer {
@@ -34,7 +41,7 @@ struct buffer {
 };
 
 struct image {
-	enum etc2_kind kind;
+	struct block_format format;
 	uint32_t layers;
 	VkExtent3D extent;
 };
@@ -54,19 +61,33 @@ struct commands {
 };
 
 static GMutex lock; /* for all of the following */
-static GHashTable *devices;  /* VkDevice -> VkPhysicalDevice, those that need this */
+static GHashTable *devices;  /* VkDevice -> struct device, those that need this */
 static GHashTable *memories; /* VkDeviceMemory -> struct memory */
 static GHashTable *buffers;  /* VkBuffer -> struct buffer */
-static GHashTable *images;   /* VkImage -> struct image, those with an ETC2 format */
+static GHashTable *images;   /* VkImage -> struct image, those with a format the card lacks */
 static GHashTable *command_buffers; /* VkCommandBuffer -> struct commands */
 
-static gboolean format_kind(VkFormat format, enum etc2_kind *kind, VkFormat *replacement)
+/* what a graphics card may lack */
+#define LACKS_ETC2 1
+#define LACKS_ASTC 2
+
+/* the description of a format that is among those a card lacks, and the one it gets instead */
+static gboolean emulated_format(unsigned lacks, VkFormat format, struct block_format *block, VkFormat *replacement)
 {
+	if ((lacks & LACKS_ASTC) && format >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK) {
+		static const uint8_t sizes[14][2] = {{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}};
+		unsigned i = format - VK_FORMAT_ASTC_4x4_UNORM_BLOCK; /* UNORM and SRGB in turns */
+		*block = (struct block_format){.astc = TRUE, .srgb = i & 1, .width = sizes[i / 2][0], .height = sizes[i / 2][1]};
+		*replacement = i & 1 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+		return TRUE;
+	}
+	if (!(lacks & LACKS_ETC2))
+		return FALSE;
 	switch (format) {
-#define FORMAT(etc, k, host)               \
-	case VK_FORMAT_##etc##_BLOCK:      \
-		*kind = k;                 \
-		*replacement = VK_FORMAT_##host; \
+#define FORMAT(etc, k, host)                                                          \
+	case VK_FORMAT_##etc##_BLOCK:                                                 \
+		*block = (struct block_format){.kind = k, .width = 4, .height = 4};   \
+		*replacement = VK_FORMAT_##host;                                      \
 		return TRUE;
 		FORMAT(ETC2_R8G8B8_UNORM, ETC2_RGB, R8G8B8A8_UNORM)
 		FORMAT(ETC2_R8G8B8_SRGB, ETC2_RGB, R8G8B8A8_SRGB)
@@ -84,27 +105,28 @@ static gboolean format_kind(VkFormat format, enum etc2_kind *kind, VkFormat *rep
 	}
 }
 
-static VkFormat host_format(VkFormat format)
+static VkFormat host_format(unsigned lacks, VkFormat format)
 {
-	enum etc2_kind kind;
+	struct block_format block;
 	VkFormat replacement;
-	return format_kind(format, &kind, &replacement) ? replacement : format;
+	return emulated_format(lacks, format, &block, &replacement) ? replacement : format;
 }
 
-/* whether a graphics card needs this; asked rarely (vkCreateDevice(), vkGetPhysicalDevice…()) */
-static gboolean lacks_etc2(VkPhysicalDevice pdev)
+static unsigned card_lacks(VkPhysicalDevice pdev)
 {
 	VkPhysicalDeviceFeatures features;
 	vkGetPhysicalDeviceFeatures(pdev, &features);
-	return !features.textureCompressionETC2;
+	return (features.textureCompressionETC2 ? 0 : LACKS_ETC2) | (features.textureCompressionASTC_LDR ? 0 : LACKS_ASTC);
 }
 
-static gboolean emulated(VkDevice device)
+/* what the card of a device lacks; 0 for a device that doesn't need this */
+static unsigned device_lacks(VkDevice device)
 {
 	g_mutex_lock(&lock);
-	gboolean found = devices && g_hash_table_contains(devices, device);
+	struct device *entry = devices ? g_hash_table_lookup(devices, device) : NULL;
+	unsigned lacks = entry ? entry->lacks : 0;
 	g_mutex_unlock(&lock);
-	return found;
+	return lacks;
 }
 
 static const void *find_struct(const void *next, VkStructureType type)
@@ -117,25 +139,25 @@ static const void *find_struct(const void *next, VkStructureType type)
 
 /* --- what the graphics card can do --- */
 
-static void etc2_vkGetPhysicalDeviceFeatures(VkPhysicalDevice pdev, VkPhysicalDeviceFeatures *features)
+static void tex_vkGetPhysicalDeviceFeatures(VkPhysicalDevice pdev, VkPhysicalDeviceFeatures *features)
 {
 	vkGetPhysicalDeviceFeatures(pdev, features);
-	features->textureCompressionETC2 = VK_TRUE;
+	features->textureCompressionETC2 = features->textureCompressionASTC_LDR = VK_TRUE;
 }
 
-static void etc2_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pdev, VkPhysicalDeviceFeatures2 *features)
+static void tex_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pdev, VkPhysicalDeviceFeatures2 *features)
 {
 	vkGetPhysicalDeviceFeatures2(pdev, features);
-	features->features.textureCompressionETC2 = VK_TRUE;
+	features->features.textureCompressionETC2 = features->features.textureCompressionASTC_LDR = VK_TRUE;
 }
 
 /* a compressed texture can be read and copied, and nothing else */
 #define TEXTURE_FEATURES (VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT)
 
-static void etc2_vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice pdev, VkFormat format, VkFormatProperties *properties)
+static void tex_vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice pdev, VkFormat format, VkFormatProperties *properties)
 {
-	VkFormat host = host_format(format);
-	if (host == format || !lacks_etc2(pdev)) {
+	VkFormat host = host_format(card_lacks(pdev), format);
+	if (host == format) {
 		vkGetPhysicalDeviceFormatProperties(pdev, format, properties);
 		return;
 	}
@@ -145,10 +167,10 @@ static void etc2_vkGetPhysicalDeviceFormatProperties(VkPhysicalDevice pdev, VkFo
 	properties->bufferFeatures = 0;
 }
 
-static void etc2_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice pdev, VkFormat format, VkFormatProperties2 *properties)
+static void tex_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice pdev, VkFormat format, VkFormatProperties2 *properties)
 {
-	VkFormat host = host_format(format);
-	if (host == format || !lacks_etc2(pdev)) {
+	VkFormat host = host_format(card_lacks(pdev), format);
+	if (host == format) {
 		vkGetPhysicalDeviceFormatProperties2(pdev, format, properties);
 		return;
 	}
@@ -168,10 +190,10 @@ static void etc2_vkGetPhysicalDeviceFormatProperties2(VkPhysicalDevice pdev, VkF
 /* these need a compressed format */
 #define BLOCK_FLAGS VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT
 
-static VkResult etc2_vkGetPhysicalDeviceImageFormatProperties(VkPhysicalDevice pdev, VkFormat format, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags, VkImageFormatProperties *properties)
+static VkResult tex_vkGetPhysicalDeviceImageFormatProperties(VkPhysicalDevice pdev, VkFormat format, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage, VkImageCreateFlags flags, VkImageFormatProperties *properties)
 {
-	VkFormat host = host_format(format);
-	if (host != format && lacks_etc2(pdev)) {
+	VkFormat host = host_format(card_lacks(pdev), format);
+	if (host != format) {
 		if (tiling != VK_IMAGE_TILING_OPTIMAL || (usage & ~TEXTURE_USAGE)) {
 			memset(properties, 0, sizeof(*properties));
 			return VK_ERROR_FORMAT_NOT_SUPPORTED;
@@ -189,7 +211,7 @@ struct format_list {
 	VkFormat *replaced;
 };
 
-static void replace_format_list(const void *next, struct format_list *list)
+static void replace_format_list(unsigned lacks, const void *next, struct format_list *list)
 {
 	list->info = (VkImageFormatListCreateInfo *)find_struct(next, VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO);
 	if (!list->info)
@@ -197,7 +219,7 @@ static void replace_format_list(const void *next, struct format_list *list)
 	list->original = list->info->pViewFormats;
 	list->replaced = g_new(VkFormat, list->info->viewFormatCount + 1);
 	for (uint32_t i = 0; i < list->info->viewFormatCount; i++)
-		list->replaced[i] = host_format(list->original[i]);
+		list->replaced[i] = host_format(lacks, list->original[i]);
 	list->info->pViewFormats = list->replaced;
 }
 
@@ -209,10 +231,11 @@ static void restore_format_list(struct format_list *list)
 	g_free(list->replaced);
 }
 
-static VkResult etc2_vkGetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice pdev, const VkPhysicalDeviceImageFormatInfo2 *info, VkImageFormatProperties2 *properties)
+static VkResult tex_vkGetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice pdev, const VkPhysicalDeviceImageFormatInfo2 *info, VkImageFormatProperties2 *properties)
 {
-	VkFormat host = host_format(info->format);
-	if (host == info->format || !lacks_etc2(pdev))
+	unsigned lacks = card_lacks(pdev);
+	VkFormat host = host_format(lacks, info->format);
+	if (host == info->format)
 		return vkGetPhysicalDeviceImageFormatProperties2(pdev, info, properties);
 	if (info->tiling != VK_IMAGE_TILING_OPTIMAL || (info->usage & ~TEXTURE_USAGE)) {
 		memset(&properties->imageFormatProperties, 0, sizeof(properties->imageFormatProperties));
@@ -222,7 +245,7 @@ static VkResult etc2_vkGetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice 
 	struct format_list list;
 	host_info.format = host;
 	host_info.flags &= ~BLOCK_FLAGS;
-	replace_format_list(info->pNext, &list);
+	replace_format_list(lacks, info->pNext, &list);
 	VkResult ret = vkGetPhysicalDeviceImageFormatProperties2(pdev, &host_info, properties);
 	restore_format_list(&list);
 	return ret;
@@ -230,20 +253,31 @@ static VkResult etc2_vkGetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice 
 
 /* --- devices --- */
 
-void etc2_prepare_device(VkPhysicalDevice pdev, VkDeviceCreateInfo *info, struct etc2_device_info *saved)
+static void without_textures(unsigned lacks, VkPhysicalDeviceFeatures *features)
 {
-	saved->feature = NULL;
-	if (!lacks_etc2(pdev))
+	if (lacks & LACKS_ETC2)
+		features->textureCompressionETC2 = VK_FALSE;
+	if (lacks & LACKS_ASTC)
+		features->textureCompressionASTC_LDR = VK_FALSE;
+}
+
+void texture_prepare_device(VkPhysicalDevice pdev, VkDeviceCreateInfo *info, struct texture_device_info *saved)
+{
+	unsigned lacks = card_lacks(pdev);
+	saved->features2 = NULL;
+	if (!lacks)
 		return;
 	if (info->pEnabledFeatures) {
 		saved->features = *info->pEnabledFeatures;
-		saved->features.textureCompressionETC2 = VK_FALSE;
+		without_textures(lacks, &saved->features);
 		info->pEnabledFeatures = &saved->features;
 	}
 	VkPhysicalDeviceFeatures2 *features2 = (VkPhysicalDeviceFeatures2 *)find_struct(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2);
-	if (features2 && features2->features.textureCompressionETC2) {
-		saved->feature = &features2->features.textureCompressionETC2;
-		*saved->feature = VK_FALSE;
+	if (features2) {
+		saved->features2 = &features2->features;
+		saved->features2_etc2 = features2->features.textureCompressionETC2;
+		saved->features2_astc = features2->features.textureCompressionASTC_LDR;
+		without_textures(lacks, &features2->features);
 	}
 }
 
@@ -254,21 +288,27 @@ static void free_commands(gpointer data)
 	g_free(commands);
 }
 
-void etc2_device_created(VkPhysicalDevice pdev, const struct etc2_device_info *saved, VkResult result, VkDevice device)
+void texture_device_created(VkPhysicalDevice pdev, const struct texture_device_info *saved, VkResult result, VkDevice device)
 {
-	if (saved->feature)
-		*saved->feature = VK_TRUE;
-	if (result != VK_SUCCESS || !lacks_etc2(pdev))
+	if (saved->features2) {
+		saved->features2->textureCompressionETC2 = saved->features2_etc2;
+		saved->features2->textureCompressionASTC_LDR = saved->features2_astc;
+	}
+	unsigned lacks = card_lacks(pdev);
+	if (result != VK_SUCCESS || !lacks)
 		return;
+	struct device *entry = g_new(struct device, 1);
+	entry->pdev = pdev;
+	entry->lacks = lacks;
 	g_mutex_lock(&lock);
 	if (!devices) {
-		devices = g_hash_table_new(NULL, NULL);
+		devices = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 		memories = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 		buffers = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 		images = g_hash_table_new_full(NULL, NULL, NULL, g_free);
 		command_buffers = g_hash_table_new_full(NULL, NULL, NULL, free_commands);
 	}
-	g_hash_table_insert(devices, device, pdev);
+	g_hash_table_replace(devices, device, entry);
 	g_mutex_unlock(&lock);
 }
 
@@ -304,9 +344,9 @@ static void release_pool(VkDevice device, VkCommandPool pool, gboolean forget)
 }
 
 /* before the host's vkDestroyDevice() */
-void etc2_device_destroyed(VkDevice device)
+void texture_device_destroyed(VkDevice device)
 {
-	if (!emulated(device))
+	if (!device_lacks(device))
 		return;
 	release_pool(device, VK_NULL_HANDLE, TRUE);
 	g_mutex_lock(&lock);
@@ -316,24 +356,24 @@ void etc2_device_destroyed(VkDevice device)
 
 /* --- where the app's texels are --- */
 
-static VkResult etc2_vkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *allocator, VkDeviceMemory *memory)
+static VkResult tex_vkAllocateMemory(VkDevice device, const VkMemoryAllocateInfo *info, const VkAllocationCallbacks *allocator, VkDeviceMemory *memory)
 {
 	VkResult ret = vkAllocateMemory(device, info, allocator, memory);
-	if (ret != VK_SUCCESS || !emulated(device))
+	if (ret != VK_SUCCESS || !device_lacks(device))
 		return ret;
 	VkPhysicalDeviceMemoryProperties properties;
 	struct memory *entry = g_new0(struct memory, 1);
 	entry->device = device;
 	entry->size = info->allocationSize;
 	g_mutex_lock(&lock);
-	vkGetPhysicalDeviceMemoryProperties(g_hash_table_lookup(devices, device), &properties);
+	vkGetPhysicalDeviceMemoryProperties(((struct device *)g_hash_table_lookup(devices, device))->pdev, &properties);
 	entry->host_visible = properties.memoryTypes[info->memoryTypeIndex].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 	g_hash_table_replace(memories, *memory, entry);
 	g_mutex_unlock(&lock);
 	return ret;
 }
 
-static void etc2_vkFreeMemory(VkDevice device, VkDeviceMemory memory, const VkAllocationCallbacks *allocator)
+static void tex_vkFreeMemory(VkDevice device, VkDeviceMemory memory, const VkAllocationCallbacks *allocator)
 {
 	g_mutex_lock(&lock);
 	if (memories && memory)
@@ -342,40 +382,50 @@ static void etc2_vkFreeMemory(VkDevice device, VkDeviceMemory memory, const VkAl
 	vkFreeMemory(device, memory, allocator);
 }
 
-/* under the lock: the decoder may be mapping the same memory in another thread */
-static VkResult etc2_vkMapMemory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size, VkMemoryMapFlags flags, void **data)
+/* `lock` is held; NULL if the CPU can't read it */
+static uint8_t *map_memory(VkDeviceMemory handle, struct memory *memory)
 {
-	g_mutex_lock(&lock);
-	VkResult ret = vkMapMemory(device, memory, offset, size, flags, data);
-	struct memory *entry = memories ? g_hash_table_lookup(memories, memory) : NULL;
-	if (ret == VK_SUCCESS && entry)
-		entry->map = (uint8_t *)*data - offset;
-	g_mutex_unlock(&lock);
-	return ret;
+	void *data;
+	if (!memory->map && memory->host_visible && vkMapMemory(memory->device, handle, 0, VK_WHOLE_SIZE, 0, &data) == VK_SUCCESS)
+		memory->map = data;
+	return memory->map;
 }
 
-static void etc2_vkUnmapMemory(VkDevice device, VkDeviceMemory memory)
+static VkResult tex_vkMapMemory(VkDevice device, VkDeviceMemory memory, VkDeviceSize offset, VkDeviceSize size, VkMemoryMapFlags flags, void **data)
 {
 	g_mutex_lock(&lock);
 	struct memory *entry = memories ? g_hash_table_lookup(memories, memory) : NULL;
-	if (entry)
-		entry->map = NULL;
-	vkUnmapMemory(device, memory);
+	uint8_t *map = entry ? map_memory(memory, entry) : NULL;
 	g_mutex_unlock(&lock);
-}
-
-static VkResult etc2_vkMapMemory2KHR(VkDevice device, const VkMemoryMapInfoKHR *info, void **data)
-{
-	return etc2_vkMapMemory(device, info->memory, info->offset, info->size, info->flags, data);
-}
-
-static VkResult etc2_vkUnmapMemory2KHR(VkDevice device, const VkMemoryUnmapInfoKHR *info)
-{
-	etc2_vkUnmapMemory(device, info->memory);
+	if (entry && !map)
+		return VK_ERROR_MEMORY_MAP_FAILED;
+	if (!entry)
+		return vkMapMemory(device, memory, offset, size, flags, data);
+	*data = map + offset;
 	return VK_SUCCESS;
 }
 
-static VkResult etc2_vkBindBufferMemory(VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize offset)
+static void tex_vkUnmapMemory(VkDevice device, VkDeviceMemory memory)
+{
+	g_mutex_lock(&lock);
+	gboolean known = memories && g_hash_table_contains(memories, memory);
+	g_mutex_unlock(&lock);
+	if (!known)
+		vkUnmapMemory(device, memory);
+}
+
+static VkResult tex_vkMapMemory2KHR(VkDevice device, const VkMemoryMapInfoKHR *info, void **data)
+{
+	return tex_vkMapMemory(device, info->memory, info->offset, info->size, info->flags, data);
+}
+
+static VkResult tex_vkUnmapMemory2KHR(VkDevice device, const VkMemoryUnmapInfoKHR *info)
+{
+	tex_vkUnmapMemory(device, info->memory);
+	return VK_SUCCESS;
+}
+
+static VkResult tex_vkBindBufferMemory(VkDevice device, VkBuffer buffer, VkDeviceMemory memory, VkDeviceSize offset)
 {
 	VkResult ret = vkBindBufferMemory(device, buffer, memory, offset);
 	g_mutex_lock(&lock);
@@ -389,18 +439,18 @@ static VkResult etc2_vkBindBufferMemory(VkDevice device, VkBuffer buffer, VkDevi
 	return ret;
 }
 
-static VkResult etc2_vkBindBufferMemory2(VkDevice device, uint32_t count, const VkBindBufferMemoryInfo *infos)
+static VkResult tex_vkBindBufferMemory2(VkDevice device, uint32_t count, const VkBindBufferMemoryInfo *infos)
 {
 	VkResult ret = VK_SUCCESS;
 	for (uint32_t i = 0; i < count; i++) {
-		VkResult result = etc2_vkBindBufferMemory(device, infos[i].buffer, infos[i].memory, infos[i].memoryOffset);
+		VkResult result = tex_vkBindBufferMemory(device, infos[i].buffer, infos[i].memory, infos[i].memoryOffset);
 		if (result != VK_SUCCESS)
 			ret = result;
 	}
 	return ret;
 }
 
-static void etc2_vkDestroyBuffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks *allocator)
+static void tex_vkDestroyBuffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks *allocator)
 {
 	g_mutex_lock(&lock);
 	if (buffers && buffer)
@@ -411,22 +461,23 @@ static void etc2_vkDestroyBuffer(VkDevice device, VkBuffer buffer, const VkAlloc
 
 /* --- images --- */
 
-static VkResult etc2_vkCreateImage(VkDevice device, const VkImageCreateInfo *info, const VkAllocationCallbacks *allocator, VkImage *image)
+static VkResult tex_vkCreateImage(VkDevice device, const VkImageCreateInfo *info, const VkAllocationCallbacks *allocator, VkImage *image)
 {
-	enum etc2_kind kind;
+	struct block_format format;
 	VkFormat host;
-	if (!format_kind(info->format, &kind, &host) || !emulated(device))
+	unsigned lacks = device_lacks(device);
+	if (!emulated_format(lacks, info->format, &format, &host))
 		return vkCreateImage(device, info, allocator, image);
 	VkImageCreateInfo host_info = *info;
 	struct format_list list;
 	host_info.format = host;
 	host_info.flags &= ~BLOCK_FLAGS;
-	replace_format_list(info->pNext, &list);
+	replace_format_list(lacks, info->pNext, &list);
 	VkResult ret = vkCreateImage(device, &host_info, allocator, image);
 	restore_format_list(&list);
 	if (ret == VK_SUCCESS) {
 		struct image *entry = g_new(struct image, 1);
-		entry->kind = kind;
+		entry->format = format;
 		entry->layers = info->arrayLayers;
 		entry->extent = info->extent;
 		g_mutex_lock(&lock);
@@ -436,7 +487,7 @@ static VkResult etc2_vkCreateImage(VkDevice device, const VkImageCreateInfo *inf
 	return ret;
 }
 
-static void etc2_vkDestroyImage(VkDevice device, VkImage image, const VkAllocationCallbacks *allocator)
+static void tex_vkDestroyImage(VkDevice device, VkImage image, const VkAllocationCallbacks *allocator)
 {
 	g_mutex_lock(&lock);
 	if (images && image)
@@ -445,23 +496,24 @@ static void etc2_vkDestroyImage(VkDevice device, VkImage image, const VkAllocati
 	vkDestroyImage(device, image, allocator);
 }
 
-static VkResult etc2_vkCreateImageView(VkDevice device, const VkImageViewCreateInfo *info, const VkAllocationCallbacks *allocator, VkImageView *view)
+static VkResult tex_vkCreateImageView(VkDevice device, const VkImageViewCreateInfo *info, const VkAllocationCallbacks *allocator, VkImageView *view)
 {
-	VkFormat host = host_format(info->format);
-	if (host == info->format || !emulated(device))
+	VkFormat host = host_format(device_lacks(device), info->format);
+	if (host == info->format)
 		return vkCreateImageView(device, info, allocator, view);
 	VkImageViewCreateInfo host_info = *info;
 	host_info.format = host;
 	return vkCreateImageView(device, &host_info, allocator, view);
 }
 
-static void etc2_vkGetDeviceImageMemoryRequirements(VkDevice device, const VkDeviceImageMemoryRequirements *info, VkMemoryRequirements2 *requirements)
+static void tex_vkGetDeviceImageMemoryRequirements(VkDevice device, const VkDeviceImageMemoryRequirements *info, VkMemoryRequirements2 *requirements)
 {
 	PFN_vkGetDeviceImageMemoryRequirements host_function = (PFN_vkGetDeviceImageMemoryRequirements)vkGetDeviceProcAddr(device, "vkGetDeviceImageMemoryRequirements");
 	if (!host_function)
 		host_function = (PFN_vkGetDeviceImageMemoryRequirements)vkGetDeviceProcAddr(device, "vkGetDeviceImageMemoryRequirementsKHR");
-	VkFormat host = host_format(info->pCreateInfo->format);
-	if (host == info->pCreateInfo->format || !emulated(device)) {
+	unsigned lacks = device_lacks(device);
+	VkFormat host = host_format(lacks, info->pCreateInfo->format);
+	if (host == info->pCreateInfo->format) {
 		host_function(device, info, requirements);
 		return;
 	}
@@ -471,17 +523,17 @@ static void etc2_vkGetDeviceImageMemoryRequirements(VkDevice device, const VkDev
 	image_info.format = host;
 	image_info.flags &= ~BLOCK_FLAGS;
 	host_info.pCreateInfo = &image_info;
-	replace_format_list(image_info.pNext, &list);
+	replace_format_list(lacks, image_info.pNext, &list);
 	host_function(device, &host_info, requirements);
 	restore_format_list(&list);
 }
 
 /* --- command buffers --- */
 
-static VkResult etc2_vkAllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *out)
+static VkResult tex_vkAllocateCommandBuffers(VkDevice device, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *out)
 {
 	VkResult ret = vkAllocateCommandBuffers(device, info, out);
-	if (ret != VK_SUCCESS || !emulated(device))
+	if (ret != VK_SUCCESS || !device_lacks(device))
 		return ret;
 	g_mutex_lock(&lock);
 	for (uint32_t i = 0; i < info->commandBufferCount; i++) {
@@ -507,7 +559,7 @@ static void release_command_buffer(VkCommandBuffer command_buffer, gboolean forg
 	g_mutex_unlock(&lock);
 }
 
-static void etc2_vkFreeCommandBuffers(VkDevice device, VkCommandPool pool, uint32_t count, const VkCommandBuffer *freed)
+static void tex_vkFreeCommandBuffers(VkDevice device, VkCommandPool pool, uint32_t count, const VkCommandBuffer *freed)
 {
 	for (uint32_t i = 0; i < count; i++)
 		release_command_buffer(freed[i], TRUE);
@@ -515,28 +567,28 @@ static void etc2_vkFreeCommandBuffers(VkDevice device, VkCommandPool pool, uint3
 }
 
 /* the buffers go after the reset: until then the command buffer names them */
-static VkResult etc2_vkResetCommandBuffer(VkCommandBuffer command_buffer, VkCommandBufferResetFlags flags)
+static VkResult tex_vkResetCommandBuffer(VkCommandBuffer command_buffer, VkCommandBufferResetFlags flags)
 {
 	VkResult ret = vkResetCommandBuffer(command_buffer, flags);
 	release_command_buffer(command_buffer, FALSE);
 	return ret;
 }
 
-static VkResult etc2_vkBeginCommandBuffer(VkCommandBuffer command_buffer, const VkCommandBufferBeginInfo *info)
+static VkResult tex_vkBeginCommandBuffer(VkCommandBuffer command_buffer, const VkCommandBufferBeginInfo *info)
 {
 	VkResult ret = vkBeginCommandBuffer(command_buffer, info); // resets it
 	release_command_buffer(command_buffer, FALSE);
 	return ret;
 }
 
-static VkResult etc2_vkResetCommandPool(VkDevice device, VkCommandPool pool, VkCommandPoolResetFlags flags)
+static VkResult tex_vkResetCommandPool(VkDevice device, VkCommandPool pool, VkCommandPoolResetFlags flags)
 {
 	VkResult ret = vkResetCommandPool(device, pool, flags);
 	release_pool(device, pool, FALSE);
 	return ret;
 }
 
-static void etc2_vkDestroyCommandPool(VkDevice device, VkCommandPool pool, const VkAllocationCallbacks *allocator)
+static void tex_vkDestroyCommandPool(VkDevice device, VkCommandPool pool, const VkAllocationCallbacks *allocator)
 {
 	vkDestroyCommandPool(device, pool, allocator);
 	if (pool)
@@ -555,7 +607,7 @@ static gboolean new_chunk(struct commands *commands, VkDeviceSize size, struct c
 	if (vkCreateBuffer(device, &buffer_info, NULL, &chunk->buffer) != VK_SUCCESS)
 		return FALSE;
 	vkGetBufferMemoryRequirements(device, chunk->buffer, &requirements);
-	vkGetPhysicalDeviceMemoryProperties(g_hash_table_lookup(devices, device), &properties);
+	vkGetPhysicalDeviceMemoryProperties(((struct device *)g_hash_table_lookup(devices, device))->pdev, &properties);
 	/* AOSP and the specification: there is always a type with both, for every buffer */
 	VkMemoryPropertyFlags wanted = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
 	for (uint32_t i = 0; i < properties.memoryTypeCount; i++) {
@@ -589,7 +641,7 @@ static struct chunk *get_space(struct commands *commands, VkDeviceSize size)
 	return &g_array_index(chunks, struct chunk, chunks->len - 1);
 }
 
-/* `lock` is held; decodes a region into a buffer of ours and records its copy */
+/* decodes a region into a buffer of ours and records its copy. Without `lock`, for which other threads would wait long */
 static gboolean copy_region(VkCommandBuffer command_buffer, struct commands *commands, const struct image *image, const uint8_t *src, VkDeviceSize available, VkImage dst, VkImageLayout layout, const VkBufferImageCopy *region)
 {
 	VkBufferImageCopy copy = *region;
@@ -606,20 +658,25 @@ static gboolean copy_region(VkCommandBuffer command_buffer, struct commands *com
 	if (!width || !height || !slices)
 		return TRUE;
 
-	size_t src_stride = (size_t)(((region->bufferRowLength ? region->bufferRowLength : region->imageExtent.width) + 3) / 4) * etc2_block_size(image->kind);
-	size_t src_slice = src_stride * (((region->bufferImageHeight ? region->bufferImageHeight : region->imageExtent.height) + 3) / 4);
-	size_t src_size = src_slice * (slices - 1) + src_stride * ((height + 3) / 4 - 1) + (size_t)((width + 3) / 4) * etc2_block_size(image->kind);
+	const struct block_format *format = &image->format;
+#define BLOCKS(texels, size) (((size_t)(texels) + (size) - 1) / (size))
+	size_t src_stride = BLOCKS(region->bufferRowLength ? region->bufferRowLength : region->imageExtent.width, format->width) * block_format_block_size(format);
+	size_t src_slice = src_stride * BLOCKS(region->bufferImageHeight ? region->bufferImageHeight : region->imageExtent.height, format->height);
+	size_t src_size = src_slice * (slices - 1) + src_stride * (BLOCKS(height, format->height) - 1) + BLOCKS(width, format->width) * block_format_block_size(format);
+#undef BLOCKS
 	if (region->bufferOffset > available || src_size > available - region->bufferOffset)
 		return FALSE;
 	src += region->bufferOffset;
 
-	size_t dst_stride = (size_t)width * etc2_texel_size(image->kind), dst_slice = dst_stride * height;
+	size_t dst_stride = (size_t)width * block_format_texel_size(format), dst_slice = dst_stride * height;
 	VkDeviceSize size = (dst_slice * slices + 15) & ~(VkDeviceSize)15;
+	g_mutex_lock(&lock);
 	struct chunk *chunk = get_space(commands, size);
+	g_mutex_unlock(&lock);
 	if (!chunk)
 		return FALSE;
 	for (uint32_t i = 0; i < slices; i++)
-		etc2_decode(image->kind, src + i * src_slice, src_stride, chunk->map + chunk->used + i * dst_slice, dst_stride, width, height);
+		block_decode(format, src + i * src_slice, src_stride, chunk->map + chunk->used + i * dst_slice, dst_stride, width, height);
 	copy.bufferOffset = chunk->used;
 	copy.bufferRowLength = copy.bufferImageHeight = 0;
 	copy.imageExtent.width = width;
@@ -629,42 +686,43 @@ static gboolean copy_region(VkCommandBuffer command_buffer, struct commands *com
 	return TRUE;
 }
 
-static void etc2_vkCmdCopyBufferToImage(VkCommandBuffer command_buffer, VkBuffer src, VkImage dst, VkImageLayout layout, uint32_t count, const VkBufferImageCopy *regions)
+static void tex_vkCmdCopyBufferToImage(VkCommandBuffer command_buffer, VkBuffer src, VkImage dst, VkImageLayout layout, uint32_t count, const VkBufferImageCopy *regions)
 {
 	g_mutex_lock(&lock);
-	const struct image *image = images ? g_hash_table_lookup(images, dst) : NULL;
-	struct commands *commands = image ? g_hash_table_lookup(command_buffers, command_buffer) : NULL;
+	const struct image *found = images ? g_hash_table_lookup(images, dst) : NULL;
+	struct commands *commands = found ? g_hash_table_lookup(command_buffers, command_buffer) : NULL;
 	if (!commands) {
 		g_mutex_unlock(&lock);
 		vkCmdCopyBufferToImage(command_buffer, src, dst, layout, count, regions);
 		return;
 	}
+	struct image image = *found;
 	const struct buffer *buffer = g_hash_table_lookup(buffers, src);
 	struct memory *memory = buffer ? g_hash_table_lookup(memories, buffer->memory) : NULL;
-	uint8_t *map = memory ? memory->map : NULL;
-	if (memory && !map && memory->host_visible && vkMapMemory(memory->device, buffer->memory, 0, VK_WHOLE_SIZE, 0, (void **)&map) != VK_SUCCESS)
-		map = NULL;
+	const uint8_t *map = memory ? map_memory(buffer->memory, memory) : NULL;
+	VkDeviceSize available = map ? memory->size - buffer->offset : 0;
+	if (map)
+		map += buffer->offset;
+	g_mutex_unlock(&lock);
+	/* the app may not free or change any of these while it records the copy */
 	gboolean ok = map != NULL;
 	for (uint32_t i = 0; i < count && map; i++)
-		ok &= copy_region(command_buffer, commands, image, map + buffer->offset, memory->size - buffer->offset, dst, layout, &regions[i]);
-	if (map && !memory->map)
-		vkUnmapMemory(memory->device, buffer->memory);
-	g_mutex_unlock(&lock);
+		ok &= copy_region(command_buffer, commands, &image, map, available, dst, layout, &regions[i]);
 	static gsize warned;
 	if (!ok && g_once_init_enter(&warned)) {
-		fprintf(stderr, "vkCmdCopyBufferToImage: an ETC2 texture could not be decoded\n");
+		fprintf(stderr, "vkCmdCopyBufferToImage: a texture could not be decoded\n");
 		g_once_init_leave(&warned, 1);
 	}
 }
 
-static void etc2_vkCmdCopyBufferToImage2(VkCommandBuffer command_buffer, const VkCopyBufferToImageInfo2 *info)
+static void tex_vkCmdCopyBufferToImage2(VkCommandBuffer command_buffer, const VkCopyBufferToImageInfo2 *info)
 {
 	VkBufferImageCopy *regions = g_new(VkBufferImageCopy, info->regionCount);
 	for (uint32_t i = 0; i < info->regionCount; i++) {
 		const VkBufferImageCopy2 *region = &info->pRegions[i];
 		regions[i] = (VkBufferImageCopy){region->bufferOffset, region->bufferRowLength, region->bufferImageHeight, region->imageSubresource, region->imageOffset, region->imageExtent};
 	}
-	etc2_vkCmdCopyBufferToImage(command_buffer, info->srcBuffer, info->dstImage, info->dstImageLayout, info->regionCount, regions);
+	tex_vkCmdCopyBufferToImage(command_buffer, info->srcBuffer, info->dstImage, info->dstImageLayout, info->regionCount, regions);
 	g_free(regions);
 }
 
@@ -672,7 +730,7 @@ static void etc2_vkCmdCopyBufferToImage2(VkCommandBuffer command_buffer, const V
 
 #define PROC2(name_, fn)           \
 	if (!strcmp(name, #name_)) \
-		return (PFN_vkVoidFunction)etc2_##fn;
+		return (PFN_vkVoidFunction)tex_##fn;
 #define PROC(fn) PROC2(fn, fn)
 
 static PFN_vkVoidFunction device_proc(const char *name)
@@ -706,12 +764,12 @@ static PFN_vkVoidFunction device_proc(const char *name)
 	return NULL;
 }
 
-PFN_vkVoidFunction etc2_device_proc(VkDevice device, const char *name)
+PFN_vkVoidFunction texture_device_proc(VkDevice device, const char *name)
 {
-	return emulated(device) ? device_proc(name) : NULL;
+	return device_lacks(device) ? device_proc(name) : NULL;
 }
 
-PFN_vkVoidFunction etc2_instance_proc(const char *name)
+PFN_vkVoidFunction texture_instance_proc(const char *name)
 {
 	PROC(vkGetPhysicalDeviceFeatures)
 	PROC(vkGetPhysicalDeviceFeatures2)
@@ -727,7 +785,7 @@ PFN_vkVoidFunction etc2_instance_proc(const char *name)
 
 /* the same for apps linking libvulkan.so directly */
 #define EXPORT(ret, fn, params, args) \
-	ret bionic_##fn params { return etc2_##fn args; }
+	ret bionic_##fn params { return tex_##fn args; }
 EXPORT(void, vkGetPhysicalDeviceFeatures, (VkPhysicalDevice p, VkPhysicalDeviceFeatures *f), (p, f))
 EXPORT(void, vkGetPhysicalDeviceFeatures2, (VkPhysicalDevice p, VkPhysicalDeviceFeatures2 *f), (p, f))
 EXPORT(void, vkGetPhysicalDeviceFormatProperties, (VkPhysicalDevice p, VkFormat f, VkFormatProperties *o), (p, f, o))

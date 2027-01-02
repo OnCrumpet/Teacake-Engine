@@ -2,11 +2,13 @@ package com.android.server.accounts;
 
 import android.accounts.AccountManager;
 import android.accounts.AuthenticatorDescription;
+import android.atl.ATLLoadedAppManager;
+import android.atl.ATLPartner;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
+import android.content.pm.PackageParser;
 import android.content.pm.ServiceInfo;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
@@ -51,10 +53,11 @@ final class AccountAuthenticatorCache {
 		mContext = context;
 	}
 
-	/* RegisteredServicesCache.getServiceInfo(): the authenticator of the type, null if there is none */
+	/* RegisteredServicesCache.getServiceInfo(): the authenticator of the type, null if there is none. That of another app
+	 * answers the system alone, which there is none of here (AccountManager.atlChooser() opens that app's own dialog) */
 	ServiceInfo getServiceInfo(String accountType) {
 		for (ServiceInfo info : getAllServices())
-			if (info.type.type.equals(accountType))
+			if (info.type.type.equals(accountType) && !ATLPartner.is(info.componentName.getPackageName()))
 				return info;
 		return null;
 	}
@@ -65,13 +68,20 @@ final class AccountAuthenticatorCache {
 			return mServices;
 		List<ServiceInfo> services = new ArrayList<>();
 		PackageManager pm = mContext.getPackageManager();
-		List<ResolveInfo> resolveInfos = pm.queryIntentServices(new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT),
-		                                                         PackageManager.GET_META_DATA);
-		for (ResolveInfo resolveInfo : resolveInfos) {
-			ServiceInfo info = parseServiceInfo(pm, resolveInfo.serviceInfo);
-			if (info == null || getType(services, info.type.type) != null)
+		Intent intent = new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT);
+		for (String name : ATLLoadedAppManager.getInstalledPackageNames()) {
+			PackageParser.Package pkg = ATLLoadedAppManager.mayTake(name, intent) ? ATLLoadedAppManager.getPackageFromPackageName(name) : null;
+			if (pkg == null)
 				continue;
-			services.add(info);
+			/* also those that are not exported, which pm.queryIntentServices() keeps from other apps but not from the system */
+			for (PackageParser.Service service : pkg.services) {
+				boolean takes = false;
+				for (PackageParser.ServiceIntentInfo filter : service.intents)
+					takes |= filter.matchAction(intent.getAction());
+				ServiceInfo info = takes ? parseServiceInfo(pm, service.info) : null;
+				if (info != null && getType(services, info.type.type) == null)
+					services.add(info);
+			}
 		}
 		mServices = Collections.unmodifiableList(services);
 		return mServices;

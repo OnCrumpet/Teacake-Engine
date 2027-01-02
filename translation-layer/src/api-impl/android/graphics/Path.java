@@ -43,7 +43,7 @@ public class Path {
 	public final long mNativePath = 0;
 
 	private long builder;
-	private long path;
+	private volatile long path;
 	private FillType fillType = FillType.WINDING;
 
 	public Path() {}
@@ -64,8 +64,14 @@ public class Path {
 
 	@UnsupportedAppUsage
 	public long getGskPath() {
+		long path = this.path;
 		if (path == 0) {
-			path = native_create_path(builder);
+			/* icons share their shapes, and Android lets several threads draw the same path */
+			synchronized (this) {
+				path = this.path;
+				if (path == 0)
+					this.path = path = native_create_path(builder);
+			}
 		}
 		return path;
 	}

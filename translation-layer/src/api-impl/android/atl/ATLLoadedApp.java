@@ -2,6 +2,7 @@ package android.atl;
 
 import android.annotation.NonNull;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AppComponentFactory;
 import android.app.Application;
 import android.app.ContextImpl;
@@ -24,7 +25,6 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.util.Slog;
 import android.view.Display;
-import dalvik.system.BaseDexClassLoader;
 import dalvik.system.PathClassLoader;
 import java.io.File;
 import java.io.IOException;
@@ -66,6 +66,8 @@ public final class ATLLoadedApp {
 	public final int effective_sdk_compat;
 	private final Object init_lock;
 	private final HashMap<String, ServiceRecord> running_services;
+	/* services that startOrBindService() brings up, with the number of calls on their way to the main thread */
+	private final HashMap<String, Integer> starting_services = new HashMap<>();
 	/* connections bound without BIND_AUTO_CREATE to a service that is not running (ActiveServices keeps
 	 * their bindings and connects them once the service is brought up by someone else) */
 	private final HashMap<String, HashMap<ServiceConnection, Integer>> pending_bindings = new HashMap<>();
@@ -124,19 +126,60 @@ public final class ATLLoadedApp {
 		}
 	}
 
+	/* The code of another installed app, which this one only asks for its name, its icon or a text: on Android such a
+	 * package has no class loader at all (LoadedApk.getClassLoader() without CONTEXT_INCLUDE_CODE), none of its code runs
+	 * and its libraries stay unknown. It is opened when this app does ask for one of its classes. */
+	private static final class OtherAppLoader extends ClassLoader {
+		private final String path, libraries;
+		private ClassLoader code;
+
+		OtherAppLoader(String path, String libraries) {
+			super(ATLLoadedApp.class.getClassLoader());
+			this.path = path;
+			this.libraries = libraries;
+		}
+
+		private synchronized ClassLoader code() {
+			if (code == null)
+				code = new PathClassLoader(path, libraries, getParent());
+			return code;
+		}
+
+		@Override
+		protected Class<?> findClass(String name) throws ClassNotFoundException {
+			return code().loadClass(name);
+		}
+
+		@Override
+		protected java.net.URL findResource(String name) {
+			return code().getResource(name);
+		}
+
+		@Override
+		protected java.util.Enumeration<java.net.URL> findResources(String name) throws IOException {
+			return code().getResources(name);
+		}
+	}
+
+	/* whether the class loader is the one of this package */
+	boolean isLoader(ClassLoader loader) {
+		return loader == class_loader || (class_loader instanceof OtherAppLoader && loader == ((OtherAppLoader)class_loader).code);
+	}
+
 	ATLLoadedApp(Resources resources, ClassLoader classLoader,
-	             PackageParser.Package pkg) {
+	             PackageParser.Package pkg, boolean primary) {
 		this.default_resources = resources;
 		this.pkg = pkg;
 		/* like LoadedApk.createOrUpdateClassLoaderLocked() */
-		this.app_component_factory = createAppFactory(pkg.applicationInfo, classLoader);
+		this.app_component_factory = classLoader instanceof OtherAppLoader ? AppComponentFactory.DEFAULT : createAppFactory(pkg.applicationInfo, classLoader);
 		this.class_loader = app_component_factory.instantiateClassLoader(classLoader, new ApplicationInfo(pkg.applicationInfo));
 		ApplicationInfo aInfo = pkg.applicationInfo;
 		this.split_loader = aInfo.requestsIsolatedSplitLoading() && aInfo.splitNames != null && aInfo.splitNames.length > 0
 		    ? new SplitDependencyLoaderImpl(aInfo.splitDependencies) : null;
 		this.effective_sdk_compat = Math.min(pkg.applicationInfo.targetSdkVersion, Build.VERSION.SDK_INT);
 		/* AOSP sets it in ActivityThread.handleBindApplication(); AnimatedVectorDrawable reads it */
-		Compatibility.setTargetSdkVersion(pkg.applicationInfo.targetSdkVersion);
+		if (primary)
+			Compatibility.setTargetSdkVersion(pkg.applicationInfo.targetSdkVersion);
 		this.init_lock = new Object();
 		this.running_services = new HashMap<>();
 	}
@@ -243,7 +286,7 @@ public final class ATLLoadedApp {
 		 * always failed with a NullPointerException in JarFile, logged a warning and left an unclosed JarFile for
 		 * the finalizer; the package has no signatures either way */
 		return system_application = new ATLLoadedApp(resources,
-		                                             ATLLoadedApp.class.getClassLoader(), pkg);
+		                                             ATLLoadedApp.class.getClassLoader(), pkg, false);
 	}
 
 	@NonNull
@@ -267,7 +310,7 @@ public final class ATLLoadedApp {
 		try {
 			return primary_application = loadFromPath(
 				   pathsIndex == -1 ? classLoaderPath : classLoaderPath.substring(0, pathsIndex),
-				   nativePath, classLoaderPath, true);
+				   nativePath, classLoaderPath, true, true);
 		} catch (IOException e) {
 			// Failing to get the primary application should always be an error
 			throw new Error("Failed to parse primary application", e);
@@ -293,12 +336,12 @@ public final class ATLLoadedApp {
 		return getPrimaryApplication().pkg;
 	}
 
-	@NonNull
-	public static ATLLoadedApp loadFromPath(String mainApk, String nativePath, String classLoaderPath) throws IOException {
-		return loadFromPath(mainApk, nativePath, classLoaderPath, false);
+	/* another installed app; `runs_here`: in this process (Play Services) */
+	static ATLLoadedApp loadOther(String apk, String nativePath, boolean runs_here) throws IOException {
+		return loadFromPath(apk, nativePath, apk, false, runs_here);
 	}
 
-	private static ATLLoadedApp loadFromPath(String mainApk, String nativePath, String classLoaderPath, boolean primary) throws IOException {
+	private static ATLLoadedApp loadFromPath(String mainApk, String nativePath, String classLoaderPath, boolean primary, boolean runs_here) throws IOException {
 		final String[] apkPaths = classLoaderPath.split(File.pathSeparator);
 		String ghaxPath = "";
 		if (ATLToggles.ATL_GHAX) {
@@ -309,8 +352,8 @@ public final class ATLLoadedApp {
 		/* like LoadedApk.makePaths(): do not load all available splits if the app requested isolated split loading,
 		 * they get their own class loaders (getSplitClassLoader()) */
 		String codePath = requestsIsolatedSplits(assetManager) ? mainApk : classLoaderPath;
-		BaseDexClassLoader classLoader = new PathClassLoader(
-		    ghaxPath + codePath, nativePath, ATLLoadedApp.class.getClassLoader());
+		ClassLoader classLoader = runs_here ? new PathClassLoader(ghaxPath + codePath, nativePath, ATLLoadedApp.class.getClassLoader())
+		    : new OtherAppLoader(ghaxPath + codePath, nativePath);
 		PackageParser packageParser = new PackageParser(mainApk);
 		Resources resources = new Resources(classLoader, assetManager, new DisplayMetrics(), Context.sys_config);
 		String[] outError = new String[1];
@@ -343,7 +386,7 @@ public final class ATLLoadedApp {
 		} else {
 			pkg.applicationInfo.uid = android.os.Process.myUid(); // all packages of the process, see PackageManager.getPackagesForUid()
 		}
-		return new ATLLoadedApp(track(resources, null), classLoader, pkg);
+		return new ATLLoadedApp(track(resources, null), classLoader, pkg, primary);
 	}
 
 	/* like PackageParser.parseClusterPackage(): the manifest of each split, with the assets of the split, the base and
@@ -599,6 +642,7 @@ public final class ATLLoadedApp {
 		/* the bound connections with their bind flags (ConnectionRecord) and the intent of the binding */
 		final HashMap<ServiceConnection, Integer> connections = new HashMap<>();
 		Intent bindIntent;
+		final long createTime = android.os.SystemClock.elapsedRealtime();
 
 		ServiceRecord(Service service, int flags) {
 			this.service = service;
@@ -610,6 +654,30 @@ public final class ATLLoadedApp {
 		synchronized (running_services) {
 			return running_services.get(className);
 		}
+	}
+
+	/* ActiveServices.getRunningServiceInfoLocked(): a service counts from startService() or bindService() on, here it is
+	 * created a moment later on the main thread (starting_services), and no more after stopService() */
+	public ArrayList<ActivityManager.RunningServiceInfo> getRunningServices() {
+		ArrayList<ActivityManager.RunningServiceInfo> ret = new ArrayList<>();
+		synchronized (running_services) {
+			for (Map.Entry<String, ServiceRecord> entry : running_services.entrySet()) {
+				ServiceRecord r = entry.getValue();
+				boolean needed = r.startRequested || starting_services.containsKey(entry.getKey());
+				for (int bindFlags : r.connections.values())
+					needed |= (bindFlags & Context.BIND_AUTO_CREATE) != 0;
+				if (needed)
+					ret.add(new ActivityManager.RunningServiceInfo(new ComponentName(pkg.packageName, entry.getKey()), android.os.Process.myPid(),
+					                                               ATLProcess.myProcessName(), r.startRequested, r.service.atl_isForeground(),
+					                                               r.connections.size(), r.createTime));
+			}
+			for (String className : starting_services.keySet()) {
+				if (!running_services.containsKey(className))
+					ret.add(new ActivityManager.RunningServiceInfo(new ComponentName(pkg.packageName, className), android.os.Process.myPid(),
+					                                               ATLProcess.myProcessName(), true, false, 0, android.os.SystemClock.elapsedRealtime()));
+			}
+		}
+		return ret;
 	}
 
 	public boolean hasRunningServices() {
@@ -700,9 +768,33 @@ public final class ATLLoadedApp {
 			}
 		}
 
+		final boolean starts = serviceConnection == null || (flags & Context.BIND_AUTO_CREATE) != 0;
+		if (starts) {
+			synchronized (running_services) {
+				Integer calls = starting_services.get(className);
+				starting_services.put(className, calls == null ? 1 : calls + 1);
+			}
+		}
+
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
+				try {
+					bringUp();
+				} finally {
+					if (starts) {
+						synchronized (running_services) {
+							int calls = starting_services.get(className) - 1;
+							if (calls == 0)
+								starting_services.remove(className);
+							else
+								starting_services.put(className, calls);
+						}
+					}
+				}
+			}
+
+			private void bringUp() {
 				try {
 					ServiceRecord r = getServiceRecord(className);
 					if (r == null && serviceConnection != null && (flags & Context.BIND_AUTO_CREATE) == 0) {

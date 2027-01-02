@@ -629,6 +629,23 @@ public class ActivityManager {
 		public RunningServiceInfo() {
 		}
 
+		/** @hide ATL: ActiveServices.makeRunningServiceInfoLocked() */
+		public RunningServiceInfo(ComponentName service, int pid, String process, boolean started, boolean foreground, int clients, long since) {
+			this.service = service;
+			this.pid = pid;
+			this.uid = Process.myUid();
+			this.process = process;
+			this.started = started;
+			this.foreground = foreground;
+			this.clientCount = clients;
+			this.activeSince = since;
+			this.lastActivityTime = since;
+			if (started)
+				flags |= FLAG_STARTED;
+			if (foreground)
+				flags |= FLAG_FOREGROUND;
+		}
+
 		public int describeContents() {
 			return 0;
 		}
@@ -642,9 +659,12 @@ public class ActivityManager {
 		}
 	}
 
+	/* AOSP since Android 8: only the app's own services */
 	public List<RunningServiceInfo> getRunningServices(int maxNum)
 	    throws SecurityException {
-		return new ArrayList<>();
+		ArrayList<RunningServiceInfo> ret = ATLLoadedApp.getPrimaryApplication().getRunningServices();
+		android.atl.ATLProcess.addRunningServices(ret);
+		return ret.size() > maxNum ? new ArrayList<>(ret.subList(0, Math.max(maxNum, 0))) : ret;
 	}
 
 	public List<ApplicationExitInfo> getHistoricalProcessExitReasons(String pkgname, int pid, int maxNum) {

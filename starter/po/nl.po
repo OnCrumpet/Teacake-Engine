@@ -1317,6 +1317,19 @@ msgstr ""
 "{app} bevat alleen programmacode voor ARM-processors en werkt niet op deze "
 "computer."
 
+#: src/apk_starter/install_request.py
+#, python-brace-format
+msgid "Allow {app} to use {other}?"
+msgstr "Mag {app} {other} gebruiken?"
+
+#: src/apk_starter/install_request.py
+msgid "The two apps can then work together and pass things to each other."
+msgstr "De twee apps kunnen dan samenwerken en gegevens uitwisselen."
+
+#: src/apk_starter/gui.py
+msgid "Uses other apps"
+msgstr "Gebruikt andere apps"
+
 #~ msgid "Options"
 #~ msgstr "Opties"
 

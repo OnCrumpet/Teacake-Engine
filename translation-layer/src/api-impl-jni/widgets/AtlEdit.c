@@ -1,3 +1,4 @@
+#include <string.h>
 #include <math.h>
 
 #include "../util.h"
@@ -48,6 +49,7 @@ struct _AtlEdit {
 	float xalign, yalign;
 	int min_lines, max_lines;
 	gboolean editable, filtered, password;
+	gboolean replacing; /* in atl_edit_replace_text(), which reports the change when it is complete */
 
 	/* the last measures of the text; the serial counts what changes them */
 	guint serial;
@@ -195,7 +197,7 @@ static void atl_edit_size_allocate(GtkWidget *widget, int width, int height, int
 	/* A new line first scrolls the view up, then the app gives it more room; the GtkTextView does not look at its scroll
 	 * position while it still moves there, and would stay scrolled in a text that fits. */
 	GtkAdjustment *adjustment = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(edit->scroller));
-	if (height > edit->given_height && gtk_adjustment_get_value(adjustment) != 0 && atl_edit_get_content_height(edit, width) <= height)
+	if (gtk_adjustment_get_value(adjustment) != 0 && atl_edit_get_content_height(edit, width) <= height)
 		gtk_adjustment_set_value(adjustment, 0);
 	edit->given_height = height;
 	gtk_widget_size_allocate(edit->scroller, &(GtkAllocation){0, y, width, height - y}, -1);
@@ -298,12 +300,14 @@ void atl_edit_set_hint_color(AtlEdit *edit, guint32 argb)
 
 static void on_text_changed(GtkEditable *text, AtlEdit *edit)
 {
-	edit->callbacks->changed(edit, gtk_editable_get_text(text));
+	if (!edit->replacing)
+		edit->callbacks->changed(edit, gtk_editable_get_text(text));
 }
 
 static void on_text_selection(GObject *text, GParamSpec *pspec, AtlEdit *edit)
 {
-	edit->callbacks->selection_changed(edit);
+	if (!edit->replacing)
+		edit->callbacks->selection_changed(edit);
 }
 
 static void on_text_activate(GtkText *text, AtlEdit *edit)
@@ -345,6 +349,8 @@ static void on_buffer_changed(GtkTextBuffer *buffer, AtlEdit *edit)
 {
 	content_changed(edit);
 	update_hint(edit);
+	if (edit->replacing)
+		return;
 	char *text = atl_edit_get_text(edit);
 	edit->callbacks->changed(edit, text);
 	g_free(text);
@@ -353,13 +359,15 @@ static void on_buffer_changed(GtkTextBuffer *buffer, AtlEdit *edit)
 static void on_buffer_mark_set(GtkTextBuffer *buffer, GtkTextIter *location, GtkTextMark *mark, AtlEdit *edit)
 {
 	if (mark == gtk_text_buffer_get_insert(buffer) || mark == gtk_text_buffer_get_selection_bound(buffer))
-		edit->callbacks->selection_changed(edit);
+		if (!edit->replacing)
+			edit->callbacks->selection_changed(edit);
 }
 
 /* typing moves the cursor without setting the mark */
 static void on_buffer_cursor(GObject *buffer, GParamSpec *pspec, AtlEdit *edit)
 {
-	edit->callbacks->selection_changed(edit);
+	if (!edit->replacing)
+		edit->callbacks->selection_changed(edit);
 }
 
 static void on_preedit_changed(GtkTextView *view, char *preedit, AtlEdit *edit)
@@ -403,6 +411,14 @@ static void on_scroll_range(GtkAdjustment *adjustment, AtlEdit *edit)
 	gboolean scrolls = gtk_adjustment_get_upper(adjustment) > gtk_adjustment_get_page_size(adjustment);
 	if (scrolls != (policy == GTK_POLICY_EXTERNAL) && !edit->scroll_policy_idle)
 		edit->scroll_policy_idle = g_idle_add(update_scroll_policy, edit);
+}
+
+/* the GtkTextView may scroll to the cursor only after the view got its room for a new line, and would leave the first
+ * lines of a text that fits out of sight */
+static void on_scrolled(GtkAdjustment *adjustment, AtlEdit *edit)
+{
+	if (gtk_adjustment_get_value(adjustment) != 0 && edit->given_height > 0 && atl_edit_get_content_height(edit, gtk_widget_get_width(GTK_WIDGET(edit))) <= edit->given_height)
+		gtk_adjustment_set_value(adjustment, 0);
 }
 
 static void apply_text_size(AtlEdit *edit)
@@ -515,27 +531,42 @@ void atl_edit_set_text(AtlEdit *edit, const char *text)
 	gtk_text_buffer_place_cursor(edit->buffer, &start);
 }
 
+/* One change, as Editable.replace() is: the app hears of it when all is done, and may then set another text at once */
 void atl_edit_replace_text(AtlEdit *edit, int start, int end, const char *text)
 {
+	char *before = atl_edit_get_text(edit);
+	gboolean outer = edit->replacing;
+	edit->replacing = TRUE;
 	if (edit->text) {
 		GtkEditable *editable = GTK_EDITABLE(edit->text);
 		int position = start;
 		gtk_editable_delete_text(editable, start, end);
 		gtk_editable_insert_text(editable, text, -1, &position);
 		gtk_editable_set_position(editable, position);
-		return;
+	} else {
+		char *valid = g_utf8_make_valid(text, -1);
+		GtkTextIter from, to;
+		gtk_text_buffer_get_iter_at_offset(edit->buffer, &from, start);
+		gtk_text_buffer_get_iter_at_offset(edit->buffer, &to, end);
+		gtk_text_buffer_begin_user_action(edit->buffer);
+		gtk_text_buffer_delete(edit->buffer, &from, &to);
+		gtk_text_buffer_insert(edit->buffer, &from, valid, -1);
+		gtk_text_buffer_place_cursor(edit->buffer, &from);
+		gtk_text_buffer_end_user_action(edit->buffer);
+		gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(edit->view), gtk_text_buffer_get_insert(edit->buffer));
+		g_free(valid);
 	}
-	char *valid = g_utf8_make_valid(text, -1);
-	GtkTextIter from, to;
-	gtk_text_buffer_get_iter_at_offset(edit->buffer, &from, start);
-	gtk_text_buffer_get_iter_at_offset(edit->buffer, &to, end);
-	gtk_text_buffer_begin_user_action(edit->buffer);
-	gtk_text_buffer_delete(edit->buffer, &from, &to);
-	gtk_text_buffer_insert(edit->buffer, &from, valid, -1);
-	gtk_text_buffer_place_cursor(edit->buffer, &from);
-	gtk_text_buffer_end_user_action(edit->buffer);
-	gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(edit->view), gtk_text_buffer_get_insert(edit->buffer));
-	g_free(valid);
+	edit->replacing = outer;
+	if (!outer) {
+		char *after = atl_edit_get_text(edit);
+		g_object_ref(edit);
+		if (strcmp(before, after))
+			edit->callbacks->changed(edit, after);
+		edit->callbacks->selection_changed(edit);
+		g_object_unref(edit);
+		g_free(after);
+	}
+	g_free(before);
 }
 
 void atl_edit_get_selection(AtlEdit *edit, int *start, int *end)
@@ -758,6 +789,7 @@ static void connect_view(AtlEdit *edit)
 	g_signal_connect(edit->view, "preedit-changed", G_CALLBACK(on_preedit_changed), edit);
 	g_signal_connect(edit->view, "notify::has-focus", G_CALLBACK(on_has_focus), edit);
 	g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(edit->scroller)), "changed", G_CALLBACK(on_scroll_range), edit);
+	g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(edit->scroller)), "value-changed", G_CALLBACK(on_scrolled), edit);
 	GtkEventController *key = gtk_event_controller_key_new();
 	gtk_event_controller_set_propagation_phase(key, GTK_PHASE_CAPTURE);
 	g_signal_connect(key, "key-pressed", G_CALLBACK(on_view_key), edit);

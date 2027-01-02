@@ -7,6 +7,7 @@ import android.app.SearchManager;
 import android.app.job.JobScheduler;
 import android.atl.ATLLoadedApp;
 import android.atl.ATLLoadedAppManager;
+import android.atl.ATLPartner;
 import android.atl.ATLProcess;
 import android.atl.ATLPush;
 import android.bluetooth.BluetoothManager;
@@ -156,6 +157,8 @@ public final class ContextImpl extends Context {
 
 	@Override
 	public boolean stopService(Intent intent) {
+		if (ATLPartner.of(intent) != null)
+			return ATLPartner.startService(intent, false) != null;
 		ATLLoadedApp targetApp = this.atl_get_intent_target(intent);
 		if (targetApp == null) {
 			return false;
@@ -261,6 +264,8 @@ public final class ContextImpl extends Context {
 				}
 			}, new IntentFilter("com.google.android.c2dm.intent.REGISTRATION"));
 		}
+		if (ATLPartner.of(intent) != null)
+			return ATLPartner.startService(intent, true);
 		ATLLoadedApp targetApp = this.atl_get_intent_target(intent);
 		// Without Play Services, Cloud Messaging (c2dm) intents are started using DBus
 		if (targetApp == null || atl_use_gcm_service(intent)) {
@@ -290,6 +295,8 @@ public final class ContextImpl extends Context {
 
 	@Override
 	public boolean bindService(Intent intent, ServiceConnection serviceConnection, int flags) {
+		if (ATLPartner.of(intent) != null)
+			return getPackageManager().atlSees(ATLPartner.of(intent)) && ATLPartner.bindService(intent, serviceConnection);
 		// Two way Messenger interface for GCM. Request and response are send over Messenger.
 		// Wrap it on top of the old intent interface for compatibility with our gcm_service
 		if (atl_use_gcm_service(intent) && "com.google.android.c2dm.intent.REGISTER".equals(intent.getAction())) {
@@ -351,7 +358,7 @@ public final class ContextImpl extends Context {
 		ServiceConnection dispatcher = Context.atl_takeExecutorDispatcher(serviceConnection);
 		if (dispatcher != null)
 			serviceConnection = dispatcher;
-		if (ATLProcess.unbindService(serviceConnection))
+		if (ATLPartner.unbindService(serviceConnection) || ATLProcess.unbindService(serviceConnection))
 			return;
 		ATLLoadedApp targetApp;
 		synchronized (bound_services) {
@@ -365,11 +372,14 @@ public final class ContextImpl extends Context {
 	 * activity takes it if one of its filters in CATEGORY_DEFAULT matches. A web link only if the filter is
 	 * verified (android:autoVerify, Android 12) or the intent names the package (a link the desktop hands to
 	 * this app); otherwise the desktop opens it. Files (content:, file:) stay with the desktop, where Android would
-	 * offer a chooser. */
+	 * offer a chooser; but a content: address may also name a row of the app's own data, which only it can show. */
 	private String ownActivityForData(Intent intent) {
 		Uri data = intent.getData();
 		String scheme = data.getScheme();
-		if (scheme == null || "content".equals(scheme) || "file".equals(scheme))
+		if (scheme == null || "file".equals(scheme))
+			return null;
+		String type = intent.resolveType(getContentResolver());
+		if ("content".equals(scheme) && (type == null || !type.startsWith("vnd.android.cursor.")))
 			return null;
 		boolean web = "http".equals(scheme) || "https".equals(scheme);
 		boolean forUs = this.atl_loaded_app.pkg.packageName.equals(intent.getPackage());
@@ -384,7 +394,7 @@ public final class ContextImpl extends Context {
 			for (PackageParser.IntentInfo filter : activity.intents) {
 				if (!filter.hasCategory(Intent.CATEGORY_DEFAULT) || (web && !forUs && !filter.getAutoVerify()))
 					continue;
-				int score = filter.match(intent.getAction(), intent.getType(), scheme, data, intent.getCategories(), TAG);
+				int score = filter.match(intent.getAction(), type, scheme, data, intent.getCategories(), TAG);
 				if (score > best) {
 					className = activity.info.targetActivity != null ? activity.info.targetActivity : activity.className;
 					best = score;
@@ -542,10 +552,16 @@ public final class ContextImpl extends Context {
 		}
 		String className = null;
 		if (intent.getComponent() != null) {
-			if (ATLLoadedAppManager.startInstalledApp(this.atl_loaded_app.pkg.packageName, intent.getComponent().getPackageName()))
+			if (ATLPartner.startActivity(intent) || ATLLoadedAppManager.startInstalledApp(this.atl_loaded_app.pkg.packageName, intent.getComponent().getPackageName()))
 				return;
 			className = intent.getComponent().getClassName();
 		} else {
+			/* for an activity of another app, which the intent names or which alone knows its action */
+			ComponentName other = ATLPartner.of(intent) != null || !getPackageManager().isOwnActivity(intent) ? getPackageManager().atlOtherActivity(intent) : null;
+			if (other != null) {
+				startActivity(new Intent(intent).setComponent(other));
+				return;
+			}
 			if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())) {
 				share(intent, chooser_title);
 				return;
@@ -603,6 +619,7 @@ public final class ContextImpl extends Context {
 		}
 		if (className == null) {
 			Slog.w(TAG, "startActivity: intent could not be handled.");
+			android.content.pm.PackageManager.atlNotHandled(intent);
 			return;
 		}
 		String process = this.atl_loaded_app == ATLLoadedApp.getPrimaryApplication() ? ATLProcess.activityProcess(className) : null;

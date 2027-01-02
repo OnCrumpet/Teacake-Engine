@@ -52,7 +52,7 @@ public final class ATLBinderConnection {
 	/* object table entries: a node of the sender, or a node of the receiver that the sender holds a proxy for */
 	private static final byte SENDER_NODE = 1;
 	private static final byte RECEIVER_NODE = 2;
-	private static final int MAX_FDS = 253;
+	static final int MAX_FDS = 253;
 	/* a message larger than this goes in a memfd (the socket takes about 200 KiB at most), like the binder
 	 * driver's buffer the data lives in shared memory; the socket carries the mark and the memfd */
 	private static final int LARGE = 128 * 1024;
@@ -117,6 +117,8 @@ public final class ATLBinderConnection {
 		int flags;
 		int callingPid;
 		int nestedIn;
+		/* the app whose transaction this process hands on to another one of its processes; "" for its own */
+		String caller = "";
 		byte[] objKinds;
 		int[] objIds;
 		byte[] data;
@@ -133,8 +135,16 @@ public final class ATLBinderConnection {
 		final ATLBinderConnection connection;
 		final int txnId;
 		final int callingPid;
+		/* the other app that calls, null for a process of this one */
+		final String caller;
+		/* the transaction goes on to another process */
+		final boolean forward;
+		/* Binder.clearCallingIdentity() */
+		boolean cleared;
 
-		Serving(ATLBinderConnection connection, int txnId, int callingPid) {
+		Serving(ATLBinderConnection connection, int txnId, int callingPid, String caller, boolean forward) {
+			this.caller = caller;
+			this.forward = forward;
 			this.connection = connection;
 			this.txnId = txnId;
 			this.callingPid = callingPid;
@@ -154,7 +164,42 @@ public final class ATLBinderConnection {
 		return s != null ? s.callingPid : Process.myPid();
 	}
 
+	/** Binder.getCallingUid(): the other app (ATLPartner) whose transaction this thread executes, null if it is a process
+	 * of this app or none */
+	public static String getCallingApp() {
+		Serving s = serving.get().peekLast();
+		return s != null && !s.cleared ? s.caller : null;
+	}
+
+	/** the other app a binder is of, null if it is of this one */
+	public static String appOf(BinderProxy binder) {
+		return binder.atl_getConnection().peerPackage;
+	}
+
+	/** Binder.clearCallingIdentity(): a token for restoreCallingIdentity() */
+	public static long clearCallingIdentity() {
+		Serving s = serving.get().peekLast();
+		if (s == null || s.cleared)
+			return 0;
+		s.cleared = true;
+		return 1;
+	}
+
+	public static void restoreCallingIdentity(long token) {
+		Serving s = serving.get().peekLast();
+		if (s != null && token == 1)
+			s.cleared = false;
+	}
+
+	/** the app at the other end, null if it is a process of this one */
+	final String peerPackage;
+
 	public ATLBinderConnection(int fd, int peerPid, IBinder contextObject, DeathListener deathListener) {
+		this(fd, peerPid, contextObject, deathListener, null);
+	}
+
+	ATLBinderConnection(int fd, int peerPid, IBinder contextObject, DeathListener deathListener, String peerPackage) {
+		this.peerPackage = peerPackage;
 		this.fd = fd;
 		this.peerPid = peerPid;
 		this.deathListener = deathListener;
@@ -268,6 +313,9 @@ public final class ATLBinderConnection {
 		m.flags = flags;
 		Serving s = innermostServing(this);
 		m.nestedIn = s != null ? s.txnId : 0;
+		Serving innermost = serving.get().peekLast();
+		if (innermost != null && innermost.forward && innermost.caller != null && peerPackage == null)
+			m.caller = innermost.caller;
 		boolean oneway = (flags & IBinder.FLAG_ONEWAY) != 0;
 		Waiter waiter = null;
 		if (!oneway) {
@@ -332,6 +380,7 @@ public final class ATLBinderConnection {
 			out.writeInt(m.flags);
 			out.writeInt(Process.myPid());
 			out.writeInt(m.nestedIn);
+			out.writeUTF(m.caller);
 			int n = binders != null ? binders.size() : 0;
 			out.writeInt(n);
 			for (int i = 0; i < n; i++) {
@@ -413,6 +462,7 @@ public final class ATLBinderConnection {
 				m.flags = in.readInt();
 				m.callingPid = in.readInt();
 				m.nestedIn = in.readInt();
+				m.caller = in.readUTF();
 				int n = in.readInt();
 				m.objKinds = new byte[n];
 				m.objIds = new int[n];
@@ -506,7 +556,11 @@ public final class ATLBinderConnection {
 		toParcel(m, data);
 		Parcel reply = Parcel.obtain();
 		ArrayDeque<Serving> stack = serving.get();
-		stack.addLast(new Serving(this, m.txnId, m.callingPid));
+		/* another app cannot say who it is: the starter did when it connected it */
+		String caller = peerPackage != null ? peerPackage : m.caller.isEmpty() ? null : m.caller;
+		if (caller != null && peerPackage == null)
+			ATLPartner.usedBy(caller);
+		stack.addLast(new Serving(this, m.txnId, m.callingPid, caller, target instanceof BinderProxy));
 		boolean targetDied = false;
 		try {
 			if (target == null) {
@@ -534,14 +588,8 @@ public final class ATLBinderConnection {
 			}
 		} finally {
 			stack.removeLast();
-			/* like Parcel.recycle() of the driver's buffer: the received descriptors nobody took belong to the
-			 * transaction */
-			for (FileDescriptor f : data.atl_untakenFileDescriptors()) {
-				try {
-					Os.close(f);
-				} catch (ErrnoException ignored) {
-				}
-			}
+			/* the driver's buffer is freed: the received descriptors nobody took go with it */
+			data.recycle();
 		}
 		if (oneway)
 			return;
@@ -609,4 +657,10 @@ public final class ATLBinderConnection {
 	private static native int nativeSend(int fd, byte[] data, int[] fds);
 	private static native byte[] nativeReceive(int fd, int[] fdsOut);
 	static native int nativeWaitPid(int pid);
+	static native int nativeRelay(String path, byte[] request, int fd);
+
+	/* the next message on another socket of this kind (ATLPartner), null at its end */
+	static byte[] receive(int fd, int[] fdsOut) {
+		return nativeReceive(fd, fdsOut);
+	}
 }

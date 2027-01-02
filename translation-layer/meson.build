@@ -144,6 +144,27 @@ upcalls_header = declare_dependency(sources: upcalls_header_tgt)
 shared_includes_dir = include_directories('src/api-impl-jni/', 'src/clipper2/')
 
 # libandroid
+# astcenc: decodes the ASTC textures of Vulkan games
+libastcenc = static_library('astcenc', [
+                            	'src/astcenc/astcenc_block_sizes.cpp',
+                            	'src/astcenc/astcenc_color_unquantize.cpp',
+                            	'src/astcenc/astcenc_decompress_symbolic.cpp',
+                            	'src/astcenc/astcenc_entry.cpp',
+                            	'src/astcenc/astcenc_image.cpp',
+                            	'src/astcenc/astcenc_integer_sequence.cpp',
+                            	'src/astcenc/astcenc_mathlib.cpp',
+                            	'src/astcenc/astcenc_mathlib_softfloat.cpp',
+                            	'src/astcenc/astcenc_partition_tables.cpp',
+                            	'src/astcenc/astcenc_percentile_tables.cpp',
+                            	'src/astcenc/astcenc_quantization.cpp',
+                            	'src/astcenc/astcenc_symbolic_physical.cpp',
+                            	'src/astcenc/astcenc_weight_quant_xfer_tables.cpp',
+                            ],
+                            pic: true,
+                            override_options: ['optimization=3', 'warning_level=0'],
+                            cpp_args: ['-DASTCENC_DECOMPRESS_ONLY', '-DASTCENC_AVX=0', '-DASTCENC_POPCNT=0', '-DASTCENC_F16C=0'] +
+                                      (host_machine.cpu_family() == 'x86_64' ? ['-DASTCENC_SSE=20', '-DASTCENC_NEON=0'] : ['-DASTCENC_SSE=0', '-DASTCENC_NEON=1']))
+
 libandroid_so = shared_library('android', [
                                           	'src/libandroid/amidi.c',
                                           	'src/libandroid/camera_ndk.c',
@@ -158,6 +179,7 @@ libandroid_so = shared_library('android', [
                                           	'src/libandroid/choreographer.c',
                                           	'src/libandroid/configuration.c',
                                           	'src/libandroid/egl.c',
+                                          	'src/libandroid/gles1_draw_texture.c',
                                           	'src/libandroid/hardware_buffer.c',
                                           	'src/libandroid/image_reader.c',
                                           	'src/libandroid/input.c',
@@ -168,6 +190,7 @@ libandroid_so = shared_library('android', [
                                           	'src/libandroid/media_extractor.c',
                                           	'src/libandroid/media_format.c',
                                           	'src/libandroid/media_muxer.c',
+                                          	'src/libandroid/block_decode.cpp',
                                           	'src/libandroid/etc2_decode.c',
                                           	'src/libandroid/native_window.c',
                                           	'src/libandroid/net.c',
@@ -185,10 +208,12 @@ libandroid_so = shared_library('android', [
                                           	'src/libandroid/trace.c',
                                           	'src/libandroid/surface_control.c',
                                           	'src/libandroid/unsupported_ndk.c',
-                                          	'src/libandroid/vulkan_etc2.c',
+                                          	'src/libandroid/frame_stream.c',
+                                          	'src/libandroid/vulkan_textures.c',
                                           	'src/libandroid/vulkan_swapchain.c',
                                           ],
                                           include_directories: shared_includes_dir,
+                                          link_with: libastcenc,
                                           install: true,
                                           soversion: 0,
                                           dependencies: [
@@ -493,6 +518,7 @@ endif
 executable('android-translation-layer', [
                                         	'src/main-executable/main.c',
                                         	'src/main-executable/actions.c',
+                                        	'src/main-executable/poll.c',
                                         	'src/main-executable/back_button.c',
                                         	'src/main-executable/bionic_compat.c',
                                         	'src/main-executable/bridge_environ.c',

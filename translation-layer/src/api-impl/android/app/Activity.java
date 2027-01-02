@@ -422,7 +422,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * expects no result (it passed no request code, or a negative one) */
 	public String getCallingPackage() {
 		if (remoteCaller != null && remoteCaller.wantsResult)
-			return getPackageName();
+			return remoteCaller.packageName;
 		return resultActivity == null ? null : resultActivity.getPackageName();
 	}
 
@@ -777,7 +777,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			new Handler(Looper.getMainLooper()).post(() -> startActivityForResult(asked, requestCode, options));
 			return;
 		}
-		final Intent intent = getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(asked));
+		final Intent intent = android.accounts.AccountManager.get(this).atlChooser(getPackageManager().atlServicesActivity(PhotoPicker.withoutSystemComponent(asked)));
 		Slog.i(TAG, "startActivityForResult(" + intent + ", " + requestCode + "," + options + ") called");
 		/* AOSP: ACTION_CHOOSER starts the ChooserActivity, which starts the chosen target with
 		 * FLAG_ACTIVITY_FORWARD_RESULT, so its result reaches this activity. ATL has no chooser list: the target is
@@ -829,7 +829,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			return;
 		}
 		String process;
-		if (intent.getComponent() != null && android.atl.ATLLoadedAppManager.startInstalledApp(getPackageName(), intent.getComponent().getPackageName())) {
+		if (intent.getComponent() != null && requestCode >= 0 && android.atl.ATLPartner.of(intent) != null) {
+			startElsewhere(this, intent, requestCode, finished -> android.atl.ATLPartner.startActivity(intent, true, finished));
+		} else if (android.atl.ATLPartner.startActivity(intent)) {
+			return;
+		} else if (intent.getComponent() != null && android.atl.ATLLoadedAppManager.startInstalledApp(getPackageName(), intent.getComponent().getPackageName())) {
 			return;
 		} else if (intent.getComponent() != null && (process = android.atl.ATLProcess.activityProcess(intent.getComponent().getClassName())) != null) {
 			startInOtherProcess(this, intent, requestCode, process);
@@ -924,7 +928,16 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		} else if (intent.getComponent() == null && getPackageManager().atlOwnActivity(intent) != null) {
 			startActivityForResult(new Intent(intent).setComponent(new ComponentName(
 			    android.atl.ATLLoadedApp.getPrimaryApplication().pkg.packageName, getPackageManager().atlOwnActivity(intent))), requestCode, options);
+		} else if (intent.getComponent() == null && getPackageManager().atlOtherActivity(intent) != null) {
+			startActivityForResult(new Intent(intent).setComponent(getPackageManager().atlOtherActivity(intent)), requestCode, options);
+		} else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+			/* a link for the browser (Nextcloud's login asks for an "auth tab"), a file for the program that shows it. Neither
+			 * has a result; on Android the app hears that when the user comes back */
+			getApplicationContext().startActivity(intent);
+			if (requestCode >= 0)
+				addPendingResult(requestCode, RESULT_CANCELED, null);
 		} else {
+			PackageManager.atlNotHandled(intent);
 			Slog.i(TAG, "startActivityForResult: intent was not handled. Calling onActivityResult(RESULT_CANCELED).");
 			deliverActivityResult(requestCode, 0 /*RESULT_CANCELED*/, new Intent());
 		}
@@ -937,10 +950,14 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 	 * this one (ATLProcess.startActivity()). Like the activity below it in the task on Android, the shown one is
 	 * paused meanwhile and gets the result (`caller` with a request code >= 0) before it is resumed. */
 	public static void startInOtherProcess(final Activity caller, final Intent intent, final int requestCode, final String process) {
+		startElsewhere(caller, intent, requestCode, finished -> android.atl.ATLProcess.startActivity(intent, process, caller != null && requestCode >= 0, finished));
+	}
+
+	private static void startElsewhere(final Activity caller, final Intent intent, final int requestCode, final java.util.function.Consumer<android.atl.ATLProcess.ActivityFinished> start) {
 		new Handler(Looper.getMainLooper()).post(new Runnable() {
 			@Override
 			public void run() {
-				android.atl.ATLProcess.startActivity(intent, process, caller != null && requestCode >= 0, new android.atl.ATLProcess.ActivityFinished() {
+				start.accept(new android.atl.ATLProcess.ActivityFinished() {
 					/* the activity of this process the started one is on top of, while it is */
 					private Activity covered = cover(intent);
 
@@ -960,6 +977,8 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 					@Override
 					public void onActivityFinished(int resultCode, Intent data) {
+						if (resultCode == RESULT_OK && caller != null && data != null)
+							android.accounts.AccountManager.get(caller).atlChosen(intent, data);
 						if (caller != null && requestCode >= 0)
 							caller.addPendingResult(requestCode, resultCode, data);
 						uncover();
@@ -984,6 +1003,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		Activity activity = internalCreateActivity(intent.getComponent().getClassName(),
 		                                           android.atl.ATLLoadedApp.getPrimaryApplication().getNativeWindow(), intent);
 		activity.remoteCaller = caller;
+		activity.mLaunchedFromPackage = caller.packageName;
 		nativeStartActivity(activity);
 	}
 
@@ -1272,7 +1292,11 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 		@Override
 		public void onRequestPermissionsFromFragment(Fragment fragment, String[] permissions, int requestCode) {
-			Activity.this.requestPermissions(permissions, requestCode);
+			Activity.this.askPermissions(permissions, requestCode, (requested, results) -> {
+				// Like AOSP, only the fragment hears of it, and only while it is still there
+				if (fragment.isAdded())
+					fragment.onRequestPermissionsResult(requestCode, requested, results);
+			});
 		}
 
 		@Override
@@ -3259,23 +3283,43 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 		requestPermissions(permissions, requestCode, getDeviceId());
 	}
 
+	private interface PermissionsAnswer {
+		void onAnswer(String[] permissions, int[] results);
+	}
+
 	/* AOSP Activity.requestPermissions(String[], int, int): the result goes to the variant with the device id */
 	public void requestPermissions(String[] permissions, final int requestCode, final int deviceId) {
+		askPermissions(permissions, requestCode,
+		               (requested, results) -> onRequestPermissionsResult(requestCode, requested, results, deviceId));
+	}
+
+	private void askPermissions(String[] permissions, int requestCode, PermissionsAnswer to) {
 		if (requestCode < 0)
 			throw new IllegalArgumentException("requestCode should be >= 0");
 		// Like AOSP, the answer always arrives later on the main thread, here with the current grant state of each
 		// permission. ATL's launcher asks the user for this app, the desktop then once for the camera
 		final String[] requested = permissions.clone();
+		final boolean[] asked = new boolean[2]; // {requestPermissions() is over, and the question was still open}
 		final Runnable answer = new Runnable() {
 			public void run() {
 				int[] results = new int[requested.length];
 				for (int i = 0; i < requested.length; i++)
 					results[i] = checkSelfPermission(requested[i]);
-				onRequestPermissionsResult(requestCode, requested, results, deviceId);
+				to.onAnswer(requested, results);
+				/* on Android the question is an activity of its own, and the app's one is resumed after it, which is where
+				 * many apps look again at what they may do (OwnTracks). Here only if the answer has opened nothing else */
+				if (asked[1] && started && !paused && !finishing && !destroyed) {
+					performPause();
+					performResume();
+				}
 			}
 		};
 		java.util.List<String> all = java.util.Arrays.asList(requested);
-		android.atl.AskedPermission.askAll(all, () -> answerPermissions(requested, answer));
+		android.atl.AskedPermission.askAll(all, () -> {
+			asked[1] = asked[0];
+			answerPermissions(requested, answer);
+		});
+		asked[0] = true;
 	}
 
 	private void answerPermissions(String[] requested, final Runnable answer) {
@@ -3442,7 +3486,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	/** @hide AOSP Activity.getLaunchedFromUid(): the uid of the one that started the activity, which here is the app itself (or the launcher it was started from, which has no uid of its own to give) */
 	public int getLaunchedFromUid() {
-		return android.system.Os.getuid();
+		return android.atl.ATLPartner.is(mLaunchedFromPackage) ? android.atl.ATLPartner.uidOf(mLaunchedFromPackage) : android.system.Os.getuid();
 	}
 
 	public String getLaunchedFromPackage() {
@@ -3756,6 +3800,18 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 			target.prompt.show(this, (resultCode, data) -> dispatchActivityResult(null, requestCode, resultCode, data, "promptResult"));
 			return;
 		}
+		if (target.isRemote()) {
+			if (target.type != 0) {
+				try {
+					target.send(this, 0, fillInIntent);
+				} catch (PendingIntent.CanceledException e) {
+					throw new IntentSender.SendIntentException(e);
+				}
+				return;
+			}
+			startElsewhere(this, fillInIntent, requestCode, finished -> target.startActivity(fillInIntent, flagsMask, flagsValues, requestCode >= 0, finished));
+			return;
+		}
 		Intent filled = new Intent(target.getIntent());
 		if (fillInIntent != null)
 			filled.putExtras(fillInIntent);
@@ -3816,7 +3872,7 @@ public class Activity extends ContextThemeWrapper implements Window.Callback, Ke
 
 	public ComponentName getCallingActivity() {
 		if (remoteCaller != null && remoteCaller.wantsResult)
-			return new ComponentName(getPackageName(), getClass().getName()); // the other process doesn't tell the class
+			return new ComponentName(remoteCaller.packageName, getClass().getName()); // the other process doesn't tell the class
 		return resultActivity == null ? null : resultActivity.getComponentName();
 	}
 

@@ -9,7 +9,7 @@ import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from . import aurora, confine, dexopt, diag, microg, permissions, splits, theme
+from . import aurora, boxed, confine, dexopt, diag, microg, partners, permissions, splits, theme
 from .cli import (APP_ID, ENTRY_PREFIX, add_menu_entry, clear_data, has_menu_entry, install_files, lang_from_env,
                   microg_hint, native_notice, prepare_all, remove_app, remove_menu_entry, setup_microg, VERSION)
 from .apkinfo import read_apk_info
@@ -829,20 +829,41 @@ class Window(Gtk.ApplicationWindow):
                 denied.add(key)
             elif key in permissions.ASKED:
                 allowed.add(key)
-            self.save_app_setting(pkg, denied=tuple(k for k, _l, _p in permissions.GROUPS if k in denied),
+            self.save_app_setting(pkg, denied=(*(k for k, _l, _p in permissions.GROUPS if k in denied),
+                                               *(k for k in mine.denied if k in denied and k.startswith(partners.KEY))),
                                   allowed=tuple(allowed), refused=tuple(k for k in mine.refused if k != key))
         for key in keys:
             row = Gtk.Box(spacing=12)
             row.append(label(_(permissions.LABELS[key]), hexpand=True))
             on = key not in app.denied
-            if key in permissions.asked_groups(confine.enabled(self.env)):      # until the user allows it
+            if key in permissions.asked_groups(confine.enabled(self.env) or boxed.enabled(self.env)):      # until the user allows it
                 on = key in app.allowed
             sw = Gtk.Switch(active=on, valign=Gtk.Align.CENTER)
             sw.connect("notify::active", switched, r.package, key)
             row.append(sw)
             box.append(row)
             self.permission_switches[key] = sw
-        if keys:
+        # the other apps that it wanted to use (partners.py); off: it is not asked again
+        others = sorted({k for k in (*app.allowed, *app.denied) if k.startswith(partners.KEY)})
+        others = [k for k in others if self.paths.meta(k.removeprefix(partners.KEY)).is_file()]
+        if others:
+            box.append(label(_("Uses other apps"), "section-title"))
+
+        def switched_app(sw: Gtk.Switch, _param, pkg=r.package, key="") -> None:
+            mine = load_settings(self.paths.settings()).app(pkg)
+            kept = {n: tuple(k for k in getattr(mine, n) if k != key) for n in ("allowed", "denied", "refused")}
+            name = "allowed" if sw.get_active() else "denied"
+            self.save_app_setting(pkg, **{**kept, name: (*kept[name], key)})
+        for key in others:
+            other = key.removeprefix(partners.KEY)
+            row = Gtk.Box(spacing=12)
+            row.append(label(cached_apk_info(self.paths, self.paths.apk(other), self.lang, read_apk_info).label, hexpand=True))
+            sw = Gtk.Switch(active=key in app.allowed, valign=Gtk.Align.CENTER)
+            sw.connect("notify::active", switched_app, r.package, key)
+            row.append(sw)
+            box.append(row)
+            self.permission_switches[key] = sw
+        if keys or others:
             box.append(Gtk.Separator(margin_top=4))
         # the menu entry: none is fine (not wanted when installing), added or removed here; shown once the portal
         # has said whether there is one (not at all without the portal)

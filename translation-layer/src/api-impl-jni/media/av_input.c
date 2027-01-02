@@ -1,7 +1,10 @@
 #include <errno.h>
+#include <math.h>
+#include <string.h>
 #include <unistd.h>
 
 #include <glib.h>
+#include <libavutil/display.h>
 
 #include "../defines.h"
 #include "../util.h"
@@ -100,4 +103,58 @@ void close_input(AVFormatContext *format, AVIOContext *io)
 		av_freep(&io->buffer);
 		avio_context_free(&io);
 	}
+}
+
+bool is_mp4(AVFormatContext *format)
+{
+	return strstr(format->iformat->name, "mp4") != NULL;
+}
+
+/* MatroskaExtractor tells WebM by the DocType, which FFmpeg does not keep: here by WebM's codecs */
+static bool is_webm(AVFormatContext *format)
+{
+	for (unsigned int i = 0; i < format->nb_streams; i++) {
+		enum AVCodecID id = format->streams[i]->codecpar->codec_id;
+		if (id != AV_CODEC_ID_VP8 && id != AV_CODEC_ID_VP9 && id != AV_CODEC_ID_AV1 && id != AV_CODEC_ID_OPUS &&
+		    id != AV_CODEC_ID_VORBIS && id != AV_CODEC_ID_WEBVTT)
+			return false;
+	}
+	return true;
+}
+
+const char *container_mime(AVFormatContext *format)
+{
+	const char *name = format->iformat->name;
+	if (is_mp4(format)) {
+		for (unsigned int i = 0; i < format->nb_streams; i++) {
+			AVStream *st = format->streams[i];
+			if (st->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && !(st->disposition & AV_DISPOSITION_ATTACHED_PIC))
+				return "video/mp4";
+		}
+		return "audio/mp4";
+	}
+	if (strstr(name, "matroska"))
+		return is_webm(format) ? "video/webm" : "video/x-matroska";
+	static const char *const mimes[][2] = {
+		{"ogg",    "audio/ogg"     },
+		{"mp3",    "audio/mpeg"    },
+		{"aac",    "audio/aac-adts"},
+		{"flac",   "audio/flac"    },
+		{"wav",    "audio/x-wav"   },
+		{"mpegts", "video/mp2ts"   },
+		{"amr",    "audio/3gpp"    },
+	};
+	for (size_t i = 0; i < G_N_ELEMENTS(mimes); i++)
+		if (!strcmp(name, mimes[i][0]))
+			return mimes[i][1];
+	return NULL;
+}
+
+int video_rotation(const AVCodecParameters *par)
+{
+	const AVPacketSideData *matrix = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
+	if (!matrix || matrix->size < 9 * sizeof(int32_t))
+		return 0;
+	double degrees = -av_display_rotation_get((const int32_t *)matrix->data); // it turns counterclockwise
+	return isnan(degrees) ? 0 : ((int)lround(degrees / 90) * 90 % 360 + 360) % 360;
 }

@@ -98,6 +98,8 @@ public class Toast {
 			displayInWindow();
 		else
 			displayAsNotification();
+		CharSequence message = message();
+		NotificationManager.setLastWords(mContext, message != null ? message.toString() : null);
 		handler().postDelayed(mHide, time());
 		for (Callback callback : callbacks())
 			callback.onToastShown();
@@ -135,12 +137,15 @@ public class Toast {
 		return (WindowManager)mContext.getSystemService(Context.WINDOW_SERVICE);
 	}
 
+	private CharSequence message() {
+		if (text != null)
+			return text;
+		TextView found = mNextView.findViewById(android.R.id.message);
+		return found != null ? found.getText() : firstText(mNextView);
+	}
+
 	private void displayAsNotification() {
-		CharSequence message = text;
-		if (message == null) {
-			TextView found = mNextView.findViewById(android.R.id.message);
-			message = found != null ? found.getText() : firstText(mNextView);
-		}
+		CharSequence message = message();
 		if (message == null)
 			return;
 		mNotification = hashCode();

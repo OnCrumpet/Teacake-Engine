@@ -167,6 +167,7 @@ public class GskCanvas extends DisplayListCanvas {
 		int op = layers > 0 || offscreen ? compositeOp(paint) : -1;
 		if (op >= 0 && native_pushComposite(snapshot, op)) {
 			composited = true;
+		composites++;
 			compositing = true;
 			try {
 				if (clip)
@@ -233,6 +234,17 @@ public class GskCanvas extends DisplayListCanvas {
 	/* set when a Porter-Duff mode was left out for want of a layer, see View.drawWithLayer() */
 	public boolean blend_without_layer;
 
+	/* set when a mode that makes holes (CLEAR, XOR, SRC_OUT, DST_OUT) was left out for want of a layer. On Android it
+	 * cuts into the window, and what comes next fills the hole from below (the hand of Material's clock for picking a
+	 * time), so it needs a layer even where the view has none. */
+	public boolean hole_without_layer;
+	/* the number of drawings that were combined with the layer */
+	public int composites;
+
+	private static boolean makesHoles(int op) {
+		return op == 6 || op == 7 || op == 10 || op == 11;
+	}
+
 	/* set when a mode that GSK has no operation on the drawing so far for (MULTIPLY, SCREEN, ADD, ...) was left out,
 	 * see View.drawBlended() */
 	public boolean blend_left_out;
@@ -247,6 +259,9 @@ public class GskCanvas extends DisplayListCanvas {
 	 * isolates it, and only if a Porter-Duff mode was used in it: composited */
 	public boolean composited;
 
+	/* what is recorded is the contents of a RenderNode alone */
+	public boolean records_node;
+
 	public void recordLayer() {
 		layers++;
 	}
@@ -260,11 +275,18 @@ public class GskCanvas extends DisplayListCanvas {
 		int op;
 		if (!compositing && !drawsBlendMode())
 			noteBlend(paint);
-		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0)
+		if (!compositing && layers == 0 && !offscreen && compositeOp(paint) >= 0) {
 			blend_without_layer = true;
+			if (makesHoles(compositeOp(paint))) {
+				hole_without_layer = true;
+				if (records_node)
+					recordLayer(); // all that the node holds so far is the layer
+			}
+		}
 		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
 			return drawBlurred(paint, coverage);
 		composited = true;
+		composites++;
 		Paint coverage_paint = new Paint(paint);
 		coverage_paint.setShader(null);
 		coverage_paint.setColorFilter(null);
@@ -347,7 +369,11 @@ public class GskCanvas extends DisplayListCanvas {
 
 	@Override
 	public void translate(float dx, float dy) {
-		native_translate(snapshot, dx, dy);
+		/* Nothing can be seen at a place that is no number. Cairo would draw nothing of the window after it either. */
+		if (!Float.isFinite(dx) || !Float.isFinite(dy))
+			clipRect(0, 0, 0, 0);
+		else
+			native_translate(snapshot, dx, dy);
 		state_stack.peek().preTranslate(dx, dy);
 		local_valid = false;
 	}
@@ -377,7 +403,7 @@ public class GskCanvas extends DisplayListCanvas {
 			float[] m = new float[9];
 			matrix.getValues(m);
 			float det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
-			if (det == 0 || det != det) // as in scale()
+			if (det == 0 || !Float.isFinite(det) || !Float.isFinite(m[2]) || !Float.isFinite(m[5])) // as in scale()
 				clipRect(0, 0, 0, 0);
 			else
 				native_concat(snapshot, matrix.native_instance);
@@ -708,6 +734,29 @@ public class GskCanvas extends DisplayListCanvas {
 			native_fillBitmapShader(snapshot, imageOf(picture), 0, 0, area.width() * scale_x, area.height() * scale_y, 0, 0, paint.paint);
 		}
 		restoreToCount(count);
+	}
+
+	/* the picture of the mesh, as large as the part of it that can be seen and as sharp as the canvas */
+	@Override
+	public void drawMesh(Mesh mesh, BlendMode blendMode, Paint paint) {
+		RectF area = mesh.atl_bounds();
+		updateLocal();
+		if (!area.intersect(local_clip) || area.isEmpty())
+			return;
+		float scale_x = (float)Math.hypot(matrix_values[0], matrix_values[3]), scale_y = (float)Math.hypot(matrix_values[1], matrix_values[4]);
+		scale_x = Math.min(scale_x > 0 ? scale_x : 1, SHADER_PICTURE_SIZE / area.width());
+		scale_y = Math.min(scale_y > 0 ? scale_y : 1, SHADER_PICTURE_SIZE / area.height());
+		/* on whole pixels of a canvas that is only moved and scaled, so that the picture is not drawn blurred */
+		float left = (float)Math.floor(area.left * scale_x + matrix_values[2]) - matrix_values[2], top = (float)Math.floor(area.top * scale_y + matrix_values[5]) - matrix_values[5];
+		int width = (int)Math.ceil(area.right * scale_x - left), height = (int)Math.ceil(area.bottom * scale_y - top);
+		Bitmap picture = mesh.atl_render(left / scale_x, top / scale_y, scale_x, scale_y, width, height, blendMode, paint);
+		if (picture == null)
+			return;
+		Paint layer = new Paint(paint);
+		layer.setShader(null);
+		layer.setAlpha(255);
+		layer.setStyle(Paint.Style.FILL);
+		drawBitmap(picture, null, new RectF(left / scale_x, top / scale_y, (left + width) / scale_x, (top + height) / scale_y), layer);
 	}
 
 	private static final float SHADER_PICTURE_SIZE = 4096;

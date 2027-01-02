@@ -98,7 +98,7 @@ import javax.crypto.spec.IvParameterSpec;
         // ATL's Bundle.readFromParcel() declares ReflectiveOperationException
         try {
             decryptedBundle.readFromParcel(decryptedParcel);
-        } catch (ReflectiveOperationException e) {
+        } catch (RuntimeException e) {
             throw new GeneralSecurityException(e);
         } finally {
             decryptedParcel.recycle();

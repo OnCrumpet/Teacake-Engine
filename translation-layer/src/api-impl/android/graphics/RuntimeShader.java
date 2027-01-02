@@ -1,5 +1,6 @@
 package android.graphics;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashMap;
 
@@ -140,6 +141,21 @@ public class RuntimeShader extends Shader {
 			return picture;
 		if (program == null)
 			program = AgslProgram.of(mShader);
+		boolean[] fixed = {true};
+		long texture = render(program, mUniforms, mInputs, x, y, scaleX, scaleY, width, height, fixed, null, null, 0, null, 0, null, 0);
+		if (picture != null)
+			picture.recycle();
+		picture = texture != 0 ? new Bitmap(texture) : null;
+		pictureArea = fixed[0] ? area : null;
+		failed = texture == 0;
+		return picture;
+	}
+
+	/* The program's picture as a GdkTexture, 0 if it cannot be drawn. fixed gets false if the inputs may change. With
+	 * a vertexShader its triangles are drawn (Mesh), else the whole area. */
+	static long render(AgslProgram program, HashMap<String, Object> mUniforms, HashMap<String, Shader> mInputs, float x, float y, float scaleX, float scaleY,
+	                   int width, int height, boolean[] fixed, String vertexShader, int[] attributes, int stride, ByteBuffer vertices, int vertexCount,
+	                   ByteBuffer indices, int mode) {
 		String[] names = mUniforms.keySet().toArray(new String[0]);
 		Object[] values = new Object[names.length];
 		for (int i = 0; i < names.length; i++)
@@ -149,7 +165,7 @@ public class RuntimeShader extends Shader {
 		long[] surfaces = new long[count];
 		float[] matrices = new float[9 * count];
 		int[] tiles = new int[3 * count];
-		boolean fixed = true; // the inputs are pictures that nobody draws into
+		boolean same = true; // the inputs are pictures that nobody draws into
 		for (int i = 0; i < count; i++) {
 			Shader input = mInputs.get(program.inputs[i]);
 			Matrix matrix = new Matrix();
@@ -163,7 +179,7 @@ public class RuntimeShader extends Shader {
 				tileX = shader.tileX;
 				tileY = shader.tileY;
 				tiles[3 * i + 2] = shader.getFilterMode() == BitmapShader.FILTER_MODE_NEAREST ? 0 : 1;
-				fixed &= !shader.bitmap.isMutable();
+				same &= !shader.bitmap.isMutable();
 			} else if (input != null) {
 				/* any other shader is drawn for the same area first */
 				matrix.setTranslate(-x, -y);
@@ -175,7 +191,7 @@ public class RuntimeShader extends Shader {
 				paint.setShader(input);
 				canvas.drawRect(x, y, x + width / scaleX, y + height / scaleY, paint);
 				tiles[3 * i + 2] = 1;
-				fixed = false;
+				same = false;
 			}
 			float[] m = new float[9];
 			matrix.getValues(m);
@@ -186,15 +202,13 @@ public class RuntimeShader extends Shader {
 			if (bitmaps[i] != null)
 				surfaces[i] = bitmaps[i].getSurface();
 		}
-		long texture = native_render(program.glsl, width, height, x, y, scaleX, scaleY, names, values, program.inputs, surfaces, matrices, tiles);
-		if (picture != null)
-			picture.recycle();
-		picture = texture != 0 ? new Bitmap(texture) : null;
-		pictureArea = fixed ? area : null;
-		failed = texture == 0;
-		return picture;
+		if (fixed != null)
+			fixed[0] = same;
+		return native_render(program.glsl, width, height, x, y, scaleX, scaleY, names, values, program.inputs, surfaces, matrices, tiles, vertexShader, attributes,
+		                     stride, vertices, vertexCount, indices, indices != null ? indices.capacity() / 2 : 0, mode);
 	}
 
 	private static native long native_render(String glsl, int width, int height, float x, float y, float scaleX, float scaleY, String[] names, Object[] values,
-	                                         String[] inputs, long[] surfaces, float[] matrices, int[] tiles);
+	                                         String[] inputs, long[] surfaces, float[] matrices, int[] tiles, String vertexShader, int[] attributes, int stride,
+	                                         ByteBuffer vertices, int vertexCount, ByteBuffer indices, int indexCount, int mode);
 }

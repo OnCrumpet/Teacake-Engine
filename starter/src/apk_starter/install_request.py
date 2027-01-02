@@ -109,6 +109,39 @@ def _dialog(env: Mapping[str, str], heading: str, body: str, buttons: list[tuple
     return answer[0] if answer else None
 
 
+def allow_app(paths: Paths, env: Mapping[str, str], request: str) -> int:
+    """The app wants to use another app (partners.py): «app:other@window». As allow()."""
+    from .cli import cached_apk_info, lang_from_env, read_apk_info
+    from .partners import KEY
+    from .settings import load_settings, save_settings
+    names, _at, window = request.partition("@")
+    pkg, _colon, other = names.partition(":")
+    if not all(PACKAGE_RE.fullmatch(p) and paths.meta(p).is_file() for p in (pkg, other)):
+        return STATUS_FAILURE
+    key = KEY + other
+    settings = load_settings(paths.settings())
+    app = settings.app(pkg)
+    if key in app.allowed:
+        return STATUS_SUCCESS
+    if key in app.denied:
+        return STATUS_ABORTED
+    if key not in app.refused and KEY + pkg in settings.app(other).allowed:
+        return STATUS_SUCCESS                           # the answer to the other's question: they work together
+    asks, used = (cached_apk_info(paths, paths.apk(p), lang_from_env(env), read_apk_info).label for p in (pkg, other))
+    answer = _dialog(env, _("Allow {app} to use {other}?").format(app=asks, other=used),
+                     _("The two apps can then work together and pass things to each other."),
+                     [("no", _("Don't allow")), ("yes", _("Allow"))], window)
+    if answer is None:
+        return STATUS_FAILURE
+    settings = load_settings(paths.settings())              # another window may have changed them meanwhile
+    app = settings.app(pkg)
+    others = {n: tuple(k for k in getattr(app, n) if k != key) for n in ("allowed", "denied", "refused")}
+    name = "allowed" if answer == "yes" else "denied" if key in app.refused else "refused"
+    others[name] = (*others[name], key)
+    save_settings(paths.settings(), settings.with_app(pkg, **others))
+    return STATUS_SUCCESS if answer == "yes" else STATUS_ABORTED
+
+
 def tell(text: str, env: Mapping[str, str]) -> None:
     """Why an install was refused, visible (a double click or an app store would otherwise end silently)."""
     _dialog(env, text, "", [("close", _("Close"))])

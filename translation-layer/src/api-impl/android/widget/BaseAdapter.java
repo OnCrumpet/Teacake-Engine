@@ -76,4 +76,15 @@ public abstract class BaseAdapter implements ListAdapter, SpinnerAdapter {
 	public boolean isEmpty() {
 		return getCount() == 0;
 	}
+
+	private CharSequence[] mAutofillOptions;
+
+	@Override
+	public CharSequence[] getAutofillOptions() {
+		return mAutofillOptions;
+	}
+
+	public void setAutofillOptions(CharSequence... options) {
+		mAutofillOptions = options;
+	}
 }

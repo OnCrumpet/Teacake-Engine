@@ -117,12 +117,25 @@ static void add_window_style(GtkPopover *popover)
 	static gboolean provider_added = FALSE;
 	if (!provider_added) {
 		GtkCssProvider *css_provider = gtk_css_provider_new();
-		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; border-radius: 0; }");
+		gtk_css_provider_load_from_string(css_provider, "popover.atl-window > contents { background: none; border: none; box-shadow: none; padding: 0; border-radius: 0; }"
+		                                                "popover.atl-window.atl-shadow > contents { box-shadow: 0 4px 8px 8px transparent; }");
 		gtk_style_context_add_provider_for_display(gtk_widget_get_display(GTK_WIDGET(popover)), GTK_STYLE_PROVIDER(css_provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 		g_object_unref(css_provider);
 		provider_added = TRUE;
 	}
 	gtk_widget_add_css_class(GTK_WIDGET(popover), "atl-window");
+	/* What a view draws of its shadow lies outside of the window. On Android a window has room around it for that (its
+	 * surface insets, by the elevation); here the style's own shadow makes it, which shows nothing itself. Without a
+	 * compositor the room would be black. */
+G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+	if (gdk_display_is_composited(gtk_widget_get_display(GTK_WIDGET(popover)))) {
+G_GNUC_END_IGNORE_DEPRECATIONS
+		gtk_widget_add_css_class(GTK_WIDGET(popover), "atl-shadow");
+		GtkWidget *child = gtk_popover_get_child(popover);
+		gtk_widget_set_overflow(gtk_widget_get_parent(child), GTK_OVERFLOW_VISIBLE);
+		if (WRAPPER_IS_WIDGET(child))
+			wrapper_widget_update_overflow(child);
+	}
 }
 
 /* the most a WRAP_CONTENT window may take, from WindowManagerImpl's internalSetDefaultMeasureSpec() */
@@ -163,14 +176,12 @@ static gboolean is_layer(GtkWidget *container)
 
 /* A window that covers the app's and lets every touch through (WindowManagerImpl.isLayer()): in the overlay around the
  * pages, above them. The keys and the focus stay with the page. */
-static void add_layer(GtkWidget *widget, bool overlay)
+static void add_layer(GtkWidget *widget)
 {
 	GtkWidget *layer = g_object_ref_sink(gtk_overlay_new());
 	gtk_overlay_set_child(GTK_OVERLAY(layer), gtk_widget_get_parent(widget));
 	gtk_widget_set_can_focus(layer, FALSE);
 	g_object_set_data(G_OBJECT(layer), "atl-layer", GINT_TO_POINTER(1));
-	if (overlay)
-		g_object_set_data(G_OBJECT(layer), "overlay", GINT_TO_POINTER(1));
 	gtk_overlay_add_overlay(GTK_OVERLAY(gtk_widget_get_parent(activity_pages_stack())), layer);
 }
 
@@ -196,14 +207,15 @@ static GtkWidget *container_of(jlong widget_ptr)
 JNIEXPORT void JNICALL Java_android_view_WindowManagerImpl_native_1addView(JNIEnv *env, jclass clazz, jlong widget_ptr, jobject view, jint type, jboolean layer, jboolean touch_modal, jint gravity, jint x, jint y, jint width, jint height)
 {
 	GtkWidget *widget = _PTR(widget_ptr);
-	bool overlay = type >= FIRST_SYSTEM_WINDOW;
+	/* a layer alone is nothing to open a window for: a night light app that an alarm starts would cover the screen */
+	bool overlay = type >= FIRST_SYSTEM_WINDOW && !layer;
 	if (overlay)
 		activity_overlay_added();
 	if (!window_manager_class)
 		window_manager_class = _REF(clazz);
 	set_window_size(env, widget);
 	if (layer) {
-		add_layer(widget, overlay);
+		add_layer(widget);
 		return;
 	}
 	GtkPopover *popover = GTK_POPOVER(g_object_ref(gtk_popover_new()));

@@ -147,4 +147,9 @@ public interface Adapter {
 	  * adapters might want a different behavior.
 	  */
 	boolean isEmpty();
+
+	/** AOSP: the texts autofill may choose from, null for an adapter that names none */
+	default CharSequence[] getAutofillOptions() {
+		return null;
+	}
 }

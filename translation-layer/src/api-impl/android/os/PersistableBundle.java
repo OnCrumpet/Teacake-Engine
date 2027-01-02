@@ -55,20 +55,20 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
 		putAll(map);
 
 		// Now type check each item, and convert nested ArrayMaps to PersistableBundles.
-		final int n = mMap.size();
+		final int n = map().size();
 		for (int i = n - 1; i >= 0; --i) {
-			Object value = mMap.valueAt(i);
+			Object value = map().valueAt(i);
 			if (value instanceof ArrayMap) {
-				mMap.setValueAt(i, new PersistableBundle((ArrayMap<String, Object>)value, throwException));
+				map().setValueAt(i, new PersistableBundle((ArrayMap<String, Object>)value, throwException));
 			} else if (value instanceof Bundle) {
-				mMap.setValueAt(i, new PersistableBundle((Bundle)value, throwException));
+				map().setValueAt(i, new PersistableBundle((Bundle)value, throwException));
 			} else if (!isValidType(value)) {
-				final String errorMsg = "Bad value in PersistableBundle key=" + mMap.keyAt(i) + " value=" + value;
+				final String errorMsg = "Bad value in PersistableBundle key=" + map().keyAt(i) + " value=" + value;
 				if (throwException) {
 					throw new IllegalArgumentException(errorMsg);
 				} else {
 					Log.wtf(TAG, errorMsg);
-					mMap.removeAt(i);
+					map().removeAt(i);
 				}
 			}
 		}
@@ -101,12 +101,12 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
 
 	/** Inserts a PersistableBundle value into the mapping of this Bundle, replacing any existing value for the given key. */
 	public void putPersistableBundle(String key, PersistableBundle value) {
-		mMap.put(key, value);
+		map().put(key, value);
 	}
 
 	/** Returns the value associated with the given key, or null if no mapping of the desired type exists. */
 	public PersistableBundle getPersistableBundle(String key) {
-		Object o = mMap.get(key);
+		Object o = map().get(key);
 		if (o == null) {
 			return null;
 		}
@@ -132,14 +132,14 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
 
 	/** Checks that no key or string value is longer than limit. */
 	public boolean isBundleContentsWithinLengthLimit(int limit) {
-		if (mMap == null) {
+		if (map() == null) {
 			return true;
 		}
-		for (int i = 0; i < mMap.size(); i++) {
-			if (mMap.keyAt(i) != null && mMap.keyAt(i).length() > limit) {
+		for (int i = 0; i < map().size(); i++) {
+			if (map().keyAt(i) != null && map().keyAt(i).length() > limit) {
 				return false;
 			}
-			final Object value = mMap.valueAt(i);
+			final Object value = map().valueAt(i);
 			if (value instanceof String && ((String)value).length() > limit) {
 				return false;
 			} else if (value instanceof String[]) {
@@ -163,15 +163,15 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
 
 	@Override
 	public void writeToParcel(Parcel parcel, int flags) {
-		parcel.writeMap(mMap);
+		parcel.writeMap(map());
 	}
 
 	@Override
 	public synchronized String toString() {
-		return "PersistableBundle[" + mMap.toString() + "]";
+		return "PersistableBundle[" + map().toString() + "]";
 	}
 
 	public synchronized String toShortString() {
-		return mMap.toString();
+		return map().toString();
 	}
 }

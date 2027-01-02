@@ -2275,9 +2275,11 @@ void InstructionCodeGeneratorARM64::VisitMultiplyAccumulate(HMultiplyAccumulate*
   if (instr->GetType() == DataType::Type::kInt64 &&
       codegen_->GetInstructionSetFeatures().NeedFixCortexA53_835769()) {
     MacroAssembler* masm = down_cast<CodeGeneratorARM64*>(codegen_)->GetVIXLAssembler();
-    vixl::aarch64::Instruction* prev =
-        masm->GetCursorAddress<vixl::aarch64::Instruction*>() - kInstructionSize;
-    if (prev->IsLoadOrStore()) {
+    // A method without a frame can begin with this instruction. Nothing stands before it then, and
+    // VIXL's buffer is a mapping of its own, so the memory in front of it may not be there.
+    if (masm->GetCursorOffset() >= static_cast<ptrdiff_t>(kInstructionSize) &&
+        (masm->GetCursorAddress<vixl::aarch64::Instruction*>() - kInstructionSize)
+            ->IsLoadOrStore()) {
       // Make sure we emit only exactly one nop.
       ExactAssemblyScope scope(masm, kInstructionSize, CodeBufferCheckScope::kExactSize);
       __ nop();

@@ -1557,10 +1557,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		}
 
 		if (a.hasValue(com.android.internal.R.styleable.View_clickable)) {
-			setClickable(a.getBoolean(com.android.internal.R.styleable.View_clickable, false));
+			// only the flags, as AOSP: a subclass's setClickable() must not run before its constructor
+			setFlags(a.getBoolean(com.android.internal.R.styleable.View_clickable, false) ? CLICKABLE : 0, CLICKABLE);
 		}
 		if (a.hasValue(com.android.internal.R.styleable.View_longClickable)) {
-			setLongClickable(a.getBoolean(com.android.internal.R.styleable.View_longClickable, false));
+			setFlags(a.getBoolean(com.android.internal.R.styleable.View_longClickable, false) ? LONG_CLICKABLE : 0, LONG_CLICKABLE);
 		}
 
 		String handlerName = a.getString(com.android.internal.R.styleable.View_onClick);
@@ -1751,8 +1752,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			scrollTo(x, y);
 	}
 
-	/* AOSP View.onCreateDrawableState(); ATL: state_focused follows whether GTK shows the focus
-	 * (AOSP: focused, which outside of touch mode is the same), no accelerated state */
+	/* AOSP View.onCreateDrawableState(); ATL: a view that takes the focus by keys alone is
+	 * focused here only while GTK shows the focus, since AOSP gives it none in touch mode; no accelerated state */
 	protected int[] onCreateDrawableState(int extraSpace) {
 		if (duplicate_parent_state && parent instanceof View) {
 			return ((View) parent).onCreateDrawableState(extraSpace);
@@ -1765,7 +1766,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		int viewStateIndex = 0;
 		if ((privateFlags & PFLAG_PRESSED) != 0) viewStateIndex |= StateSet.VIEW_STATE_PRESSED;
 		if (isEnabled()) viewStateIndex |= StateSet.VIEW_STATE_ENABLED;
-		if (focus_shown) viewStateIndex |= StateSet.VIEW_STATE_FOCUSED;
+		if (state_focused) viewStateIndex |= StateSet.VIEW_STATE_FOCUSED;
 		if ((privateFlags & PFLAG_SELECTED) != 0) viewStateIndex |= StateSet.VIEW_STATE_SELECTED;
 		if (hasWindowFocus()) viewStateIndex |= StateSet.VIEW_STATE_WINDOW_FOCUSED;
 		if ((privateFlags & PFLAG_ACTIVATED) != 0) viewStateIndex |= StateSet.VIEW_STATE_ACTIVATED;
@@ -3737,6 +3738,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public boolean removeCallbacks(Runnable action) {
+		PostsBeforeLayout.remove(this, action);
 		getHandler().removeCallbacks(action);
 		Choreographer choreographer = Choreographer.getMainThreadInstance();
 		if (choreographer != null && action != null)
@@ -3846,6 +3848,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	public boolean post(Runnable action) {
+		if (!isLaidOut() && PostsBeforeLayout.add(this, action))
+			return true;
 		getHandler().post(action);
 		return true;
 	}
@@ -4356,13 +4360,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	}
 
 	private boolean focus_shown;
+	private boolean state_focused;
 
 	/* called from native code when the view's widget gains or loses the GTK focus; focusVisible is
-	 * whether GTK shows the focus (keyboard navigation), which the drawable state follows */
+	 * whether GTK shows the focus (keyboard navigation) */
 	@Export
 	private void dispatchFocusChanged(boolean gainFocus, boolean focusVisible) {
-		if (focus_shown != focusVisible) {
+		boolean stateFocused = gainFocus && (focusVisible || isFocusableInTouchMode());
+		if (focus_shown != focusVisible || state_focused != stateFocused) {
 			focus_shown = focusVisible;
+			state_focused = stateFocused;
 			refreshDrawableState();
 		}
 		onFocusChanged(gainFocus, FOCUS_FORWARD, null);
@@ -4836,6 +4843,11 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return parent instanceof View ? ((View)parent).findOnBackInvokedDispatcher() : null;
 	}
 
+	/** @hide null, as for a view without a window on Android, see ViewRootImpl */
+	public ViewRootImpl getViewRootImpl() {
+		return null;
+	}
+
 	public View getRootView() {
 		View view = this;
 		while (view.parent instanceof View) {
@@ -5166,7 +5178,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 	 * the keyboard leaves; for a view that is not attached AOSP asks the window manager, which says yes as long as
 	 * nothing has left it */
 	public boolean isInTouchMode() {
-		return !isAttachedToWindow() || !gtkReady() || nativeIsInTouchMode(widget);
+		return search_as_touched || !isAttachedToWindow() || !gtkReady() || nativeIsInTouchMode(widget);
 	}
 
 
@@ -6589,6 +6601,19 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			views.add(this);
 	}
 
+	private static boolean search_as_touched; // main thread only
+
+	/** @hide focusSearch() as in touch mode, where buttons take no focus: that is how the screen keyboard of a phone
+	 * sees the page, while typing on a real keyboard ends the touch mode */
+	public View focusSearchAsTouched(int direction) {
+		search_as_touched = true;
+		try {
+			return focusSearch(direction);
+		} finally {
+			search_as_touched = false;
+		}
+	}
+
 	/* AOSP View.focusSearch() */
 	public View focusSearch(int direction) {
 		if (parent instanceof ViewGroup)
@@ -6753,8 +6778,9 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return own;
 	}
 
-	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler */
-	private View embeddedViewAt(float x, float y) {
+	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler, each in a group of
+	 * its own (AndroidViewHolder). Single views in a child group are the layers and ripples of Compose itself and take no events */
+	View embeddedViewAt(float x, float y) {
 		ViewGroup group = (ViewGroup) this;
 		for (int i = group.getChildCount() - 1; i >= 0; i--) {
 			if (!(group.getChildAt(i) instanceof ViewGroup))
@@ -6763,7 +6789,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			for (int j = handler.getChildCount() - 1; j >= 0; j--) {
 				View view = handler.getChildAt(j);
 				float left = handler.getX() + view.getX(), top = handler.getY() + view.getY();
-				if (view.getVisibility() == VISIBLE && x >= left && y >= top && x < left + view.getWidth() && y < top + view.getHeight())
+				if (view instanceof ViewGroup && view.getVisibility() == VISIBLE && x >= left && y >= top && x < left + view.getWidth() && y < top + view.getHeight())
 					return view;
 			}
 		}
@@ -6802,9 +6828,16 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 
 	/* an embedded view was laid out */
 	private static void embeddedViewMoved(View view) {
+		if (isUnderHover(view))
+			view.post(() -> { // the ComposeView lays out its views while it handles an event, and cannot take another one in between
+				if (isUnderHover(view))
+					sHoveredHost.endHover();
+			});
+	}
+
+	private static boolean isUnderHover(View view) {
 		View host = sHoveredHost;
-		if (view.getParent() instanceof View && ((View) view.getParent()).getParent() == host && host.embeddedViewAt(host.mLastHoverX, host.mLastHoverY) == view)
-			host.endHover();
+		return host != null && view.getParent() instanceof View && ((View) view.getParent()).getParent() == host && host.embeddedViewAt(host.mLastHoverX, host.mLastHoverY) == view;
 	}
 
 	@Export
@@ -8192,20 +8225,24 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		if (mDrawsBlended && drawBlended(canvas))
 			return;
 		gsk.blend_left_out = false;
-		if (mLayerType != LAYER_TYPE_NONE && (mLayerBlends || layerPaintShows())) {
-			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerPaint);
+		if (mLayerBlends || layerPaintShows()) {
+			int count = canvas.saveLayer(0, 0, getWidth(), getHeight(), mLayerType != LAYER_TYPE_NONE ? mLayerPaint : null);
+			int composites = gsk.composites;
 			try {
 				drawUnlessSkipped(canvas);
 			} finally {
 				canvas.restoreToCount(count);
 			}
+			if (gsk.composites == composites)
+				mLayerBlends = false;
 			noteBlended(gsk);
 			return;
 		}
 		gsk.blend_without_layer = false;
+		gsk.hole_without_layer = false;
 		drawUnlessSkipped(canvas);
 		noteBlended(gsk);
-		if (gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) {
+		if ((gsk.blend_without_layer && mLayerType != LAYER_TYPE_NONE) || gsk.hole_without_layer) {
 			mLayerBlends = true; // from the next frame on
 			post(this::invalidate);
 		}

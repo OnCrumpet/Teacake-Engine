@@ -1,3 +1,6 @@
+#ifndef ANDROID_VIEW_SURFACEVIEW_WIDGET_H
+#define ANDROID_VIEW_SURFACEVIEW_WIDGET_H
+
 #include <gtk/gtk.h>
 #include <stdint.h>
 
@@ -116,3 +119,5 @@ struct atl_dmabuf {
 	uint32_t matrix; /* the YUV matrix: 601, 709 or 2020 */
 	uint32_t full_range;
 };
+
+#endif

@@ -359,6 +359,15 @@ public abstract class Context {
 	protected static native boolean nativeOpenWith(int fd, String uri);
 	private static native void nativeExportUnifiedPush(String packageName);
 	private static native void nativeRegisterUnifiedPush(String token, String application);
+	private static native boolean nativeHasUnifiedPush();
+	private static Boolean desktop_push;
+
+	/** @hide whether the desktop has a service for push messages that this app reaches */
+	public static synchronized boolean atlHasDesktopPush() {
+		if (desktop_push == null)
+			desktop_push = nativeHasUnifiedPush();
+		return desktop_push;
+	}
 	protected static native void nativeStartExternalService(Intent service);
 
 	@Export
@@ -381,6 +390,9 @@ public abstract class Context {
 	}
 
 	public int checkPermission(String permission, int pid, int uid) {
+		Boolean other = android.atl.ATLPartner.holds(uid, permission);
+		if (other != null)
+			return other ? PackageManager.PERMISSION_GRANTED : PackageManager.PERMISSION_DENIED;
 		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
@@ -615,7 +627,7 @@ public abstract class Context {
 	public File[] getExternalFilesDirs(String type) {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppFilesDirs() and buildPaths() */
-			File[] dirs = {new File(getSharedDataDirFile(), "Android/data/" + getPackageName() + "/files")};
+			File[] dirs = {new File(Environment.getExternalStorageDirectory(), "Android/data/" + getPackageName() + "/files")};
 			if (type != null) {
 				dirs = new File[] {new File(dirs[0], type)};
 			}
@@ -655,7 +667,7 @@ public abstract class Context {
 	public File[] getObbDirs() {
 		synchronized (mSync) {
 			if (obb_dir == null) {
-				obb_dir = new File(getSharedDataDirFile(), "Android/obb/" + getPackageName());
+				obb_dir = new File(Environment.getExternalStorageDirectory(), "Android/obb/" + getPackageName());
 			}
 			return ensureExternalDirsExistOrFilter(new File[] {obb_dir});
 		}
@@ -681,7 +693,7 @@ public abstract class Context {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppCacheDirs() */
 			return ensureExternalDirsExistOrFilter(
-			    new File[] {new File(getSharedDataDirFile(), "Android/data/" + getPackageName() + "/cache")});
+			    new File[] {new File(Environment.getExternalStorageDirectory(), "Android/data/" + getPackageName() + "/cache")});
 		}
 	}
 
@@ -709,7 +721,7 @@ public abstract class Context {
 		synchronized (mSync) {
 			/* Environment.buildExternalStorageAppMediaDirs() */
 			return ensureExternalDirsExistOrFilter(
-			    new File[] {new File(getSharedDataDirFile(), "Android/media/" + getPackageName())});
+			    new File[] {new File(Environment.getExternalStorageDirectory(), "Android/media/" + getPackageName())});
 		}
 	}
 
@@ -788,16 +800,20 @@ public abstract class Context {
 	}
 
 	public int checkCallingOrSelfPermission(String permission) {
+		if (android.atl.ATLBinderConnection.getCallingApp() != null)
+			return checkCallingPermission(permission);
 		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
 	public int checkSelfPermission(String permission) {
-		return checkCallingOrSelfPermission(permission);
+		return getPackageManager().checkPermission(permission, getPackageName());
 	}
 
-	/* ATL runs one app and no IPC: like AOSP outside of a binder call, there is no calling process that could
-	 * hold a permission, and the app itself may access its own URIs */
+	/* like AOSP, outside of a call of another app there is no calling process that could hold a permission, and the app
+	 * itself may access its own URIs */
 	public int checkCallingPermission(String permission) {
+		if (android.atl.ATLBinderConnection.getCallingApp() != null)
+			return checkPermission(permission, android.os.Binder.getCallingPid(), android.os.Binder.getCallingUid());
 		return PackageManager.PERMISSION_DENIED;
 	}
 
@@ -1044,8 +1060,10 @@ public abstract class Context {
 	/** @hide the broadcast with the result code its receivers see in getResultCode() (AOSP: the initial code of an
 	 * ordered broadcast, e.g. the code of PendingIntent.send() for a broadcast PendingIntent) */
 	public void sendBroadcastWithResultCode(Intent intent, final int resultCode) {
-		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction())) {
-			nativeRegisterUnifiedPush(intent.getStringExtra("token"), intent.getStringExtra("application"));
+		if ("org.unifiedpush.android.distributor.REGISTER".equals(intent.getAction()) && intent.getStringExtra("token") != null
+		    && android.atl.ATLPartner.of(intent) == null && atlHasDesktopPush()) {
+			String application = intent.getStringExtra("application"); // newer connectors leave it out
+			nativeRegisterUnifiedPush(intent.getStringExtra("token"), application != null ? application : ATLLoadedApp.getPrimaryPackage().packageName);
 		}
 		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
 		if (targetPackage == null || targetPackage.equals(ATLLoadedApp.getPrimaryPackage().packageName))
@@ -1077,6 +1095,11 @@ public abstract class Context {
 				else
 					deliver.run();
 			}
+		}
+		String partner = android.atl.ATLPartner.of(intent);
+		if (partner != null) {
+			android.atl.ATLPartner.sendBroadcast(partner, intent, resultCode);
+			return;
 		}
 		// a broadcast for another package goes to that package's receivers (loaded into this process)
 		String targetPackage = intent.getComponent() != null ? intent.getComponent().getPackageName() : intent.getPackage();
@@ -1486,8 +1509,8 @@ public abstract class Context {
 
 	public abstract Context createPackageContext(String packageName, int flags);
 
-	public void grantUriPermission(String dummy, Uri dummy2, int dummy3) {
-		System.out.println("grantUriPermission(" + dummy + ", " + dummy2 + ", " + dummy3 + ") called");
+	public void grantUriPermission(String toPackage, Uri uri, int modeFlags) {
+		android.atl.ATLPartner.grantUriPermission(toPackage, uri, modeFlags);
 	}
 
 	public static final int MODE_ENABLE_WRITE_AHEAD_LOGGING = 0x0008;
@@ -1627,13 +1650,11 @@ public abstract class Context {
 	}
 
 	public void revokeUriPermission(Uri uri, int mode) {
-		System.out.println("revokeUriPermission(" + uri + ", " + mode + ") called");
+		android.atl.ATLPartner.revokeUriPermission(null, uri, mode);
 	}
 
-	/* AOSP ContextImpl.revokeUriPermission(String, Uri, int): asks ActivityManager to revoke what the package was
-	 * granted; ATL grants no URI permissions, so like the other overload there is nothing to revoke */
 	public void revokeUriPermission(String toPackage, Uri uri, int modeFlags) {
-		System.out.println("revokeUriPermission(" + toPackage + ", " + uri + ", " + modeFlags + ") called");
+		android.atl.ATLPartner.revokeUriPermission(toPackage, uri, modeFlags);
 	}
 
 	/* AOSP: abstract, ContextImpl implements it */

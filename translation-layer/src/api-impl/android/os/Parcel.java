@@ -36,6 +36,8 @@ public class Parcel {
 	/* received from another process: the parcel owns its descriptors; the first read takes one over */
 	private boolean[] fdTaken;
 	private OwnedDescriptors owned;
+	/* while the entries of a bundle are written or read: where its binders and descriptors start */
+	private int binderBase, fdBase;
 
 	protected Parcel() {
 		data = new byte[0];
@@ -81,6 +83,15 @@ public class Parcel {
 	public void recycle() {
 		if (owned != null)
 			owned.close();
+		for (int i = 0; fdTaken != null && i < fdTaken.length; i++) {
+			if (fdTaken[i])
+				continue;
+			fdTaken[i] = true;
+			try {
+				android.system.Os.close(fds.get(i));
+			} catch (android.system.ErrnoException ignored) {
+			}
+		}
 	}
 
 	/* Android's parcel writes a duplicate of each descriptor, as apps close their own before they send the
@@ -430,35 +441,114 @@ public class Parcel {
 		}
 	}
 
+	/* A bundle is written with its length and the range of its binders and descriptors, so that the reader can
+	 * keep it packed (BaseBundle.unparcel()) and hand it on without knowing the classes in it. The indexes
+	 * within are counted from the start of the range. */
 	public void writeBundle(Bundle value) {
-		writeMap(value == null ? null : value.mMap);
+		if (value == null) {
+			writeInt(-1);
+			return;
+		}
+		int start = pos;
+		int firstBinder = binders != null ? binders.size() : 0;
+		int firstFd = fds != null ? fds.size() : 0;
+		writeInt(0);
+		writeInt(firstBinder - binderBase);
+		writeInt(0);
+		writeInt(firstFd - fdBase);
+		writeInt(0);
+		int entries = pos;
+		synchronized (value) {
+			Parcel packed = value.atl_parcelled();
+			if (packed != null) {
+				writeRaw(packed.data, packed.size);
+				if (packed.binders != null) {
+					if (binders == null)
+						binders = new ArrayList<>();
+					binders.addAll(packed.binders);
+				}
+				for (int i = 0; packed.fds != null && i < packed.fds.size(); i++)
+					addDuplicate(packed.fds.get(i));
+			} else {
+				int outerBinders = binderBase, outerFds = fdBase;
+				binderBase = firstBinder;
+				fdBase = firstFd;
+				try {
+					writeMap(value.mMap);
+				} finally {
+					binderBase = outerBinders;
+					fdBase = outerFds;
+				}
+			}
+		}
+		int end = pos;
+		pos = start;
+		writeInt(end - entries);
+		pos = start + 8;
+		writeInt((binders != null ? binders.size() : 0) - firstBinder);
+		pos = start + 16;
+		writeInt((fds != null ? fds.size() : 0) - firstFd);
+		pos = end;
 	}
 
-	public Bundle readBundle(ClassLoader loader) throws ReflectiveOperationException {
-		int size = readInt();
-		if (size == -1)
+	private void writeRaw(byte[] bytes, int length) {
+		if (pos + length > data.length)
+			data = Arrays.copyOf(data, (pos + length) * 2);
+		System.arraycopy(bytes, 0, data, pos, length);
+		pos += length;
+		if (pos > size)
+			size = pos;
+	}
+
+	/** @hide what writeBundle() wrote, still packed and in a parcel of its own; null for a null bundle */
+	Parcel atl_readPackedEntries() {
+		int length = readInt();
+		if (length == -1)
+			return null;
+		int firstBinder = readInt() + binderBase, binderCount = readInt();
+		int firstFd = readInt() + fdBase, fdCount = readInt();
+		if (length < 0 || length > size - pos)
+			throw new BadParcelableException("a bundle of " + length + " bytes in a parcel with " + (size - pos));
+		Parcel packed = obtain();
+		packed.data = Arrays.copyOfRange(data, pos, pos + length);
+		packed.size = length;
+		pos += length;
+		if (binderCount > 0 && binders != null)
+			packed.binders = new ArrayList<>(binders.subList(firstBinder, firstBinder + binderCount));
+		for (int i = firstFd; fds != null && i < firstFd + fdCount; i++) {
+			if (fdTaken != null && !fdTaken[i]) {
+				fdTaken[i] = true;
+				packed.addOwned(fds.get(i));
+			} else {
+				packed.addDuplicate(fds.get(i));
+			}
+		}
+		return packed;
+	}
+
+	/** @hide the entries of a packed bundle */
+	void atl_readEntries(Map<String, Object> map, ClassLoader loader) {
+		readMap(map, loader);
+	}
+
+	public Bundle readBundle(ClassLoader loader) {
+		Parcel packed = atl_readPackedEntries();
+		if (packed == null)
 			return null;
 		Bundle bundle = new Bundle();
-		for (int i = 0; i < size; i++) {
-			String key = readString();
-			Object value = readValue(loader);
-			bundle.mMap.put(key, value);
-		}
+		bundle.atl_setParcelled(packed);
+		if (loader != null)
+			bundle.setClassLoader(loader);
 		return bundle;
 	}
 
-	/** As in android-14: a Bundle that cannot be read throws the unchecked BadParcelableException. */
 	public Bundle readBundle() {
-		try {
-			return readBundle(getClass().getClassLoader());
-		} catch (ReflectiveOperationException e) {
-			throw new BadParcelableException(e);
-		}
+		return readBundle(null);
 	}
 
 	/** Flatten a PersistableBundle into the parcel at the current dataPosition(); null is written as -1. */
 	public final void writePersistableBundle(PersistableBundle val) {
-		writeMap(val == null ? null : val.mMap);
+		writeMap(val == null ? null : val.map());
 	}
 
 	/** Read and return a new PersistableBundle object from the parcel at the current dataPosition(), or null. */
@@ -1140,13 +1230,26 @@ public class Parcel {
 			writeInt(-1);
 			return;
 		}
-		FileDescriptor copy;
+		addDuplicate(fd);
+		writeInt(fds.size() - 1 - fdBase);
+	}
+
+	private void addDuplicate(FileDescriptor fd) {
 		try {
-			copy = android.system.Os.dup(fd);
+			addOwned(android.system.Os.dup(fd));
 		} catch (android.system.ErrnoException e) {
 			throw new IllegalArgumentException("cannot write a file descriptor that is not open", e);
 		}
-		atl_writeOwnedFileDescriptor(copy);
+	}
+
+	private void addOwned(FileDescriptor fd) {
+		if (owned == null)
+			owned = new OwnedDescriptors();
+		owned.add(fd);
+		if (fds == null)
+			fds = new ArrayList<>();
+		fds.add(fd);
+		hasFileDescriptors = true;
 	}
 
 	/* AOSP android_os_Parcel_readFileDescriptor(): the reader gets its own duplicate */
@@ -1154,7 +1257,10 @@ public class Parcel {
 		if (!hasFileDescriptors)
 			return null;
 		int index = readInt();
-		if (index < 0 || fds == null || index >= fds.size())
+		if (index < 0)
+			return null;
+		index += fdBase;
+		if (fds == null || index >= fds.size())
 			return null;
 		if (fdTaken != null && !fdTaken[index]) {
 			fdTaken[index] = true;
@@ -1184,7 +1290,7 @@ public class Parcel {
 			if (binders == null)
 				binders = new ArrayList<>();
 			binders.add(binder);
-			writeInt(binders.size() - 1);
+			writeInt(binders.size() - 1 - binderBase);
 		} else {
 			writeInt(-1);
 		}
@@ -1193,7 +1299,7 @@ public class Parcel {
 	public IBinder readStrongBinder() {
 		int index = readInt();
 		if (index != -1)
-			return binders.get(index);
+			return binders != null && index + binderBase < binders.size() ? binders.get(index + binderBase) : null;
 		else
 			return null;
 	}
@@ -1220,25 +1326,10 @@ public class Parcel {
 		fdTaken = fds != null ? new boolean[fds.size()] : null;
 	}
 
-	/** @hide the received descriptors nobody read */
-	public ArrayList<FileDescriptor> atl_untakenFileDescriptors() {
-		ArrayList<FileDescriptor> ret = new ArrayList<>();
-		for (int i = 0; fdTaken != null && i < fdTaken.length; i++)
-			if (!fdTaken[i])
-				ret.add(fds.get(i));
-		return ret;
-	}
-
 	/** @hide writeFileDescriptor() of a descriptor that the parcel takes over */
 	public void atl_writeOwnedFileDescriptor(FileDescriptor fd) {
-		if (owned == null)
-			owned = new OwnedDescriptors();
-		owned.add(fd);
-		if (fds == null)
-			fds = new ArrayList<>();
-		fds.add(fd);
-		writeInt(fds.size() - 1);
-		hasFileDescriptors = true;
+		addOwned(fd);
+		writeInt(fds.size() - 1 - fdBase);
 	}
 
 	public void writeBinderArray(IBinder[] array) {
@@ -1359,8 +1450,9 @@ public class Parcel {
 		} else if (value instanceof SparseArray) {
 			writeInt(20);
 			writeSparseArray((SparseArray<?>)value);
-		} else if (value instanceof Binder) {
+		} else if (value instanceof IBinder) {
 			writeInt(21);
+			writeStrongBinder((IBinder)value);
 		} else if (value instanceof Serializable) {
 			writeInt(22);
 			writeSerializable((Serializable)value);
@@ -1415,7 +1507,7 @@ public class Parcel {
 			case 20:
 				return readSparseArray(loader);
 			case 21:
-				return new Binder();
+				return readStrongBinder();
 			case 22:
 				return readSerializable();
 			case 25:

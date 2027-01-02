@@ -96,12 +96,14 @@ def _emit_stderr(chunk: bytes) -> None:
 
 def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[str, str],
             ended: dict | None = None, confine: Callable[[], None] | None = None,
-            renew: Callable[[], tuple[dict[str, str], Callable[[], None] | None]] | None = None) -> int:
+            renew: Callable[[], tuple[dict[str, str], Callable[[], None] | None]] | None = None,
+            start: Callable[..., subprocess.Popen] = subprocess.Popen) -> int:
     """ATL's exit status (128+N for signal N, also when ART reported a fatal signal N and then hard-exited);
     `ended` gets "gpu_lost": True if the graphics driver reported a lost GPU, and "itself": True if
     the app called System.exit();
     `confine` runs in the new process before ATL (confine.py);
-    `renew` gives the environment and `confine` anew when the app starts again: the user may have allowed more."""
+    `renew` gives the environment and `confine` anew when the app starts again: the user may have allowed more;
+    `start` takes the place of Popen() (boxed.py)."""
     logf = None
     if log is not None:
         try:
@@ -116,7 +118,7 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
     restarts = 0
     while True:
         seen: dict = {}
-        rc, last = _run_once(cmd, env, log, logf, seen, confine)
+        rc, last = _run_once(cmd, env, log, logf, seen, confine, start)
         if rc != EXIT_RESTART or restarts == MAX_RESTARTS:
             break
         restarts += 1
@@ -153,14 +155,14 @@ def run_atl(cmd: list[str], env: dict[str, str], log: Path | None, header: dict[
 
 
 def _run_once(cmd: list[str], env: dict[str, str], log: Path | None, logf, seen: dict,
-              confine: Callable[[], None] | None = None) -> tuple[int, bytes]:
+              confine: Callable[[], None] | None = None,
+              start: Callable[..., subprocess.Popen] = subprocess.Popen) -> tuple[int, bytes]:
     """One ATL process: its exit status (negative: the signal) and the last byte of its output; `seen` gets
     the fatal signal ART reported and whether the GPU was lost. The output goes on to stderr (and the log)."""
     try:
         # As on Android, where apps start in "/": Tuta finds its page only there, and the home folder's name is no app's
         # business
-        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                preexec_fn=confine, cwd="/")
+        proc = start(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=confine, cwd="/")
     except FileNotFoundError:
         if logf:
             logf.close()

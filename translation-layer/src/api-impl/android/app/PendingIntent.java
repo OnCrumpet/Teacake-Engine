@@ -64,6 +64,72 @@ public class PendingIntent implements Parcelable {
 
 	Prompt prompt;
 
+	/* ---------------- a PendingIntent of another process or app, which sends it itself, in its own name ---------------- */
+
+	private static final int SEND = IBinder.FIRST_CALL_TRANSACTION;
+	private static final int TYPE = IBinder.FIRST_CALL_TRANSACTION + 1;
+	private static final int START_ACTIVITY = IBinder.FIRST_CALL_TRANSACTION + 2;
+
+	private IBinder remote;
+
+	boolean isRemote() {
+		return remote != null;
+	}
+
+	private static PendingIntent ofOther(IBinder remote) {
+		int type = 0;
+		try {
+			Parcel reply = Parcel.obtain();
+			remote.transact(TYPE, Parcel.obtain(), reply, 0);
+			type = reply.readInt();
+		} catch (android.os.RemoteException e) {
+			/* it is gone: sending it fails */
+		}
+		PendingIntent pendingIntent = new PendingIntent(0, new Intent(), type);
+		pendingIntent.remote = remote;
+		return pendingIntent;
+	}
+
+	private void sendRemote(int code, Intent fillIn) throws CanceledException {
+		Parcel data = Parcel.obtain();
+		data.writeInt(code);
+		writeFillIn(data, fillIn);
+		try {
+			Parcel reply = Parcel.obtain();
+			remote.transact(SEND, data, reply, 0);
+			if (reply.readInt() == 0)
+				throw new CanceledException();
+		} catch (android.os.RemoteException e) {
+			throw new CanceledException(e);
+		}
+	}
+
+	private static void writeFillIn(Parcel data, Intent fillIn) {
+		data.writeInt(fillIn != null ? 1 : 0);
+		if (fillIn != null)
+			fillIn.writeToParcel(data, 0);
+	}
+
+	/* Activity.startIntentSenderForResult(): the activity opens over the one of this process */
+	void startActivity(Intent fillIn, int flagsMask, int flagsValues, boolean wantsResult, android.atl.ATLProcess.ActivityFinished finished) {
+		Parcel data = Parcel.obtain();
+		writeFillIn(data, fillIn);
+		data.writeInt(flagsMask);
+		data.writeInt(flagsValues);
+		android.atl.ATLProcess.sendStart(remote, START_ACTIVITY, data, wantsResult, finished);
+	}
+
+	/* the intent with what the sender adds, which an immutable one ignores */
+	private Intent filled(Intent fillIn, int flagsMask, int flagsValues) {
+		Intent filled = new Intent(intent);
+		if (!isImmutable()) {
+			if (fillIn != null)
+				filled.putExtras(fillIn);
+			filled.setFlags((filled.getFlags() & ~flagsMask) | (flagsValues & flagsMask));
+		}
+		return filled;
+	}
+
 	/** @hide */
 	public static PendingIntent forPrompt(Prompt prompt) {
 		PendingIntent pendingIntent = new PendingIntent(0, new Intent(), 0);
@@ -220,6 +286,17 @@ public class PendingIntent implements Parcelable {
 	 * code as initial result) with the final result, here the initial code as ATL's broadcasts are not ordered.
 	 * ATL grants every permission, so requiredPermission does not filter. */
 	public void send(Context context, int code, Intent intent, final OnFinished onFinished, android.os.Handler handler, String requiredPermission, Bundle options) throws CanceledException {
+		if (remote != null) {
+			sendRemote(code, intent);
+			if (onFinished != null) {
+				Runnable r = () -> onFinished.onSendFinished(this, new Intent(), code, null, null);
+				if (handler == null)
+					r.run();
+				else
+					handler.post(r);
+			}
+			return;
+		}
 		Intent filled = this.intent;
 		if (intent != null) {
 			filled = new Intent(this.intent);
@@ -249,7 +326,10 @@ public class PendingIntent implements Parcelable {
 
 	public void send() {
 		try {
-			dispatch(intent, 0);
+			if (remote != null)
+				sendRemote(0, null);
+			else
+				dispatch(intent, 0);
 		} catch (CanceledException e) {
 			/* send() of the PendingIntent of an activity that is gone: AOSP throws the CanceledException
 			 * only from the variants that declare it */
@@ -355,21 +435,72 @@ public class PendingIntent implements Parcelable {
 	}
 
 	public String getCreatorPackage() {
+		String other = remote instanceof android.os.BinderProxy ? android.atl.ATLBinderConnection.appOf((android.os.BinderProxy)remote) : null;
+		if (other != null)
+			return other;
 		return ATLLoadedApp.getPrimaryApplication().pkg.packageName;
 	}
 
 	public int getCreatorUid() {
+		if (remote != null && android.atl.ATLPartner.is(getCreatorPackage()))
+			return android.atl.ATLPartner.uidOf(getCreatorPackage());
 		return ATLLoadedApp.getPrimaryApplication().pkg.applicationInfo.uid;
 	}
 
 	/* AOSP writes the binder of the system's PendingIntentRecord, so that every PendingIntent read back is the
-	 * same one. ATL has no system server; the binder written here is a token of this very object, and a
-	 * parcel is never read in another process (see Parcel.writeStrongBinder()). */
+	 * same one. ATL has no system server; the binder written here is a token of this very object. Another process that
+	 * reads it has this one send the PendingIntent. */
 	private static class Token extends Binder {
 		final PendingIntent target;
 
 		Token(PendingIntent target) {
 			this.target = target;
+		}
+
+		@Override
+		protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
+			if (code == TYPE) {
+				reply.writeInt(target.type);
+				return true;
+			}
+			/* in the name of this app, whoever sends it */
+			final String sender = android.atl.ATLBinderConnection.getCallingApp();
+			final long identity = clearCallingIdentity();
+			try {
+				if (code == SEND) {
+					int resultCode = data.readInt();
+					Intent fillIn = readFillIn(data);
+					int sent = 1;
+					try {
+						target.send(null, resultCode, target.isImmutable() ? null : fillIn);
+					} catch (CanceledException e) {
+						sent = 0;
+					}
+					reply.writeInt(sent);
+					return true;
+				}
+				if (code == START_ACTIVITY) {
+					Intent fillIn = readFillIn(data);
+					Intent intent = target.filled(fillIn, data.readInt(), data.readInt());
+					synchronized (sRecords) {
+						if (target.canceled || target.type != 0 || target.prompt != null)
+							throw new IllegalStateException("not an activity, or canceled");
+					}
+					android.atl.ATLProcess.startPending(intent, data, sender);
+					return true;
+				}
+			} finally {
+				restoreCallingIdentity(identity);
+			}
+			return super.onTransact(code, data, reply, flags);
+		}
+
+		private static Intent readFillIn(Parcel data) {
+			if (data.readInt() == 0)
+				return null;
+			Intent fillIn = Intent.CREATOR.createFromParcel(data);
+			fillIn.setExtrasClassLoader(ATLLoadedApp.getPrimaryApplication().class_loader);
+			return fillIn;
 		}
 	}
 
@@ -383,11 +514,26 @@ public class PendingIntent implements Parcelable {
 
 	@Override
 	public void writeToParcel(Parcel out, int flags) {
-		out.writeStrongBinder(getToken());
+		out.writeStrongBinder(toBinder(this));
 	}
 
 	private static PendingIntent fromBinder(IBinder b) {
-		return b instanceof Token ? ((Token)b).target : null;
+		return b instanceof Token ? ((Token)b).target : b != null ? ofOther(b) : null;
+	}
+
+	private static IBinder toBinder(PendingIntent sender) {
+		return sender == null ? null : sender.remote != null ? sender.remote : sender.getToken();
+	}
+
+	/* AOSP: equal when they stand for the same record */
+	@Override
+	public boolean equals(Object other) {
+		return this == other || (remote != null && other instanceof PendingIntent && remote.equals(((PendingIntent)other).remote));
+	}
+
+	@Override
+	public int hashCode() {
+		return remote != null ? remote.hashCode() : System.identityHashCode(this);
 	}
 
 	public static final Parcelable.Creator<PendingIntent> CREATOR = new Parcelable.Creator<PendingIntent>() {
@@ -406,7 +552,7 @@ public class PendingIntent implements Parcelable {
 	 * for later reading it.
 	 */
 	public static void writePendingIntentOrNullToParcel(PendingIntent sender, Parcel out) {
-		out.writeStrongBinder(sender != null ? sender.getToken() : null);
+		out.writeStrongBinder(toBinder(sender));
 	}
 
 	/**

@@ -1025,6 +1025,9 @@ public class ParcelFileDescriptor implements Parcelable, Closeable {
 	@Override
 	public void writeToParcel(Parcel dest, int flags) {
 		dest.writeFileDescriptor(mFd);
+		/* AOSP: a service's return value is closed once it is written */
+		if ((flags & PARCELABLE_WRITE_RETURN_VALUE) != 0 && !mClosed)
+			closeWithStatus(Status.SILENCE, null);
 	}
 
 	public static final Parcelable.Creator<ParcelFileDescriptor> CREATOR = new Parcelable.Creator<ParcelFileDescriptor>() {

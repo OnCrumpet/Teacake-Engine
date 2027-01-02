@@ -485,13 +485,13 @@ public class ViewGroup extends View implements ViewParent, ViewManager {
 		boolean handled;
 		if (child.hasIdentityMatrix()) {
 			event.offsetLocation(offsetX, offsetY);
-			handled = child.dispatchTouchEvent(event);
+			handled = MouseSwipe.dispatch(this, child, event);
 			event.offsetLocation(-offsetX, -offsetY);
 		} else {
 			float[] coords = event.coords.clone();
 			event.offsetLocation(offsetX, offsetY);
 			event.transform(child.getInverseMatrix());
-			handled = child.dispatchTouchEvent(event);
+			handled = MouseSwipe.dispatch(this, child, event);
 			event.coords = coords;
 		}
 

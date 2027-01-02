@@ -1,6 +1,12 @@
+#include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <libsecret/secret.h>
 
+#include <stdlib.h>
+#include <unistd.h>
+
 #include "../defines.h"
+#include "../util.h"
 
 #include "../generated_headers/android_accounts_AccountManager.h"
 
@@ -12,6 +18,58 @@ static const SecretSchema account_schema = {
           {"key", SECRET_SCHEMA_ATTRIBUTE_STRING},
           {NULL, 0}}
 };
+
+static gboolean has_secret_portal(void)
+{
+	g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
+	g_autoptr(GVariant) version = bus ? g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+	                                                               "org.freedesktop.DBus.Properties", "Get",
+	                                                               g_variant_new("(ss)", "org.freedesktop.portal.Secret", "version"),
+	                                                               NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL) : NULL;
+	return version != NULL;
+}
+
+/* In a Flatpak libsecret keeps the app's secrets in a file of the app whose key comes from the Secret portal. Many desktops
+ * have no such portal (Sway, several phones), and libsecret then takes the desktop's own secret store, where every app
+ * would see the passwords of all programs. There the app gets a file of its own too, with the key beside it: no other app
+ * may read its folder, which is what protects it on Android as well. ATLSecrets.java knows both files. */
+static gpointer choose_store(gpointer user_data)
+{
+	g_autofree char *dir = NULL, *store = NULL, *portal_store = NULL, *key_file = NULL, *key = NULL;
+	if (!g_file_test("/.flatpak-info", G_FILE_TEST_EXISTS) || g_getenv("SECRET_BACKEND"))
+		return NULL;
+	dir = g_build_filename(g_get_user_data_dir(), "keyrings", NULL);
+	store = g_build_filename(dir, "own.keyring", NULL);
+	portal_store = g_build_filename(dir, "default.keyring", NULL);
+	if (!g_file_test(store, G_FILE_TEST_EXISTS) && (g_file_test(portal_store, G_FILE_TEST_EXISTS) || has_secret_portal()))
+		return NULL;
+	key_file = g_build_filename(dir, "own.key", NULL);
+	if (!g_file_get_contents(key_file, &key, NULL, NULL) || !*key) {
+		g_autoptr(GError) error = NULL;
+		guint32 random[8];
+		GString *hex = g_string_new(NULL);
+		if (getentropy(random, sizeof(random)))
+			abort();
+		for (guint i = 0; i < G_N_ELEMENTS(random); i++)
+			g_string_append_printf(hex, "%08x", random[i]);
+		g_free(key);
+		key = g_string_free(hex, FALSE);
+		g_mkdir_with_parents(dir, 0700);
+		if (!g_file_set_contents_full(key_file, key, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, &error))
+			g_printerr("AccountManager: no key for the app's secrets: %s\n", error->message);
+	}
+	g_setenv("SECRET_BACKEND", "file", TRUE);
+	g_setenv("SECRET_FILE_TEST_PATH", store, TRUE);
+	g_setenv("SECRET_FILE_TEST_PASSWORD", key, TRUE);
+	return NULL;
+}
+
+/* before every use of libsecret, which chooses its store once */
+void atl_prepare_secret_store(void)
+{
+	static GOnce once = G_ONCE_INIT;
+	g_once(&once, choose_store, NULL);
+}
 
 /* returns true on success, otherwise logs the error (e.g. no Secret Service running) */
 static gboolean check_error(const char *action, GError *error)
@@ -29,6 +87,7 @@ JNIEXPORT jstring JNICALL Java_android_accounts_AccountManager_nativeGet(JNIEnv 
 	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
 	const char *key = (*env)->GetStringUTFChars(env, key_jstr, NULL);
 	GError *error = NULL;
+	atl_prepare_secret_store();
 	gchar *value = secret_password_lookup_sync(&account_schema, NULL, &error, "type", type, "name", name, "key", key, NULL);
 	check_error("read", error);
 	(*env)->ReleaseStringUTFChars(env, type_jstr, type);
@@ -43,6 +102,7 @@ JNIEXPORT jstring JNICALL Java_android_accounts_AccountManager_nativeGet(JNIEnv 
 JNIEXPORT jboolean JNICALL Java_android_accounts_AccountManager_nativeSet(JNIEnv *env, jclass clazz, jstring type_jstr, jstring name_jstr, jstring key_jstr, jstring value_jstr)
 {
 	GError *error = NULL;
+	atl_prepare_secret_store();
 	const char *type = (*env)->GetStringUTFChars(env, type_jstr, NULL);
 	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
 	const char *key = (*env)->GetStringUTFChars(env, key_jstr, NULL);
@@ -67,6 +127,7 @@ JNIEXPORT jboolean JNICALL Java_android_accounts_AccountManager_nativeRemove(JNI
 	const char *name = (*env)->GetStringUTFChars(env, name_jstr, NULL);
 	// clears every entry (password, auth tokens, user data) belonging to the account
 	GError *error = NULL;
+	atl_prepare_secret_store();
 	gboolean removed = secret_password_clear_sync(&account_schema, NULL, &error, "type", type, "name", name, NULL);
 	(*env)->ReleaseStringUTFChars(env, type_jstr, type);
 	(*env)->ReleaseStringUTFChars(env, name_jstr, name);
@@ -78,6 +139,7 @@ JNIEXPORT jstring JNICALL Java_android_accounts_AccountManager_nativeListAccount
 {
 	GString *list = g_string_new(NULL);
 	GError *error = NULL;
+	atl_prepare_secret_store();
 	GList *items = secret_password_search_sync(&account_schema, SECRET_SEARCH_ALL, NULL, &error, "key", "account", NULL);
 	check_error("list", error);
 	for (GList *l = items; l; l = l->next) {

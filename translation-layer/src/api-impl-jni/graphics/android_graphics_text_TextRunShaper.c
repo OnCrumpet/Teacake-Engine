@@ -67,7 +67,7 @@ static jobject shape(JNIEnv *env, const jchar *text, jint len, jint start, jint 
 
 	/* the run's extent: the highest ascent and lowest descent of its fonts (the paint's font for no glyphs) */
 	float ascent = 0, descent = 0;
-	PangoFont *paint_font = fonts->len ? NULL : pango_context_load_font(atl_pango_context(), paint->font);
+	PangoFont *paint_font = fonts->len ? NULL : atl_load_font(atl_pango_context(), paint->font);
 	for (guint i = 0; i < (fonts->len ? fonts->len : (paint_font ? 1 : 0)); i++) {
 		PangoFontMetrics *metrics = pango_font_get_metrics(fonts->len ? fonts->pdata[i] : paint_font, NULL);
 		ascent = MIN(ascent, -(float)pango_font_metrics_get_ascent(metrics) / PANGO_SCALE);

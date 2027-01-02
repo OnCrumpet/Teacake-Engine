@@ -193,16 +193,22 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1letter_1spacing(
 	paint->letter_spacing = spacing;
 }
 
-JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1letter_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr)
-{
-	struct AndroidPaint *paint = _PTR(paint_ptr);
-	return paint->letter_spacing;
-}
-
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1word_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr, jfloat spacing)
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	paint->word_spacing = spacing;
+}
+
+/* minikin's isWordSpace(): what gets the word spacing */
+static inline bool is_word_space(gunichar c)
+{
+	return c == ' ' || c == 0xA0;
+}
+
+JNIEXPORT jfloat JNICALL Java_android_graphics_Paint_native_1get_1letter_1spacing(JNIEnv *env, jclass clazz, jlong paint_ptr)
+{
+	struct AndroidPaint *paint = _PTR(paint_ptr);
+	return paint->letter_spacing;
 }
 
 JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1set_1hyphen_1edits(JNIEnv *env, jclass clazz, jlong paint_ptr, jint start, jint end)
@@ -258,7 +264,7 @@ struct text_entry {
 	guint hash;
 	enum text_result kind;
 	bool rtl, underline, strike_thru;
-	float letter_spacing;
+	float letter_spacing, word_spacing;
 	PangoContext *context; /* only compared, the entries go when it changes */
 	PangoFontDescription *font;
 	int start, end;
@@ -289,7 +295,7 @@ static gboolean text_entry_equal(gconstpointer ap, gconstpointer bp)
 {
 	const struct text_entry *a = ap, *b = bp;
 	return a->hash == b->hash && a->kind == b->kind && a->rtl == b->rtl && a->underline == b->underline
-	    && a->strike_thru == b->strike_thru && a->letter_spacing == b->letter_spacing && a->context == b->context
+	    && a->strike_thru == b->strike_thru && a->letter_spacing == b->letter_spacing && a->word_spacing == b->word_spacing && a->context == b->context
 	    && a->start == b->start && a->end == b->end && a->len == b->len
 	    && !memcmp(a->text, b->text, a->len * sizeof(jchar)) && pango_font_description_equal(a->font, b->font);
 }
@@ -371,6 +377,20 @@ static PangoLayout *new_text_layout(struct AndroidPaint *paint, PangoContext *co
 	gchar *str = g_utf16_to_utf8(buf, len, NULL, &bytes, NULL);
 	g_free(buf);
 	pango_layout_set_text(layout, str ? str : "", str ? bytes : 0);
+	if (str && paint->word_spacing != 0.f) {
+		PangoAttrList *attrs = pango_attr_list_copy(pango_layout_get_attributes(layout)) ?: pango_attr_list_new();
+		int spacing = paint->letter_spacing * pango_font_description_get_size(paint->font) + paint->word_spacing * PANGO_SCALE;
+		for (const gchar *p = str; *p; p = g_utf8_next_char(p)) {
+			if (!is_word_space(g_utf8_get_char(p)))
+				continue;
+			PangoAttribute *attr = pango_attr_letter_spacing_new(spacing);
+			attr->start_index = p - str;
+			attr->end_index = g_utf8_next_char(p) - str;
+			pango_attr_list_insert(attrs, attr);
+		}
+		pango_layout_set_attributes(layout, attrs);
+		pango_attr_list_unref(attrs);
+	}
 	g_free(str);
 	if (decorated)
 		android_paint_apply_text_decoration(layout, paint);
@@ -391,6 +411,7 @@ PangoLayout *android_paint_text_layout(struct AndroidPaint *paint, PangoContext 
 	bool found;
 	struct text_entry *entry = text_cache_get(&(struct text_entry){
 		.kind = TEXT_LAYOUT, .context = context, .font = paint->font, .letter_spacing = paint->letter_spacing,
+		.word_spacing = paint->word_spacing,
 		.underline = decorated && paint->underline, .strike_thru = decorated && paint->strike_thru,
 		.len = len, .text = chars}, &found);
 	if (!found)
@@ -402,17 +423,18 @@ JNIEXPORT void JNICALL Java_android_graphics_Paint_native_1get_1text_1bounds(JNI
 {
 	struct AndroidPaint *paint = _PTR(paint_ptr);
 	PangoLayout *layout = android_paint_text_layout(paint, atl_pango_context(), env, text_ptr, false);
-	PangoRectangle rect;
-	pango_layout_get_pixel_extents(layout, NULL, &rect);
-	rect.y -= (float)pango_layout_get_baseline(layout) / PANGO_SCALE;
-	if (paint->alignment == PANGO_ALIGN_CENTER)
-		rect.x -= rect.width / 2.f;
-	else if (paint->alignment == PANGO_ALIGN_RIGHT)
-		rect.x -= rect.width;
-	_SET_INT_FIELD(bounds, "left", rect.x);
-	_SET_INT_FIELD(bounds, "top", rect.y);
-	_SET_INT_FIELD(bounds, "right", rect.x + rect.width);
-	_SET_INT_FIELD(bounds, "bottom", rect.y + rect.height);
+	/* as doTextBounds() (hwui Paint.cpp): the smallest rectangle around the glyphs themselves, not around the line,
+	 * in whole pixels outwards, from the text's origin whatever the alignment is. Apps center digits with it. */
+	PangoRectangle ink;
+	pango_layout_get_extents(layout, &ink, NULL);
+	if (ink.width > 0 && ink.height > 0)
+		ink.y -= pango_layout_get_baseline(layout);
+	else
+		ink = (PangoRectangle){0};
+	_SET_INT_FIELD(bounds, "left", PANGO_PIXELS_FLOOR(ink.x));
+	_SET_INT_FIELD(bounds, "top", PANGO_PIXELS_FLOOR(ink.y));
+	_SET_INT_FIELD(bounds, "right", PANGO_PIXELS_CEIL(ink.x + ink.width));
+	_SET_INT_FIELD(bounds, "bottom", PANGO_PIXELS_CEIL(ink.y + ink.height));
 	g_object_unref(layout);
 }
 
@@ -499,7 +521,7 @@ void atl_font_padding(PangoFont *font, float *top, float *bottom)
 static void paint_font_padding(PangoContext *context, struct AndroidPaint *paint, float *top, float *bottom)
 {
 	*top = *bottom = 0;
-	g_autoptr(PangoFont) font = pango_context_load_font(context, paint->font);
+	g_autoptr(PangoFont) font = atl_load_font(context, paint->font);
 	if (font)
 		atl_font_padding(font, top, bottom);
 }
@@ -510,7 +532,9 @@ static struct text_entry *paint_font_metrics(struct AndroidPaint *paint)
 	bool found;
 	struct text_entry *entry = text_cache_get(&(struct text_entry){.kind = TEXT_METRICS, .context = context, .font = paint->font, .text = (const jchar[1]){0}}, &found);
 	if (!found) {
-		PangoFontMetrics *font_metrics = pango_context_get_metrics(context, paint->font, NULL);
+		PangoFontDescription *font = atl_full_font_description(context, paint->font);
+		PangoFontMetrics *font_metrics = pango_context_get_metrics(context, font, NULL);
+		pango_font_description_free(font);
 		entry->height = (float)pango_font_metrics_get_height(font_metrics) / PANGO_SCALE;
 		entry->ascent = (float)pango_font_metrics_get_ascent(font_metrics) / PANGO_SCALE;
 		entry->descent = (float)pango_font_metrics_get_descent(font_metrics) / PANGO_SCALE;
@@ -602,10 +626,7 @@ PangoContext *android_paint_pango_context(struct AndroidPaint *paint, const Pang
 	if (!paint->hinting)
 		return context;
 	if (!paint->hinted_font || !pango_font_description_equal(paint->hinted_font, desc)) {
-		PangoFontDescription *full = pango_font_description_copy(pango_context_get_font_description(context));
-		pango_font_description_merge(full, desc, TRUE);
-		PangoFont *font = pango_context_load_font(context, full);
-		pango_font_description_free(full);
+		PangoFont *font = atl_load_font(context, desc);
 		paint->font_hinted = font && font_has_own_hinting(font);
 		if (font)
 			g_object_unref(font);

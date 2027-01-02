@@ -57,6 +57,7 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 		atl_providers.put(android.provider.Settings.AUTHORITY, new ATLProvider(new android.atl.ATLSettingsProvider()));
 		atl_providers.put(android.provider.CalendarContract.AUTHORITY, new ATLProvider(new android.atl.ATLCalendarProvider()));
 		atl_providers.put(android.provider.ContactsContract.AUTHORITY, new ATLProvider(new android.atl.ATLContactsProvider()));
+		atl_providers.put(android.provider.CallLog.AUTHORITY, new ATLProvider(new android.atl.ATLCallLogProvider()));
 		atl_providers.put(ATLRawDocumentsProvider.AUTHORITY, new ATLProvider(ATLRawDocumentsProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
 		atl_providers.put(ATLExternalStorageProvider.AUTHORITY, new ATLProvider(ATLExternalStorageProvider.create(ATLLoadedApp.getPrimaryApplication().getApplication())));
 		/* the SMS/MMS providers of AOSP's com.android.providers.telephony, created with the other built-in ones (ATLProvider
@@ -144,6 +145,11 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 		return null;
 	}
 
+	/** @hide for android.atl */
+	public static ContentProvider atl_find_content_provider(String authority) {
+		return atl_get_content_provider(authority);
+	}
+
 	static ContentProvider atl_get_content_provider(String authority) {
 		ATLProvider atlProvider;
 		synchronized (atl_providers) {
@@ -167,10 +173,15 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 				// a provider of another package (Play Services), loaded into this process on first use
 				PackageParser.Provider provider = ATLLoadedAppManager.findForeignProvider(authority);
 				ATLLoadedApp app = provider == null ? null : ATLLoadedAppManager.getAppFromPackageName(provider.owner.packageName);
-				if (app == null) {
-					return null;
+				if (app != null) {
+					atlProvider = new ATLProvider(app, provider);
+				} else {
+					// a provider of another installed app, which runs by itself
+					provider = android.atl.ATLPartner.findProvider(authority);
+					if (provider == null)
+						return null;
+					atlProvider = new ATLProvider(ATLRemoteContentProvider.ofApp(provider.owner.packageName, authority));
 				}
-				atlProvider = new ATLProvider(app, provider);
 				atl_providers.put(authority, atlProvider);
 			}
 		}
@@ -217,6 +228,16 @@ public abstract class ContentProvider implements ComponentCallbacks2 {
 		mCallingAttributionSource.set(attributionSource);
 		onCallingPackageChanged();
 		return original;
+	}
+
+	/** @hide another app calls on this thread; returns what atl_restoreCaller() takes */
+	public Object atl_setCaller(String packageName) {
+		return setCallingAttributionSource(new AttributionSource(Binder.getCallingUid(), packageName, null));
+	}
+
+	/** @hide */
+	public void atl_restoreCaller(Object before) {
+		setCallingAttributionSource((AttributionSource)before);
 	}
 
 	/* AOSP ContentProvider.getCallingAttributionSource() (ATL has no AppOpsManager.checkPackage() to run) */

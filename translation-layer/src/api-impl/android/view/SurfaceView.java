@@ -131,6 +131,22 @@ public class SurfaceView extends View {
 		return mSurfaceControl;
 	}
 
+	/* the layers of SurfaceControl.Transaction, as the next frame of the surface */
+	void atl_postLayers(java.util.function.Consumer<Canvas> drawing) {
+		int width = surfaceWidth(), height = surfaceHeight();
+		if (width <= 0 || height <= 0 || widget == 0)
+			return;
+		GskCanvas canvas = new GskCanvas(native_createSnapshot());
+		canvas.width = width;
+		canvas.height = height;
+		canvas.clipped = true;
+		canvas.offscreen = true;
+		canvas.drawRenderNode(new android.graphics.RenderNode("empty")); // a frame without layers is one as well
+		drawing.accept(canvas);
+		canvas.finishRecording(this);
+		native_postSnapshot(widget, canvas.snapshot);
+	}
+
 	final Surface mSurface = new Surface();
 	/* AOSP SurfaceView: RGB_565 until SurfaceHolder.setFormat() */
 	int mRequestedFormat = PixelFormat.RGB_565;

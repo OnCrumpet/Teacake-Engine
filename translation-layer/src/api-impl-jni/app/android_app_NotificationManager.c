@@ -322,6 +322,39 @@ void remove_app_notifications(void)
 		g_dbus_connection_flush_sync(bus, NULL, NULL);
 }
 
+/* A toast lives in the app's window. An app that closes itself right after a toast ("This device has no
+ * telephone") would take the reason with it: on Android the system shows the toast to its end. Such a text stays
+ * on the desktop as a notification, also after the process. The time limit leaves out "press back again to exit". */
+#define LAST_WORDS_TIME (500 * G_TIME_SPAN_MILLISECOND)
+static char *last_words[2];
+static gint64 last_words_time;
+
+JNIEXPORT void JNICALL Java_android_app_NotificationManager_nativeSetLastWords(JNIEnv *env, jclass class, jstring title, jstring text)
+{
+	jstring strings[] = {title, text};
+	for (int i = 0; i < 2; i++) {
+		const char *string = strings[i] ? (*env)->GetStringUTFChars(env, strings[i], NULL) : NULL;
+		g_free(last_words[i]);
+		last_words[i] = g_strdup(string);
+		if (string)
+			(*env)->ReleaseStringUTFChars(env, strings[i], string);
+	}
+	last_words_time = g_get_monotonic_time();
+}
+
+/* the last window of the app closes */
+void send_last_words(void)
+{
+	GApplication *app = g_application_get_default();
+	if (!app || !last_words[1] || g_get_monotonic_time() - last_words_time > LAST_WORDS_TIME)
+		return;
+	g_autoptr(GNotification) notification = g_notification_new(last_words[0] ?: "");
+	g_notification_set_body(notification, last_words[1]);
+	g_autofree char *id = desktop_id("last-words");
+	g_application_send_notification(app, id, notification);
+	g_clear_pointer(&last_words[1], g_free);
+}
+
 static MediaPlayer2 *mpris = NULL;
 static int dbus_name_id = 0;
 MediaPlayer2Player *mpris_player_get(void);

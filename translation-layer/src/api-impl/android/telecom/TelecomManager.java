@@ -70,7 +70,8 @@ public class TelecomManager {
 
 	/* AOSP: null without ITelecomService */
 	public String getDefaultDialerPackage() {
-		return null;
+		android.content.Context context = android.app.ActivityThread.currentApplication();
+		return context != null && android.app.role.RoleManager.atlIsDialer(context) ? context.getPackageName() : null;
 	}
 
 	/* the methods below are AOSP's with getTelecomService() == null: "if (service != null)" skips the call */

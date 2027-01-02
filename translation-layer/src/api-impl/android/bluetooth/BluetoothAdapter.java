@@ -81,6 +81,9 @@ public final class BluetoothAdapter {
 
 	private final AttributionSource mAttributionSource;
 	private final Object mLock = new Object();
+	/* Android's Bluetooth service, null while that is off. Bitcoin wallets read this hidden field with reflection, know
+	 * null, and show an empty page when there is no such field. */
+	private Object mService;
 	private BluetoothLeScanner mBluetoothLeScanner;
 	private BluetoothLeAdvertiser mBluetoothLeAdvertiser;
 	private final Map<LeScanCallback, ScanCallback> mLeScanClients = new HashMap<>();

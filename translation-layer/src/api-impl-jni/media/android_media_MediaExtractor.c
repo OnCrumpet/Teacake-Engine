@@ -11,7 +11,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <math.h>
 #include <stdbool.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -19,7 +18,6 @@
 
 #include <glib.h>
 #include <libavformat/avformat.h>
-#include <libavutil/display.h>
 
 #include "../defines.h"
 #include "../util.h"
@@ -99,11 +97,6 @@ static const char *mime_of(const AVCodecParameters *par)
 		case AV_CODEC_ID_SUBRIP: return "application/x-subrip";
 		default: return NULL;
 	}
-}
-
-static bool is_mp4(AVFormatContext *format)
-{
-	return strstr(format->iformat->name, "mp4") != NULL;
 }
 
 /* ---- the Java map (AOSP ConvertMessageToMap(): Integer, Long, String, ByteBuffer.wrap(byte[])) ---- */
@@ -438,13 +431,9 @@ static jobject track_format(JNIEnv *env, struct extractor *ex, struct track *t)
 		put_int(env, map, "width", par->width);
 		put_int(env, map, "height", par->height);
 		/* the display matrix of the track header: AOSP's degrees are clockwise, FFmpeg's counterclockwise */
-		const AVPacketSideData *sd = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DISPLAYMATRIX);
-		if (sd && sd->size >= 9 * 4) {
-			double angle = av_display_rotation_get((const int32_t *)sd->data);
-			int rotation = ((int)lround(-angle) % 360 + 360) % 360;
-			if (rotation == 90 || rotation == 180 || rotation == 270)
-				put_int(env, map, "rotation-degrees", rotation);
-		}
+		int rotation = video_rotation(par);
+		if (rotation)
+			put_int(env, map, "rotation-degrees", rotation);
 		if (mp4 && st->nb_frames > 0 && duration > 0) {
 			put_int(env, map, "frame-rate", (st->nb_frames * 1000000LL + (duration >> 1)) / duration);
 			put_int(env, map, "frame-count", st->nb_frames);
@@ -731,44 +720,11 @@ JNIEXPORT jobject JNICALL Java_android_media_MediaExtractor_native_1getTrackForm
 	return track_format(env, ex, &ex->tracks[index]);
 }
 
-/* MatroskaExtractor tells WebM by the DocType, which FFmpeg does not keep: here by WebM's codecs */
-static bool webm(struct extractor *ex)
-{
-	for (unsigned int i = 0; i < ex->format->nb_streams; i++) {
-		enum AVCodecID id = ex->format->streams[i]->codecpar->codec_id;
-		if (id != AV_CODEC_ID_VP8 && id != AV_CODEC_ID_VP9 && id != AV_CODEC_ID_AV1 && id != AV_CODEC_ID_OPUS &&
-		    id != AV_CODEC_ID_VORBIS && id != AV_CODEC_ID_WEBVTT)
-			return false;
-	}
-	return true;
-}
-
-/* the "mime" of the container as the extractors set it; NULL if AOSP's extractor sets none */
+/* NULL if AOSP's extractor sets no "mime" */
 JNIEXPORT jobject JNICALL Java_android_media_MediaExtractor_native_1getFileFormat(JNIEnv *env, jclass class, jlong ptr)
 {
 	struct extractor *ex = _PTR(ptr);
-	const char *name = ex->format->iformat->name, *mime = NULL;
-	bool video = false;
-	for (int i = 0; i < ex->nb_tracks; i++)
-		video |= !strncmp(ex->tracks[i].mime, "video/", 6);
-	if (is_mp4(ex->format))
-		mime = video ? "video/mp4" : "audio/mp4";
-	else if (strstr(name, "matroska"))
-		mime = webm(ex) ? "video/webm" : "video/x-matroska";
-	else if (!strcmp(name, "ogg"))
-		mime = "audio/ogg";
-	else if (!strcmp(name, "mp3"))
-		mime = "audio/mpeg";
-	else if (!strcmp(name, "aac"))
-		mime = "audio/aac-adts";
-	else if (!strcmp(name, "flac"))
-		mime = "audio/flac";
-	else if (!strcmp(name, "wav"))
-		mime = "audio/x-wav";
-	else if (!strcmp(name, "mpegts"))
-		mime = "video/mp2ts";
-	else if (!strcmp(name, "amr"))
-		mime = "audio/3gpp";
+	const char *mime = container_mime(ex->format);
 	if (!mime)
 		return NULL;
 	jclass hash_map = (*env)->FindClass(env, "java/util/HashMap");
