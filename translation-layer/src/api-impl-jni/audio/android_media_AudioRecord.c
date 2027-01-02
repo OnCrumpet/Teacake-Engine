@@ -107,7 +107,34 @@ JNIEXPORT void JNICALL Java_android_media_AudioRecord_native_1stop(JNIEnv *env, 
 
 	snd_pcm_t *pcm_handle = _PTR(pcm_handle_ptr);
 
-	snd_pcm_drain(pcm_handle);
+	/* snd_pcm_drain() waits until somebody has read the rest, for ever if nobody does */
+	snd_pcm_drop(pcm_handle);
+}
+
+/* waits until all frames are there, or until the record is stopped */
+static snd_pcm_sframes_t read_blocking(snd_pcm_t *pcm_handle, short *buffer, int channels, snd_pcm_sframes_t frames)
+{
+	snd_pcm_sframes_t done = 0;
+	while (done < frames && snd_pcm_state(pcm_handle) != SND_PCM_STATE_SETUP && snd_pcm_state(pcm_handle) != SND_PCM_STATE_PREPARED) {
+		snd_pcm_sframes_t n = snd_pcm_avail_update(pcm_handle);
+		if (n > 0)
+			n = snd_pcm_readi(pcm_handle, buffer + done * channels, MIN(n, frames - done));
+		if (n == -EBADFD) // stopped in the meantime
+			break;
+		if (n < 0) {
+			/* nobody read for longer than the buffer lasts: go on from now */
+			int ret = snd_pcm_recover(pcm_handle, n, 1);
+			if (ret < 0)
+				return done ? done : ret;
+			snd_pcm_start(pcm_handle);
+		} else if (n == 0) {
+			if (snd_pcm_wait(pcm_handle, 50) > 0 && snd_pcm_avail_update(pcm_handle) == 0)
+				g_usleep(2000);
+		} else {
+			done += n;
+		}
+	}
+	return done;
 }
 
 /* not blocking (READ_NON_BLOCKING): what was recorded so far, which may be nothing */
@@ -131,13 +158,7 @@ JNIEXPORT jint JNICALL Java_android_media_AudioRecord_native_1read(JNIEnv *env, 
 
 	int channels = _GET_INT_FIELD(this, "channels");
 	short *buffer = g_new(short, (size_t)frames_to_read * channels);
-	frames_read = snd_pcm_readi(pcm_handle, buffer, frames_to_read);
-	if (frames_read == -EPIPE) {
-		printf("XRUN.\n");
-		snd_pcm_recover(pcm_handle, frames_read, 0);
-		snd_pcm_start(pcm_handle);
-		frames_read = blocking ? snd_pcm_readi(pcm_handle, buffer, frames_to_read) : 0;
-	}
+	frames_read = blocking ? read_blocking(pcm_handle, buffer, channels, frames_to_read) : snd_pcm_readi(pcm_handle, buffer, frames_to_read);
 	if (frames_read < 0) {
 		printf("ERROR. Can't read from PCM capture device. %s\n", snd_strerror(frames_read));
 		frames_read = 0;
