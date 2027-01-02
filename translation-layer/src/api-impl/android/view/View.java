@@ -3558,6 +3558,13 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			measure(width | MeasureSpec.EXACTLY, height | MeasureSpec.EXACTLY);
 		}
 		boolean changed = oldWidth != width || oldHeight != height;
+		/* GTK places this view again on its own, while the view waits for a measure. On AOSP nothing lays it out before
+		 * that: with no measure the layout would count as the one it waits for, and its new children stay without a size */
+		boolean waits = !layoutCall && !onlyAllocated && !changed && width != 0
+				&& (mPrivateFlags & (PFLAG_FORCE_LAYOUT | PFLAG_LAYOUT_REQUIRED)) == PFLAG_FORCE_LAYOUT
+				&& parent instanceof ViewGroup && native_hasAndroidLayout(((ViewGroup)parent).widget);
+		if (waits)
+			onlyAllocated = true;
 		int oldL = left;
 		int oldT = top;
 		int oldR = left + oldWidth;
@@ -3603,7 +3610,10 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 					child.native_layout(child.widget, child.left, child.top, child.right, child.bottom);
 			}
 		}
-		mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
+		if (waits)
+			onlyAllocated = false;
+		else
+			mPrivateFlags &= ~PFLAG_FORCE_LAYOUT;
 		mPrivateFlags3 |= PFLAG3_IS_LAID_OUT;
 		oldWidth = width;
 		oldHeight = height;
