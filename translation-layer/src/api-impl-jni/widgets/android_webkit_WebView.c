@@ -1092,21 +1092,37 @@ static void blank_load_cancel(WebKitWebView *web_view)
 /* A load of the app (loadUrl(), loadData*(), reload(), postUrl()): Chromium (AwContentBrowserClient::
  * ShouldOverrideUrlLoading()) does not offer application-initiated navigations to shouldOverrideUrlLoading()
  * unless they are a redirect. WebKit's navigation action does not say who started it, so the app's load is marked
- * until its own policy decision (or its start, if WebKit asks none) */
+ * until its own policy decision (or the end of its load, if WebKit asks none). WebKit asks for each of two loads right
+ * after each other, also when the second has replaced the first (LibreCrate's preview: an empty page, then the note), so
+ * "atl-app-load" counts them. "atl-app-load-new": begun since the last decision (1), since the last page (2) */
 static void app_load_begin(WebKitWebView *web_view)
 {
 	blank_load_cancel(web_view);
 	g_object_set_data(G_OBJECT(web_view), "atl-failure", NULL);
-	g_object_set_data(G_OBJECT(web_view), "atl-app-load", GINT_TO_POINTER(1));
+	int count = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load"));
+	g_object_set_data(G_OBJECT(web_view), "atl-app-load", GINT_TO_POINTER(count + 1));
+	g_object_set_data(G_OBJECT(web_view), "atl-app-load-new", GINT_TO_POINTER(1 | 2));
 	g_object_set_data(G_OBJECT(web_view), "atl-document", NULL);
 	g_object_set_data(G_OBJECT(web_view), "atl-data-pending", NULL);
 }
 
 static gboolean app_load_take(WebKitWebView *web_view)
 {
-	gboolean app_load = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load"));
-	g_object_set_data(G_OBJECT(web_view), "atl-app-load", NULL);
-	return app_load;
+	int count = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load"));
+	int begun = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load-new"));
+	g_object_set_data(G_OBJECT(web_view), "atl-app-load", GINT_TO_POINTER(count ? count - 1 : 0));
+	g_object_set_data(G_OBJECT(web_view), "atl-app-load-new", GINT_TO_POINTER(begun & ~1));
+	return count > 0;
+}
+
+// marks of loads that got no decision of their own end here: later navigations are the page's
+static void app_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_event)
+{
+	int begun = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-app-load-new"));
+	if (load_event == WEBKIT_LOAD_COMMITTED)
+		g_object_set_data(G_OBJECT(web_view), "atl-app-load-new", GINT_TO_POINTER(begun &= ~2));
+	if (!(begun & 1) || (load_event == WEBKIT_LOAD_FINISHED && !(begun & 2)))
+		g_object_set_data(G_OBJECT(web_view), "atl-app-load", NULL);
 }
 
 static gboolean blank_load_start(gpointer user_data)
@@ -1320,9 +1336,7 @@ enum { FAILURE_REPORTED = 1, FAILURE_ERROR_PAGE };
 static void web_view_load_changed(WebKitWebView *web_view, WebKitLoadEvent load_event, gpointer user_data)
 {
 	WrapperWidget *wrapper = WRAPPER_WIDGET(web_view_wrapper(GTK_WIDGET(web_view)));
-	// the app's load started without a policy decision (e.g. loadData*()): later navigations are the page's
-	if (load_event == WEBKIT_LOAD_STARTED)
-		app_load_take(web_view);
+	app_load_changed(web_view, load_event);
 	/* the document of a main frame load took its place (intercept_request_cb()): the app hears of one load */
 	int replacing = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(web_view), "atl-replacing"));
 	if (load_event == WEBKIT_LOAD_COMMITTED) {
@@ -2000,7 +2014,7 @@ static void park_web_view(WebKitWebView *webview, gpointer wrapper)
 	webkit_user_content_manager_remove_all_style_sheets(content_manager);
 	g_signal_handlers_disconnect_by_func(webview, load_changed_cb, NULL);
 	g_object_set_data(G_OBJECT(webview), "atl-waiting-finish", NULL);
-	app_load_take(webview);
+	g_object_set_data(G_OBJECT(webview), "atl-app-load", NULL);
 	g_object_set_data(G_OBJECT(webview), "atl-data-pending", NULL);
 	g_object_set_data(G_OBJECT(webview), "atl-data", NULL);
 	g_signal_handlers_disconnect_by_func(webview, web_view_uri_changed, NULL);
