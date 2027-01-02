@@ -12,7 +12,7 @@ public final class Debug {
 	public static final int SHOW_INITIALIZED = 4;
 	public static final int TRACE_COUNT_ALLOCS = 1;
 
-	/* AOSP fills it from /proc/<pid>/smaps; ATL fills nothing (getMemoryInfo()), so all values are 0 */
+	/* AOSP fills it from /proc/<pid>/smaps; ATL (getMemoryInfo()) from the sums in smaps_rollup, without otherStats */
 	public static class MemoryInfo implements Parcelable {
 		/** The proportional set size for dalvik heap.  (Doesn't include other Dalvik overhead.) */
 		public int dalvikPss;
@@ -1048,7 +1048,43 @@ public final class Debug {
 		VMDebug.dumpReferenceTables();
 	}
 
-	public static void getMemoryInfo(MemoryInfo memoryInfo) {}
+	/* android_os_Debug.cpp sorts each area of /proc/self/smaps into Java heap, native heap and the rest, which takes
+	 * long for the many areas of a desktop process. Here the sums count: memory without a file is the Java heap's as
+	 * far as that is in use, else native; the rest is other. Apps look at the totals (Picocrypt refuses a 0). */
+	public static void getMemoryInfo(MemoryInfo info) {
+		java.util.HashMap<String, Integer> sums = new java.util.HashMap<>();
+		try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/proc/self/smaps_rollup"))) {
+			String line = r.readLine();
+			while ((line = r.readLine()) != null) {
+				String[] f = line.trim().split("\\s+");
+				if (f.length > 1)
+					sums.put(f[0], Integer.valueOf(f[1]));
+			}
+		} catch (IOException | RuntimeException e) {
+			/* what wasn't read counts as 0 */
+		}
+		Runtime runtime = Runtime.getRuntime();
+		int pss = sums.getOrDefault("Pss:", 0);
+		int rss = sums.getOrDefault("Rss:", 0);
+		int anonymous = Math.min(pss, sums.getOrDefault("Pss_Anon:", sums.getOrDefault("Anonymous:", 0)));
+		int dirty = sums.getOrDefault("Private_Dirty:", 0);
+		int java = (int)Math.min(anonymous, (runtime.totalMemory() - runtime.freeMemory()) / 1024);
+		int javaDirty = Math.min(java, dirty);
+		info.set(new MemoryInfo());
+		info.dalvikPss = info.dalvikRss = java;
+		info.dalvikPrivateDirty = javaDirty;
+		info.nativePss = info.nativeRss = anonymous - java;
+		info.nativePrivateDirty = Math.min(anonymous - java, dirty - javaDirty);
+		info.otherPss = pss - anonymous;
+		info.otherRss = Math.max(0, rss - anonymous);
+		info.otherPrivateDirty = dirty - javaDirty - info.nativePrivateDirty;
+		info.otherSharedDirty = sums.getOrDefault("Shared_Dirty:", 0);
+		info.otherPrivateClean = sums.getOrDefault("Private_Clean:", 0);
+		info.otherSharedClean = sums.getOrDefault("Shared_Clean:", 0);
+		info.nativeSwappedOut = sums.getOrDefault("Swap:", 0);
+		info.nativeSwappedOutPss = sums.getOrDefault("SwapPss:", 0);
+		info.hasSwappedOutPss = sums.containsKey("SwapPss:");
+	}
 
 	public static void stopAllocCounting() {}
 
