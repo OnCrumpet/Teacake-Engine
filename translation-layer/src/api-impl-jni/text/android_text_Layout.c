@@ -693,10 +693,17 @@ JNIEXPORT jint JNICALL Java_android_text_Layout_native_1get_1offset_1for_1horizo
 {
 	PangoLayout *pango_layout = _PTR(layout);
 	PangoLayoutLine *pango_line = pango_layout_get_line_readonly(pango_layout, line);
-	int index;
-	pango_layout_line_x_to_index(pango_line, x * PANGO_SCALE, &index, NULL);
+	const char *text = pango_layout_get_text(pango_layout);
+	int index, trailing;
+	pango_layout_line_x_to_index(pango_line, x * PANGO_SCALE, &index, &trailing);
+	/* as on AOSP the place between two letters that is closest to x: behind the letter when x is on its farther half or
+	 * behind the line, but not behind the last one of a line that goes on below, as that place is on the next line */
+	int behind = g_utf8_offset_to_pointer(text + index, trailing) - text;
+	PangoLayoutLine *next = pango_layout_get_line_readonly(pango_layout, line + 1);
+	if (!next || behind < pango_layout_line_get_start_index(next))
+		index = behind;
 	/* a byte index of Pango is not an offset in UTF-16 units */
-	return byte_to_utf16_offset(pango_layout_get_text(pango_layout), index);
+	return byte_to_utf16_offset(text, index);
 }
 
 JNIEXPORT jfloat JNICALL Java_android_text_Layout_native_1get_1desired_1width(JNIEnv *env, jclass class, jlong layout)
