@@ -1528,6 +1528,12 @@ static int dispatch_device_key(JNIEnv *env, jobject event)
 		first = FALSE;
 		if (!takes_keys)
 			continue;
+		/* the window's own view hands the key to the window, which gets it below */
+		jclass decor_class = (*env)->FindClass(env, "android/view/Window$DecorView");
+		gboolean is_decor = (*env)->IsInstanceOf(env, wrapper->jobj, decor_class);
+		(*env)->DeleteLocalRef(env, decor_class);
+		if (is_decor)
+			continue;
 		gboolean handled = J__View__dispatchKeyEvent(env, wrapper->jobj, event);
 		if ((*env)->ExceptionCheck(env)) {
 			(*env)->ExceptionDescribe(env);

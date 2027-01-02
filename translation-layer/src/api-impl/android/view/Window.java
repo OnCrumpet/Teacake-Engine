@@ -1206,12 +1206,21 @@ public class Window {
 			return Window.this;
 		}
 
-		/* the window of a page in another one's (LocalActivityManager): its callback gets the keys first. A window of
-		 * its own does that before its decor view, in dispatchKeyToWindow() */
+		/* AOSP DecorView.dispatchKeyEvent(): the Window.Callback, then the window's own keys. Keys of the keyboard come
+		 * here after the window had them (dispatchKeyToWindow()), or not at all, so this is for an app that sends one
+		 * itself, as dialogs are closed with the Back key, and for the window of a page in another one's
+		 * (LocalActivityManager), whose callback gets the keys first */
 		@Override
 		public boolean dispatchKeyEvent(KeyEvent event) {
 			final Callback cb = getCallback();
-			return mContainer != null && cb != null ? cb.dispatchKeyEvent(event) : super.dispatchKeyEvent(event);
+			if (mContainer != null)
+				return cb != null ? cb.dispatchKeyEvent(event) : super.dispatchKeyEvent(event);
+			if (event.atlFromGtk != 0)
+				return super.dispatchKeyEvent(event);
+			if (cb != null ? cb.dispatchKeyEvent(event) : super.dispatchKeyEvent(event))
+				return true;
+			return event.getAction() == KeyEvent.ACTION_DOWN ? Window.this.onKeyDown(-1, event.getKeyCode(), event)
+			                                                 : Window.this.onKeyUp(-1, event.getKeyCode(), event);
 		}
 
 		boolean superDispatchKeyEvent(KeyEvent event) {

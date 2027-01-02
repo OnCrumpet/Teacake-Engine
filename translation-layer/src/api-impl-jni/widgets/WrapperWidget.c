@@ -797,6 +797,24 @@ static guint queue_queue_redraw(GtkWidget *widget)
 
 static gboolean animation_tick(GtkWidget *widget, GdkFrameClock *frame_clock, gpointer user_data)
 {
+	WrapperWidget *wrapper = WRAPPER_WIDGET(widget);
+	/* GTK does not draw a widget that is fully see-through (alpha 0), AOSP runs the animation of such a view all the
+	 * same: a dialog closes when its exit animation has ended */
+	if (gtk_widget_get_opacity(widget) == 0 && wrapper->jobj) {
+		JNIEnv *env = get_jni_env();
+		jobject transformation = J__View__applyLegacyAnimation(env, wrapper->jobj);
+		if ((*env)->ExceptionCheck(env)) {
+			(*env)->ExceptionDescribe(env);
+			(*env)->ExceptionClear(env);
+		}
+		if (transformation)
+			(*env)->DeleteLocalRef(env, transformation);
+		if (!_GET_BOOL_FIELD(wrapper->jobj, "animationMore")) {
+			wrapper->animation_tick = 0;
+			return G_SOURCE_REMOVE;
+		}
+		return G_SOURCE_CONTINUE;
+	}
 	gtk_widget_queue_draw(widget);
 	return G_SOURCE_CONTINUE;
 }
