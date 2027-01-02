@@ -271,7 +271,7 @@ public class GskCanvas extends DisplayListCanvas {
 	 * Skia only where the drawing covers (for a bitmap its destination rectangle). GSK composite node: mask =
 	 * the coverage, drawn opaque, child = the drawing. Only inside saveLayer() or a bitmap; elsewhere the GSK
 	 * background is the whole window, not the surface of the view, and the drawing stays SRC_OVER as before.
-	 * The separable blend modes (MULTIPLY, SCREEN, ...) stay SRC_OVER as well. */
+	 * The separable blend modes (MULTIPLY, SCREEN, ...) are drawn SRC_OVER with other colors, see BlendStandIn. */
 	protected boolean drawComposited(Paint paint, Drawing coverage, Drawing drawing) {
 		int op;
 		if (!compositing && !drawsBlendMode())
@@ -284,8 +284,14 @@ public class GskCanvas extends DisplayListCanvas {
 					recordLayer(); // all that the node holds so far is the layer
 			}
 		}
-		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op))
+		if (compositing || (layers == 0 && !offscreen) || (op = compositeOp(paint)) < 0 || !native_pushComposite(snapshot, op)) {
+			Paint stand_in = compositing || drawsBlendMode() ? null : BlendStandIn.of(paint);
+			if (stand_in != null) {
+				drawing.draw(stand_in);
+				return true;
+			}
 			return drawBlurred(paint, coverage);
+		}
 		composited = true;
 		composites++;
 		Paint coverage_paint = new Paint(paint);
@@ -605,6 +611,16 @@ public class GskCanvas extends DisplayListCanvas {
 		}
 		if (!(right > left && bottom > top))
 			return;
+		if (!compositing && !drawsBlendMode() && bitmap.getConfig() != Bitmap.Config.ALPHA_8) {
+			Bitmap stand_in = BlendStandIn.of(bitmap, paint);
+			if (stand_in != null) {
+				noteBlend(paint);
+				Paint over = new Paint(paint);
+				over.setXfermode(null);
+				drawBitmap(stand_in, src, left, top, right, bottom, over);
+				return;
+			}
+		}
 		/* Skia draws an alpha-only bitmap as a mask, any other one as its rectangle with the bitmap as shader */
 		if (drawComposited(paint, p -> {
 			if (bitmap.getConfig() == Bitmap.Config.ALPHA_8)

@@ -183,7 +183,7 @@ public class AudioManager {
 	 * last value setStreamVolume() was given, 0 before */
 	public int getStreamVolume(int streamType) {
 		int volume = nativeGetStreamVolume();
-		return volume >= 0 ? volume : mLastStreamVolume;
+		return Math.max(getStreamMinVolume(streamType), volume >= 0 ? volume : mLastStreamVolume);
 	}
 
 	public int getStreamMaxVolume(int streamType) {
@@ -239,8 +239,8 @@ public class AudioManager {
 	private int mLastStreamVolume;
 
 	public void setStreamVolume(int streamType, int index, int flags) {
-		mLastStreamVolume = Math.max(0, Math.min(index, getStreamMaxVolume(streamType)));
-		nativeSetStreamVolume(index);
+		mLastStreamVolume = Math.max(getStreamMinVolume(streamType), Math.min(index, getStreamMaxVolume(streamType)));
+		nativeSetStreamVolume(mLastStreamVolume);
 	}
 
 	/* AOSP: AudioService.isVolumeFixed() is config_useFixedVolume, false; ATL sets the volume (nativeSetStreamVolume) */
@@ -623,8 +623,10 @@ public class AudioManager {
 	}
 
 	/* API 28 */
+	/* AOSP AudioService.MIN_STREAM_VOLUME: calls, alarms and the screen reader cannot be silenced, and VolumeLockr's
+	 * sliders for them begin at 1 */
 	public int getStreamMinVolume(int streamType) {
-		return 0;
+		return streamType == STREAM_VOICE_CALL || streamType == STREAM_ALARM || streamType == STREAM_ACCESSIBILITY ? 1 : 0;
 	}
 
 	public static final int RINGER_MODE_SILENT = 0;

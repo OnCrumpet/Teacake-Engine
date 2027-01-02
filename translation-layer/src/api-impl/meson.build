@@ -526,6 +526,7 @@ srcs = [
 	'android/atl/crypto/SecretKeyFactoryImpl.java',
 	'android/atl/CairoCanvas.java',
 	'android/atl/AgslProgram.java',
+	'android/atl/BlendStandIn.java',
 	'android/atl/GskCanvas.java',
 	'android/atl/GtkDrawing.java',
 	'android/atl/GVariantBuilderParcel.java',
