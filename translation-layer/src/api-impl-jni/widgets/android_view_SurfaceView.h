@@ -44,6 +44,12 @@ struct _SurfaceViewWidget {
 	int frame_height;
 	/* the last frame a thread of the app drew with lockCanvas() that is not on its way to the screen yet */
 	GskRenderNode *posted;
+	/* the last frame of lockCanvas() in the surface's size, which the next one keeps outside of its dirty region, and
+	 * how many frames it has grown out of */
+	GskRenderNode *last;
+	int last_width;
+	int last_height;
+	int last_parts;
 	GskRenderNode *node; /* the one shown, instead of texture */
 };
 

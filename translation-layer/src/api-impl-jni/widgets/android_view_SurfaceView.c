@@ -17,6 +17,10 @@ static void surface_view_widget_init(SurfaceViewWidget *surface_view_widget)
 {
 }
 
+extern GThread *main_thread_id;
+
+static GMutex posted_lock;
+
 // resize signal copied from GtkDrawingArea
 enum {
 	RESIZE,
@@ -181,6 +185,7 @@ static void surface_view_widget_dispose(GObject *object)
 	}
 	g_clear_pointer(&surface_view_widget->layers, g_array_unref);
 	g_clear_pointer(&surface_view_widget->posted, gsk_render_node_unref);
+	g_clear_pointer(&surface_view_widget->last, gsk_render_node_unref);
 	g_clear_pointer(&surface_view_widget->node, gsk_render_node_unref);
 	G_OBJECT_CLASS(surface_view_widget_parent_class)->dispose(object);
 }
@@ -370,7 +375,11 @@ JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1setFixedSize(JNIEnv
 JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1newSurface(JNIEnv *env, jclass this_class, jlong surface_view)
 {
 	static int surfaces;
-	g_atomic_int_set(&surface_view_widget_of(_PTR(surface_view))->surface_number, g_atomic_int_add(&surfaces, 1) + 1);
+	SurfaceViewWidget *surface_view_widget = surface_view_widget_of(_PTR(surface_view));
+	g_atomic_int_set(&surface_view_widget->surface_number, g_atomic_int_add(&surfaces, 1) + 1);
+	g_mutex_lock(&posted_lock);
+	g_clear_pointer(&surface_view_widget->last, gsk_render_node_unref);
+	g_mutex_unlock(&posted_lock);
 }
 
 /* SurfaceView.updateTranslucent() */
@@ -386,9 +395,39 @@ JNIEXPORT jlong JNICALL Java_android_view_SurfaceView_native_1createSnapshot(JNI
 	return _INTPTR(gtk_snapshot_new());
 }
 
-extern GThread *main_thread_id;
+/* Frames of lockCanvas(dirty) lie on each other in the node. After some of them they become one picture, so that
+ * the node does not grow for ever. Main thread, takes over node and gives back the one to show. */
+#define MAX_PARTS 32
+static GskRenderNode *flatten(SurfaceViewWidget *surface_view_widget, GskRenderNode *node)
+{
+	g_mutex_lock(&posted_lock);
+	gboolean too_deep = node == surface_view_widget->last && surface_view_widget->last_parts >= MAX_PARTS;
+	int width = surface_view_widget->last_width, height = surface_view_widget->last_height;
+	g_mutex_unlock(&posted_lock);
+	GtkNative *native = too_deep ? gtk_widget_get_native(GTK_WIDGET(surface_view_widget)) : NULL;
+	GskRenderer *renderer = native ? gtk_native_get_renderer(native) : NULL;
+	if (!renderer)
+		return node;
 
-static GMutex posted_lock;
+	float scale = gdk_surface_get_scale(gtk_native_get_surface(native));
+	GskTransform *transform = gsk_transform_scale(NULL, scale, scale);
+	GskRenderNode *scaled = gsk_transform_node_new(node, transform);
+	GdkTexture *texture = gsk_renderer_render_texture(renderer, scaled, &GRAPHENE_RECT_INIT(0, 0, ceilf(width * scale), ceilf(height * scale)));
+	GskRenderNode *flat = gsk_texture_node_new(texture, &GRAPHENE_RECT_INIT(0, 0, ceilf(width * scale) / scale, ceilf(height * scale) / scale));
+	g_object_unref(texture);
+	gsk_render_node_unref(scaled);
+	gsk_transform_unref(transform);
+
+	g_mutex_lock(&posted_lock);
+	if (surface_view_widget->last == node) { // otherwise a newer one is on its way, which has its turn then
+		gsk_render_node_unref(node);
+		surface_view_widget->last = gsk_render_node_ref(flat);
+		surface_view_widget->last_parts = 1;
+	}
+	g_mutex_unlock(&posted_lock);
+	gsk_render_node_unref(node);
+	return flat;
+}
 
 static gboolean post_node_idle(gpointer data)
 {
@@ -398,22 +437,49 @@ static gboolean post_node_idle(gpointer data)
 	GskRenderNode *node = g_steal_pointer(&surface_view_widget->posted);
 	g_mutex_unlock(&posted_lock);
 	if (node)
-		surface_view_widget_set_node(surface_view_widget, node);
+		surface_view_widget_set_node(surface_view_widget, flatten(surface_view_widget, node));
 	return G_SOURCE_REMOVE;
+}
+
+/* whether there is a frame of this size that lockCanvas(dirty) can leave as it is around the dirty region */
+JNIEXPORT jboolean JNICALL Java_android_view_SurfaceView_native_1hasFrame(JNIEnv *env, jclass class, jlong surface_view, jint width, jint height)
+{
+	SurfaceViewWidget *surface_view_widget = surface_view_widget_of(_PTR(surface_view));
+	g_mutex_lock(&posted_lock);
+	gboolean has_frame = surface_view_widget->last && surface_view_widget->last_width == width && surface_view_widget->last_height == height;
+	g_mutex_unlock(&posted_lock);
+	return has_frame;
 }
 
 /* AOSP: lockCanvas()/unlockCanvasAndPost() may be called from any thread (a render thread of the app, Facebook's
  * AsyncView). The GtkSnapshot is a builder, used by the thread that drew into it; the render node it makes is
- * immutable. Showing it uses the widget, so that runs on the main thread (doc/threading.md). */
-JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1postSnapshot(JNIEnv *env, jclass class, jlong surface_view, jlong snapshot_ptr)
+ * immutable. Showing it uses the widget, so that runs on the main thread (doc/threading.md).
+ * partial: the frame covers a part of the surface only (lockCanvas(dirty)), what the last one shows around it stays
+ * (AOSP: Surface::lock() copies that from the front buffer). */
+JNIEXPORT void JNICALL Java_android_view_SurfaceView_native_1postSnapshot(JNIEnv *env, jclass class, jlong surface_view, jlong snapshot_ptr, jboolean partial, jint width, jint height)
 {
 	GtkWidget *view = GTK_WIDGET(_PTR(surface_view));
 	SurfaceViewWidget *surface_view_widget = surface_view_widget_of(view);
 	GskRenderNode *node = gtk_snapshot_free_to_node(GTK_SNAPSHOT(_PTR(snapshot_ptr)));
 	if (!node) // the app drew nothing
 		return;
+	g_mutex_lock(&posted_lock);
+	if (partial && surface_view_widget->last) {
+		GskRenderNode *parts[] = {surface_view_widget->last, node};
+		GskRenderNode *whole = gsk_container_node_new(parts, 2);
+		gsk_render_node_unref(node);
+		node = whole;
+		surface_view_widget->last_parts++;
+	} else {
+		surface_view_widget->last_parts = 1;
+	}
+	g_clear_pointer(&surface_view_widget->last, gsk_render_node_unref);
+	surface_view_widget->last = gsk_render_node_ref(node);
+	surface_view_widget->last_width = width;
+	surface_view_widget->last_height = height;
+	g_mutex_unlock(&posted_lock);
 	if (!main_thread_id || g_thread_self() == main_thread_id) {
-		surface_view_widget_set_node(surface_view_widget, node);
+		surface_view_widget_set_node(surface_view_widget, flatten(surface_view_widget, node));
 		return;
 	}
 	/* a frame that the main thread has not got to yet makes way for the newer one */

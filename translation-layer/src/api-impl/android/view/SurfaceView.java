@@ -112,7 +112,27 @@ public class SurfaceView extends View {
 	private static native void native_newSurface(long surfaceView);
 	protected static native void native_setTranslucent(long surfaceView, boolean translucent);
 	protected static native long native_createSnapshot();
-	protected static native void native_postSnapshot(long surfaceView, long snapshot);
+	protected static native void native_postSnapshot(long surfaceView, long snapshot, boolean partial, int width, int height);
+	private static native boolean native_hasFrame(long surfaceView, int width, int height);
+
+	/* AOSP Surface::lock(): the canvas is cut to the dirty region and the rest of the last frame stays, or the region
+	 * becomes the whole surface if there is no last frame of this size */
+	static void lockRegion(long widget, GskCanvas canvas, Rect inOutDirty) {
+		if (inOutDirty == null)
+			return;
+		if (native_hasFrame(widget, canvas.width, canvas.height)) {
+			if (!inOutDirty.intersect(0, 0, canvas.width, canvas.height))
+				inOutDirty.setEmpty();
+			canvas.partial = true;
+			canvas.clipRect(inOutDirty);
+		} else {
+			inOutDirty.set(0, 0, canvas.width, canvas.height);
+		}
+	}
+
+	static void post(long widget, GskCanvas canvas) {
+		native_postSnapshot(widget, canvas.snapshot, canvas.partial, canvas.width, canvas.height);
+	}
 	/* for an EGL window on this view's surface in another process (Surface.Endpoint): the socket for its buffers */
 	static native int native_connectRemote(long surfaceView);
 	/* the same for a SurfaceTexture: its frames are queued to it (SurfaceTexture.queueBuffer()) */
@@ -146,7 +166,7 @@ public class SurfaceView extends View {
 		canvas.drawRenderNode(new android.graphics.RenderNode("empty")); // a frame without layers is one as well
 		drawing.accept(canvas);
 		canvas.finishRecording(this);
-		native_postSnapshot(widget, canvas.snapshot);
+		post(widget, canvas);
 	}
 
 	final Surface mSurface = new Surface();
@@ -331,6 +351,7 @@ public class SurfaceView extends View {
 			canvas.height = surfaceHeight();
 			canvas.clipped = true;
 			canvas.offscreen = true; // as in Surface.lockCanvas()
+			lockRegion(widget, canvas, dirty);
 			return canvas;
 		}
 
@@ -343,7 +364,7 @@ public class SurfaceView extends View {
 		@Override
 		public void unlockCanvasAndPost(Canvas canvas) {
 			((GskCanvas)canvas).finishRecording(SurfaceView.this); // what the app left saved or clipped
-			native_postSnapshot(widget, ((GskCanvas)canvas).snapshot);
+			post(widget, (GskCanvas)canvas);
 			//		mSurface.unlockCanvasAndPost(canvas);
 			//		mSurfaceLock.unlock();
 		}

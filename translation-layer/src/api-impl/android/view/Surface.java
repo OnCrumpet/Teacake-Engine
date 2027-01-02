@@ -185,8 +185,25 @@ public class Surface implements android.os.Parcelable {
 			return new android.graphics.Canvas(lockedBitmap);
 		}
 		if (widget == 0) { // a SurfaceTexture's: a buffer of its default size
-			lockedBitmap = android.graphics.Bitmap.createBitmap(surfaceTexture.getDefaultBufferWidth(), surfaceTexture.getDefaultBufferHeight(), android.graphics.Bitmap.Config.ARGB_8888);
-			return new android.graphics.Canvas(lockedBitmap);
+			final int width = surfaceTexture.getDefaultBufferWidth(), height = surfaceTexture.getDefaultBufferHeight();
+			if (inOutDirty == null) {
+				lockedBitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+				return new android.graphics.Canvas(lockedBitmap);
+			}
+			/* the last frame stays around the dirty region (see SurfaceView.lockRegion()) */
+			keepsFrame = true;
+			if (lastFrame == null || lastFrame.getWidth() != width || lastFrame.getHeight() != height) {
+				inOutDirty.set(0, 0, width, height);
+				lockedBitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+			} else {
+				if (!inOutDirty.intersect(0, 0, width, height))
+					inOutDirty.setEmpty();
+				lockedBitmap = lastFrame;
+				lastFrame = null;
+			}
+			android.graphics.Canvas canvas = new android.graphics.Canvas(lockedBitmap);
+			canvas.clipRect(inOutDirty);
+			return canvas;
 		}
 		atl_awaitFrame();
 		android.atl.GskCanvas canvas = new android.atl.GskCanvas(SurfaceView.native_createSnapshot());
@@ -194,8 +211,13 @@ public class Surface implements android.os.Parcelable {
 		canvas.height = atl_height;
 		canvas.clipped = true;
 		canvas.offscreen = true; // its picture is rendered on its own: Porter-Duff modes see only the surface
+		SurfaceView.lockRegion(widget, canvas, inOutDirty);
 		return canvas;
 	}
+
+	/* of an app that locks parts of a SurfaceTexture's surface: the last frame it drew */
+	private boolean keepsFrame;
+	private android.graphics.Bitmap lastFrame;
 
 	private long nextFrame; // System.nanoTime()
 
@@ -259,6 +281,8 @@ public class Surface implements android.os.Parcelable {
 				atl_imageReader.queuePixels(System.nanoTime(), pixels, lockedBitmap.getRowBytes());
 				lockedBitmap.recycle();
 			} else {
+				if (keepsFrame)
+					lastFrame = lockedBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, true);
 				surfaceTexture.queueBitmap(lockedBitmap, System.nanoTime());
 			}
 			lockedBitmap = null;
@@ -269,7 +293,7 @@ public class Surface implements android.os.Parcelable {
 		if (!isValid())
 			throw new IllegalStateException("Surface has no native object.");
 		((android.atl.GskCanvas)canvas).finishRecording(this); // what the app left saved or clipped
-		SurfaceView.native_postSnapshot(widget, ((android.atl.GskCanvas)canvas).snapshot);
+		SurfaceView.post(widget, (android.atl.GskCanvas)canvas);
 	}
 
 	/* API 30/31: only a hint for the display's refresh rate, which ATL does not adjust */

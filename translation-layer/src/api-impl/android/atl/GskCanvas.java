@@ -24,6 +24,7 @@ public class GskCanvas extends DisplayListCanvas {
 	private boolean drawing_mask;
 	/* the snapshot is drawn into a bitmap (android.graphics.Canvas): it starts transparent, like a layer */
 	public boolean offscreen = false;
+	public boolean partial = false; // a part of the surface that it was locked for (SurfaceView.lockRegion())
 	/* AOSP RecordingCanvas: the size of what is recorded (the view or render node), set before drawing */
 	public int width = 0;
 	public int height = 0;
