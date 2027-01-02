@@ -736,6 +736,29 @@ public class GskCanvas extends DisplayListCanvas {
 		restoreToCount(count);
 	}
 
+	/* the picture of the mesh, as large as the part of it that can be seen and as sharp as the canvas */
+	@Override
+	public void drawMesh(Mesh mesh, BlendMode blendMode, Paint paint) {
+		RectF area = mesh.atl_bounds();
+		updateLocal();
+		if (!area.intersect(local_clip) || area.isEmpty())
+			return;
+		float scale_x = (float)Math.hypot(matrix_values[0], matrix_values[3]), scale_y = (float)Math.hypot(matrix_values[1], matrix_values[4]);
+		scale_x = Math.min(scale_x > 0 ? scale_x : 1, SHADER_PICTURE_SIZE / area.width());
+		scale_y = Math.min(scale_y > 0 ? scale_y : 1, SHADER_PICTURE_SIZE / area.height());
+		/* on whole pixels of a canvas that is only moved and scaled, so that the picture is not drawn blurred */
+		float left = (float)Math.floor(area.left * scale_x + matrix_values[2]) - matrix_values[2], top = (float)Math.floor(area.top * scale_y + matrix_values[5]) - matrix_values[5];
+		int width = (int)Math.ceil(area.right * scale_x - left), height = (int)Math.ceil(area.bottom * scale_y - top);
+		Bitmap picture = mesh.atl_render(left / scale_x, top / scale_y, scale_x, scale_y, width, height, blendMode, paint);
+		if (picture == null)
+			return;
+		Paint layer = new Paint(paint);
+		layer.setShader(null);
+		layer.setAlpha(255);
+		layer.setStyle(Paint.Style.FILL);
+		drawBitmap(picture, null, new RectF(left / scale_x, top / scale_y, (left + width) / scale_x, (top + height) / scale_y), layer);
+	}
+
 	private static final float SHADER_PICTURE_SIZE = 4096;
 
 	/* the first shader, and the second on it with the mode, in a layer with the paint's alpha and color filter */

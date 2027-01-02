@@ -920,6 +920,10 @@ public class Canvas {
 		drawRect(-100000, -100000, 100000, 100000, paint);
 	}
 
+	public void drawMesh(Mesh mesh, BlendMode blendMode, Paint paint) {
+		throw new RuntimeException("software rendering doesn't support meshes");
+	}
+
 	public void drawPicture(Picture picture) {
 		picture.draw(this);
 	}

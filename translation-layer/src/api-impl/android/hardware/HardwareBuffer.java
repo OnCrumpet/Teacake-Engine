@@ -1,8 +1,12 @@
 package android.hardware;
 
+import android.graphics.Bitmap;
 import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
+
+import java.lang.ref.WeakReference;
+import java.util.HashMap;
 
 /* AOSP core/java/android/hardware/HardwareBuffer.java (android-16): the Java side of an AHardwareBuffer
  * (libandroid/hardware_buffer.c). A buffer cannot travel in a Parcel: ATL's binder has no gralloc handles. */
@@ -65,6 +69,25 @@ public final class HardwareBuffer implements Parcelable, AutoCloseable {
 		if (mNativeObject == 0)
 			throw new IllegalStateException("This HardwareBuffer has been closed and its buffer cannot be obtained.");
 		return atl_of(mNativeObject);
+	}
+
+	/* what ATL itself drew into the buffers (HardwareBufferRenderer), by their ids */
+	private static final HashMap<Long, WeakReference<Bitmap>> sPictures = new HashMap<>();
+
+	/** @hide the bitmap that stands for the buffer's pixels where ATL draws it: nothing reads or writes the memory of
+	 * the buffer then. null when ATL did not draw into the buffer, unless create is set */
+	public Bitmap atl_picture(boolean create) {
+		long id = getId();
+		synchronized (sPictures) {
+			WeakReference<Bitmap> reference = sPictures.get(id);
+			Bitmap picture = reference != null ? reference.get() : null;
+			if (picture == null && create) {
+				picture = Bitmap.createBitmap(getWidth(), getHeight(), Bitmap.Config.ARGB_8888);
+				sPictures.values().removeIf(other -> other.get() == null);
+				sPictures.put(id, new WeakReference<>(picture));
+			}
+			return picture;
+		}
 	}
 
 	/** @hide ATL: another reference to the native buffer */

@@ -383,6 +383,10 @@ public class RenderNode {
 	}
 
 	/* a render node drawn into the recording canvas of this one */
+	protected List<RenderNode> getChildren() {
+		return children;
+	}
+
 	protected void recordChild(long snapshot, RenderNode node) {
 		/* gtk_snapshot_append_node() may unpack container nodes since GTK 4.22 https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/9488
 		 * We prevent this using stub nodes, because we need the container nodes as handles in nativePatchNode() */

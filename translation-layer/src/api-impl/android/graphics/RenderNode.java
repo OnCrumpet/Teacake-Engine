@@ -65,6 +65,7 @@ public final class RenderNode extends android.view.RenderNode {
 			    "Recording currently in progress - missing #endRecording() call?");
 		}
 		prepareRecording(width, height);
+		erasures = null;
 		recordingCanvas = new RecordingCanvas(this, createRecordingSnapshot());
 		recordingCanvas.records_node = true;
 		recordingCanvas.width = width;
@@ -95,6 +96,35 @@ public final class RenderNode extends android.view.RenderNode {
 		end(recordingCanvas);
 		recordingCanvas = null;
 		hasDisplayList = true;
+	}
+
+	/* the areas that the recording clears (BlendMode.CLEAR) or replaces (SRC). In a window that stays within the node's
+	 * layer; a HardwareBufferRenderer clears them in the buffer before it draws the node */
+	private java.util.ArrayList<RectF> erasures;
+
+	void addErasure(RectF area) {
+		if (erasures == null)
+			erasures = new java.util.ArrayList<>();
+		erasures.add(area);
+	}
+
+	void erase(Canvas canvas) {
+		canvas.save();
+		canvas.translate(left + getTranslationX(), top + getTranslationY());
+		if (clipToBounds && right > left && bottom > top)
+			canvas.clipRect(0, 0, right - left, bottom - top);
+		if (clipRect != null)
+			canvas.clipRect(clipRect);
+		if (erasures != null) {
+			Paint paint = new Paint();
+			paint.setBlendMode(BlendMode.CLEAR);
+			for (RectF area : erasures)
+				canvas.drawRect(area, paint);
+		}
+		for (android.view.RenderNode child : getChildren())
+			if (child instanceof RenderNode)
+				((RenderNode)child).erase(canvas);
+		canvas.restore();
 	}
 
 	/* RecordingCanvas: a node drawn while recording becomes a child */
