@@ -6778,7 +6778,8 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 		return own;
 	}
 
-	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler */
+	/* the view that a ComposeView hosts at this place; they are children of its AndroidViewsHandler, each in a group of
+	 * its own (AndroidViewHolder). Single views in a child group are the layers and ripples of Compose itself and take no events */
 	View embeddedViewAt(float x, float y) {
 		ViewGroup group = (ViewGroup) this;
 		for (int i = group.getChildCount() - 1; i >= 0; i--) {
@@ -6788,7 +6789,7 @@ public class View implements Drawable.Callback, KeyEvent.Callback {
 			for (int j = handler.getChildCount() - 1; j >= 0; j--) {
 				View view = handler.getChildAt(j);
 				float left = handler.getX() + view.getX(), top = handler.getY() + view.getY();
-				if (view.getVisibility() == VISIBLE && x >= left && y >= top && x < left + view.getWidth() && y < top + view.getHeight())
+				if (view instanceof ViewGroup && view.getVisibility() == VISIBLE && x >= left && y >= top && x < left + view.getWidth() && y < top + view.getHeight())
 					return view;
 			}
 		}
